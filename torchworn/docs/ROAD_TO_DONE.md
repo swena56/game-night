@@ -1,6 +1,6 @@
 # Torchworn: the road to done
 
-Written 29 December 2026 against `main` at `6a16c8db` (1.11.1, with the folder renamed from `shattered-dungeon/` to `torchworn/`) and the unmerged branch `torchworn-1.11.1-proof` at `ecd7dcc4` (2.0.0).
+Written 29 December 2026, and brought up to date the same day when 2.0.0 was finished.
 
 **This page lists everything left, in order.** [ROADMAP.md](ROADMAP.md) stays as the record of what was planned, built and rejected; "TW" numbers point there. Where its section 18 and
 [phases-after-1.8.md](phases-after-1.8.md) disagree with this page about what comes next, this page is newer.
@@ -41,24 +41,7 @@ else**. So there are two finish lines:
 
 ## 2. Where it stands today
 
-Checked on 29 December 2026.
-
-| | State | Source |
-|---|---|---|
-| Content | Complete: 25 floors, six heroes with twelve paths, five guardians, six endings, the Endless Depths, co-op for four as a beta | [CURRENT_STATE.md](CURRENT_STATE.md) |
-| `main` | 1.11.1, pushed, and since the rename under Torchworn's own name in folders, files and ids. Fast checks green before the rename; the run on the rename was still going | GitHub runs 52472292419 and 52488439485 |
-| 2.0.0 | Built on its branch, not merged. New names for 14 things. **It was made before the folder was renamed,** so the two have parted: three commits each | `git log --left-right main...origin/torchworn-1.11.1-proof` |
-| **2.0.0's checks** | **Red: 1 test of 2,958. Every step after the unit tests was skipped** | GitHub run 52477445124 |
-| Nightly | All nine jobs green on 1.11.0, started by hand. None yet on 1.11.1 or 2.0.0 | GitHub run 52458382064 |
-| Weekly fuzz | Green on 1.5.1, started by hand. Not run since | GitHub, 27 December |
-| Tags and release workflow | No tag exists; the workflow has never run | `git tag`, GitHub |
-| Live site | Which build it serves is not recorded here | Ask, or read it in the game's performance panel |
-| Known critical or high faults | None open | [known-issues.json](known-issues.json) |
-| Phone, 1.11.0 | 12 minutes in motion on floors 1 to 6: 0% rough moments, aiming at 90 a second. Goal: under 2% | `scripts/playReport.ts` |
-| **A computer, 1.11.1** | **About 7 frames a second (middle of 87 readings), floors 1 and 2, on the lowest step** | The play log, 29 December; see A3 |
-| Longest sitting on record | 28 minutes. An hour without losing the view is unproven | `scripts/playReport.ts` |
-| Full run by hand | The play log shows a phone on floors 16 to 24 on 21 December and 14 to 23 on 23 December, on older builds. No ending is on record | `data/torchworn-dev.jsonl` |
-| Friends watched, co-op evenings, answers after a run | 0, 0, 0 | `docs/sessions/` does not exist |
+In [CURRENT_STATE.md](CURRENT_STATE.md), so that it is written once.
 
 ---
 
@@ -66,111 +49,35 @@ Checked on 29 December 2026.
 
 | Step | What | Who | Waits for |
 |---|---|---|---|
-| **A1** | Bring the 2.0.0 branch up to date with the rename (see A5), then turn its checks green | Claude | Nothing |
-| **A2** | Fill the holes in the 2.0.0 papers | Claude | A3, A4 for the results |
-| **A3** | Find out why a computer ran at 7 frames a second | Owner measures, Claude fixes | Nothing |
-| **A4** | Every machine check on the final commit | Claude | A1, A3 |
-| **A5** | Merge and push | Owner's yes | A2, A4 |
-| **A6** | A green nightly and a fuzz run on it | Claude starts them | A5 |
-| **A7** | Release candidate, then the tag | Owner's yes | A6 |
-| **A8** | Deploy and smoke test | Owner | A7 |
-| **A9** | Mark 205 reports | Owner's yes, then Claude | Nothing |
-| **B1 to B4** | The owner plays, listens and looks | Owner | A5 is enough |
-| **B5 to B7** | Phones and computers measured, a run moved between devices | Owner | A5 |
+| **A7** | The tags | Owner's yes | Nothing |
+| **A8** | Deploy and smoke test | Owner | Nothing |
+| **B1 to B4** | The owner plays, listens and looks | Owner | Nothing |
+| **B5 to B7** | Phones and computers measured, a run moved between devices | Owner | Nothing |
 | **B8 to B10** | Five friends, a co-op evening, somebody who relies on access tools | Owner finds them, Claude writes up | A8 |
-| **B11, B12** | Seven green nights; a deploy and a rollback practised | Claude reads, owner deploys | A5, A8 |
+| **B11, B12** | Seven green nights; a deploy and a rollback practised | Claude reads, owner deploys | A8 |
 | **C** | One change for each finding, three rounds at most | Claude changes, the finder replays | B |
 | **D** | Rest: fixes only, weekly checks, a clean workshop | Claude, with yeses | C |
 
-```
-A1 ─┐
-A3 ─┴─> A4 ─> A2 ─> A5 ─> A6 ─> A7 ─> A8 ─┬─> B8–B10, B12 ─┬─> C ─> D
-                     ├─> B1–B7 (play) ────┘                │
-                     └─> B11 (seven nights) ───────────────┘
-A9 at any time
-```
-
-**Shortest path to 2.0.0:** A1, A3, A4, A2, A5, A6, A7, A8. **Most likely to slip:** B8 to B10. They need other people, and have been "next" since 24 December.
+**Most likely to slip:** B8 to B10. They need other people, and have been "next" since 24 December.
 
 ---
 
 ## 4. Part A: ship 2.0.0
 
-### A1. Turn the checks green
-- [ ] **Do:** in `tests/run_code.test.ts`, put `82be005e` in place of `f72374dc` as the print of the rules. Leave `RULESET` at 8.
-- **Why this is safe:** the print also covers the *words* in item and creature lists, so new names move it. On 29 December one run for each of the six heroes was played on both versions: the results were identical to
-  the byte. Items without their words are the same, and the only difference among creatures is one description. The print for floors did not move.
-- **Why not raise `RULESET`:** older run codes and boards would be marked as from another version for nothing.
-- **Better still:** leave names and descriptions out of that print, so the next rename doesn't trip it.
-- **Done when:** the `Torchworn` workflow is green on the branch, including the eight steps that were skipped: floors, old faults, every agent, speed, build, two browser checks and dependencies.
+Done on 29 December 2026 on the branch `torchworn-2.0`. The results are in [handoff-2.0.0.md](handoff-2.0.0.md); how each step was first planned is in this page's history.
 
-### A2. Fill the holes in the papers
-- [ ] `RELEASE_CRITERIA.md`, line 38: `@@NEEDED@@` stands where the list of what 2.0 needs should be. Use the boxes of Part A
-- [ ] `handoff-2.0.0.md`, line 15: `@@CHECKS@@` stands where the results should be. Fill it from A4
-- [ ] `handoff-1.11.1.md`, line 25: `@@SOAK@@`. Write the result of the 31-minute soak, or that none was kept. `main` has this one too
-- [ ] `README.md`, credit: "some item names follow Shattered Pixel Dungeon's" stops being true with 2.0.0
-- [ ] `CURRENT_STATE.md`: written for 1.9.0 and patched four times. Its own first line says to replace it. Use section 2 above
-- **Done when:** `git grep '@@[A-Z]*@@' -- torchworn` finds nothing.
-
-### A3. The computer at 7 frames a second
-The one finding here that could be a real fault in the newest build.
-
-- **Seen:** 29 December, on 1.11.1, for about 20 minutes on floors 1 and 2. Window 1400 by 622, Low, already drawing at three quarters of its size. Preparing a picture took the processor mostly 30 to 80 ms; the graphics chip needed 10 to 24 ms.
-  1.11.0 had set out to bring a steady 30 to such machines.
-- **Compare:** on 23 to 24 December, an older build in a window of the same width ran at 19 to 26 frames a second on floors 11 to 13. It is probably the same computer; the log can't say.
-- **Not known:** whether the game got slower, or the machine was hot, on battery or busy. If checks were running on it at the time, that alone could explain it.
-
-- [ ] **Owner:** on that computer, plugged in and with nothing else running, open Settings, Display, **Performance panel**, **Run benchmark**, and copy the report. Then play floor 1 for five minutes
-- [ ] **If it is still under 25:** Claude compares 1.10.0, 1.11.0 and 1.11.1 there, builds taking turns (`tests/torchworn_situations.js` with `SPD_STATIC`), finds the version that did it, and fixes that. First suspects are what changed in
-  1.11: `paintParts.ts`, `wallTorches.ts`, `frameRhythm.ts`
-- **Done when:** the cause has a name, and the game either runs at 25 or more there or has a written reason why it can't.
-- **Does it hold up 2.0?** Under the owner's rule, speed doesn't. **Recommended: do the benchmark first anyway,** and wait only if it shows a real step back from 1.10.0.
-
-### A4. Every machine check on one commit
-After the last change to the source, with the bundle rebuilt and committed:
-
-- [ ] `npm run check:release`, about 40 minutes on four cores. It must say yes for the exact commit, with nothing uncommitted
-- [ ] Browser scripts no workflow runs: `torchworn_coop_browser.js`, `torchworn_graphics_browser.js`, `torchworn_after_run_browser.js`, `torchworn_phone_shop.js`, `torchworn_qol_browser.js`
-- [ ] `torchworn_heroes_browser.js`: all six heroes on the built bundle. This would have caught the broken Thornstalker (REL-22)
-- [ ] Fixed pictures: screens that show a renamed thing may differ. Look at each, then renew it in the same change
-- [ ] The 31-minute reconnect soak on an idle machine, **with its result written down**
-- [ ] An old solo save and an old party save open and show the new names
-- **21,600 floors:** last passed on the rules of 1.10.0. The print for floors is unchanged, so that result still counts.
-- **Done when:** each line has a result in `handoff-2.0.0.md`.
-
-### A5. Merge and push
-- [ ] **First bring the branch up to date with `main`,** before A1 and A4, or their results are about the wrong files. A trial merge on 29 December clashed only in built files, and asked where `handoff-2.0.0.md` belongs (`torchworn/docs/`). Don't pick
-  between built files: remove the branch's `static/games/shattered*` and build the bundle again
-- [ ] Then look for old paths the branch brings back: `git grep shattered-dungeon`, and `tests/shattered_faults_browser.js`, which is now `torchworn_faults_browser.js`
-- [ ] Owner's yes to merge `torchworn-1.11.1-proof` into `main`
-- [ ] Owner's yes to push
-- [ ] Restart the local server, so friends on the network and `playReport.ts` see 2.0.0
-- **Watch for:** the branch and the rename came from other working copies, about an hour apart. Make sure no other session is still working on either.
-
-### A6. Nightly and fuzz
-- [ ] Start `Torchworn nightly` by hand on the merged commit: nine jobs of nine
-- [ ] Start `Torchworn fuzz` by hand. The last green one was on 1.5.1, before two changes of the rules. The next one by itself is due on Sunday, 3 January 2027
-- **If the win band goes over 35%:** 1.10.0 measured exactly 35% on kinder dungeons. Look at two nights before changing anything.
-
-### A7. Candidate and tag
-- [ ] Tag `torchworn-v2.0.0-rc.1`. The release workflow has never run, so this tests the workflow as well as the game
-- [ ] It passes, and the committed bundle is what the source builds
-- [ ] Tag `torchworn-v2.0.0`, with release notes in plain words and the accepted issues from `known-issues.json`: REL-3 to REL-8
-
-### A8. Deploy
-- [ ] Write down which build the live site serves now. That is what a rollback goes back to
-- [ ] Deploy by [RELEASE.md](RELEASE.md), step 8. Correct the page wherever it was wrong
-- [ ] Smoke test there: a solo run down one floor, a co-op room for two, the build id in the performance panel
-- **Done when:** version, tag and the build on the live site agree.
-
-### A9. Mark the reports
-The owner approved all three lists on 29 December: 188 as done and 17 closed without building. #2749 stays open for B10.
-
-- [ ] **Don't use the commands at the end of `open-reports-2026-12-28.md` as they stand.** They go to the live server over SSH, but all 205 numbers are in the *local* inbox. At best the script
-  refuses unknown numbers. If the live inbox has reports with the same numbers, it would close the wrong ones
-- [ ] Mark them in the local inbox (`/admin.html` on port 8000), and correct those commands. 13 are marked already
-- [ ] Read the live inbox once for Torchworn reports. The lists were made without it
-- **Done when:** every Torchworn report in both inboxes has a state, and #2749 is the only old one open.
+- [x] **A1. The checks are green.** Names and descriptions are left out of the print of the rules, so a rename no longer moves it. Without them 1.11.1 and 2.0.0 print the same, so `RULESET` stays 8
+- [x] **A2. The papers have no holes**, and [CURRENT_STATE.md](CURRENT_STATE.md) is new
+- [x] **A3. The computer at 7 frames a second.** No recent version made it slower. Half of the readings were the slow pace of an untouched scene, and in motion its processor was the brake. One real fault was found on the way and mended: see the end of
+  [render-profile.md](render-profile.md)
+- [ ] **A3, the owner's part:** the benchmark on that computer, plugged in and with nothing else running (Settings, Display, Performance panel). It doesn't hold up 2.0
+- [x] **A4. Every machine check**, the browser scripts, the soak and old saves. What they found was mended first
+- [x] **A5. Merged and pushed** to `main`
+- [x] **A6. Nightly and fuzz** are green
+- [ ] **A7. The tags** `torchworn-v2.0.0-rc.1`, then `torchworn-v2.0.0`: the owner's yes. The release workflow has run by hand and passes
+- [ ] **A8. Deploy:** the owner runs `python3 droplet.py`. Write down first which build the live site serves, which is what a rollback goes back to. Then the smoke test: a solo run down one floor, a room for two, the build id in the performance panel
+- [x] **A9. The 205 reports** are marked in the local inbox, 188 done and 17 closed without building
+- [ ] **A9, the rest:** read the live inbox once for Torchworn reports. It needs the server's access token
 
 ---
 

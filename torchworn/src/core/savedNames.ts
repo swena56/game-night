@@ -1,4 +1,4 @@
-import { ITEM_TEMPLATES } from './content';
+import { ITEM_TEMPLATES, UNIVERSAL_TALENTS } from './content';
 import type { DungeonFloor, Hero, Item } from './types';
 import { TRADEOFF_PREFIX } from './variety';
 
@@ -13,20 +13,28 @@ function refresh(it: Item | null | undefined): void {
   it.name = name;
 }
 
+/** Every thing under this node that has a name of its own from today's lists, wherever a save keeps it: offers, rewards, buy-backs, hidden finds. */
+function refreshAll(node: unknown): void {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const v of node) refreshAll(v);
+    return;
+  }
+  const o = node as Partial<Item> & { talentId?: unknown };
+  if (typeof o.templateId === 'string' && typeof o.name === 'string') refresh(o as Item);
+  if (typeof o.talentId === 'string' && typeof o.name === 'string') o.name = UNIVERSAL_TALENTS.find((d) => d.id === o.talentId)?.name ?? o.name;
+  for (const [k, v] of Object.entries(node)) if (k !== 'tiles' && k !== 'log') refreshAll(v);
+}
+
 /**
- * Save migration for renamed content (#2585 item 1), for a run alone and for a party: a save stores the names of items and
- * quest-givers, so one made before a rename would keep the old ones. Ids never change, so names come from today's templates.
+ * Save migration for renamed content (#2585 item 1), for a run alone and for a party: a save stores the names of items,
+ * talents on offer and quest-givers, so one made before a rename would keep the old ones. Ids never change, so names come
+ * from today's lists. What was written down at the time (the log, the list of finds) stays as it was written.
  */
 export function refreshSavedNames(heroes: readonly Hero[], floors: Record<number, DungeonFloor> | undefined): void {
-  for (const hero of heroes) {
-    hero.inventory.forEach(refresh);
-    Object.values(hero.equipment ?? {}).forEach((it) => refresh(it as Item | null));
-  }
+  refreshAll(heroes);
+  refreshAll(floors);
   for (const floor of Object.values(floors ?? {})) {
-    floor.groundItems?.forEach((g) => refresh(g.item));
-    floor.shopItems?.forEach((s) => refresh(s.item));
-    floor.chests?.forEach((c) => c.items?.forEach(refresh));
-    floor.enemies?.forEach((e) => e.carriedItems?.forEach(refresh));
     if (floor.questNpc && QUEST_GIVERS[floor.depth]) floor.questNpc.npcName = QUEST_GIVERS[floor.depth];
   }
 }

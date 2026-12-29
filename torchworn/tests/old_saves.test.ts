@@ -63,7 +63,7 @@ describe('saves from earlier versions', () => {
       const before = [raw.sharedGold, ...raw.heroOrder.map((id) => [raw.heroes[id].hp, all(raw.heroes[id])])];
       const eng = CoopEngine.fromState(load<CoopGameState>(f));
       const st = eng.state;
-      expect(new Set(st.lorePages ?? [])).toEqual(new Set(pages));
+      expect(new Set(st.lorePages ?? [])).toEqual(new Set([...(raw.lorePages ?? []), ...pages]));
       expect(st.version).toBe(COOP_SAVE_VERSION);
       expect([st.sharedGold, ...st.heroOrder.map((id) => [st.heroes[id].hp, all(st.heroes[id])])]).toEqual(before);
       const res = runCoopExpedition({ seed: 'old', classes: [], resume: eng, humans: 1, maxTicks: 200, targetDepth: 99, disconnectAt: 60, reconnectAfter: 40 });
@@ -92,6 +92,20 @@ describe('saves from earlier versions', () => {
     const id = party.heroOrder[0];
     old(party.heroes[id]);
     expect(names(CoopEngine.fromState(party).state.heroes[id])).toEqual(now);
+  });
+
+  it('leaves no given-up name on anything in a save, wherever it lies: rewards, offers, buy-backs, hidden finds', () => {
+    const GIVEN_UP = /Scroll of (Upgrade|Lullaby|Rage|Magic Mapping|Remove Curse)|Ring of (Wealth|Sharpshooting|Energy)|Stone of (Aggression|Blink|Blast)|Runic Blade|Studded Gloves|Shadow Step/;
+    const left = (node: unknown): string[] => !node || typeof node !== 'object' ? [] : Object.entries(node).flatMap(([k, v]) =>
+      k === 'log' || k === 'tiles' ? [] : (k === 'name' || k === 'title') && typeof v === 'string' ? (GIVEN_UP.test(v) ? [v] : []) : left(v));
+    let before = 0;
+    for (const f of files) {
+      const raw = load<GameState | CoopGameState>(f);
+      before += left(raw).length;
+      const state = f.includes('coop') ? CoopEngine.fromState(raw as CoopGameState).state : GameEngine.fromState(raw as GameState).state;
+      expect(left(state), f).toEqual([]);
+    }
+    expect(before).toBeGreaterThan(20);
   });
 
   it('a relic that no longer exists leaves quietly', () => {

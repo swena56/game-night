@@ -33,7 +33,7 @@ const GATES: Gate[] = [
   { id: 'memory', what: 'Memory over a long session', run: 'npm run memory -- --rounds 24', alone: true },
   { id: 'units-slow', what: 'Balance and expedition suites', run: 'npx vitest run tests/balance_ tests/phase6_balance tests/expedition', slow: true, alone: true },
   { id: 'floors-many', what: '10,800 floors', run: 'npx tsx scripts/validateFloors.ts 400 --workers 3 --prefix RC', slow: true, alone: true },
-  { id: 'agents', what: 'Every agent, full runs, saved and reopened', run: 'npx tsx scripts/simulate.ts --runs 60 --agent all --workers 3 --prefix RC --verify 5 --resume 5 --bundles sim-failures --log quiet', slow: true, alone: true },
+  { id: 'agents', what: 'Every agent, full runs, saved and reopened', run: 'npx tsx scripts/simulate.ts --runs 60 --agent all --workers 3 --timeout 420 --prefix RC --verify 5 --resume 5 --bundles sim-failures --log quiet', slow: true, alone: true },
   { id: 'browser', what: 'Browser: main regression', run: 'node ../tests/torchworn_browser.js', slow: true, alone: true },
   { id: 'browser-match', what: 'Browser: match modes', run: 'node ../tests/torchworn_phase6_browser.js', slow: true, alone: true },
   { id: 'pictures', what: 'Fixed pictures', run: 'node ../tests/torchworn_visual.js', slow: true, alone: true },

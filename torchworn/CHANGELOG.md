@@ -26,7 +26,7 @@ Torchworn is finished for the owner and friends. No rule, number or dungeon chan
 | Shadow Step, Vex's move | Gloamwalk |
 | Caustic Ooze | Clinging Acid |
 
-- A run saved before this shows the new names when you open it, and so does a party's. Until now a party's things kept the names they were saved with.
+- A run saved before this shows the new names when you open it, and so does a party's: in the pack, and on every reward, offer and hidden find. Lines already in the log stay as they were written.
 
 ### Look and screens
 - **With reduced motion a blow now shows as one still pose.** Before, only a number told you that somebody had struck (#2749). Nothing travels, spins or jumps.

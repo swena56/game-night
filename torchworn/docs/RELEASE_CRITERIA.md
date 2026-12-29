@@ -35,7 +35,12 @@ not launched. What only a public game needs is kept further down.
 
 | Needed for 2.0 | State |
 |---|---|
-@@NEEDED@@
+| - [x] Every machine gate on the exact commit | Pass: [handoff-2.0.0.md](handoff-2.0.0.md) |
+| - [x] A green nightly and a green fuzz run | Pass, same page |
+| - [x] The browser checks no workflow runs, the 31-minute soak, saves of older versions | Pass, same page |
+| - [x] No critical or high fault open | [known-issues.json](known-issues.json) |
+| - [x] The owner's decisions: what 2.0 needs, the names, the reports | 29 December 2026 |
+| - [ ] Tagged and live, and the build on the site is the one tagged | The owner: [ROAD_TO_DONE.md](ROAD_TO_DONE.md), A7 and A8 |
 
 **Moved to after 2.0, and not done.** Nobody should read 2.0 as proof of any of these:
 
