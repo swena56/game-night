@@ -152,7 +152,18 @@ export const ShrineModal: React.FC<{
       ? hero.hp > hpCost
       : shrine.kind === 'greed'
         ? hero.gold >= greedPrice(engine.getFloor().depth)
-        : true;
+        : shrine.kind === 'omen'
+          ? (hero.torchFuel ?? 0) >= 90
+          : shrine.kind === 'mirror'
+            ? !hero.mirrorUsed && Object.values(hero.talents).some((r) => r > 0)
+            : true;
+  // why the button is off, where the offering doesn't say it
+  const refused = canAfford ? null
+    : shrine.kind === 'omen' ? `Need ${90 - Math.floor(hero.torchFuel ?? 0)} more oil`
+      : shrine.kind === 'mirror' ? (hero.mirrorUsed ? 'Already used' : 'No talents to undo')
+        : 'Cannot Afford Offering';
+  // a match keeps the old drink (actions/shrines.ts)
+  const reward = shrine.kind === 'spring' && engine.getFloor().plainSenses ? 'Heals everyone within 3 tiles (40% HP) and washes off poison' : meta.rewardLabel;
   const small = greedPrice(engine.getFloor().depth);
   const grand = greedPrice(engine.getFloor().depth, true);
   const accept = (big: boolean) => {
@@ -175,7 +186,7 @@ export const ShrineModal: React.FC<{
             <strong style={{ color: 'var(--blood-hi)' }}>Offering:</strong> {shrine.kind === 'blood' ? `${hpCost} HP (25% Max HP)` : shrine.kind === 'greed' ? `${small}g (you carry ${hero.gold}g)` : meta.costLabel}
           </div>
           <div style={{ fontSize: 'var(--spd-fs-lg)' }}>
-            <strong style={{ color: 'var(--venom-hi)' }}>Blessing / Outcome:</strong> {meta.rewardLabel}
+            <strong style={{ color: 'var(--venom-hi)' }}>Blessing / Outcome:</strong> {reward}
           </div>
           {shrine.kind === 'greed' && <div className="spd-hint-line">A grand offering ({grand}g) buys a guardian's hoard instead: identified weapon or armor, Epic or better. The altar answers once.</div>}
         </div>
@@ -185,7 +196,7 @@ export const ShrineModal: React.FC<{
             disabled={!canAfford}
             onClick={() => accept(false)}
           >
-            {canAfford ? `${meta.icon} ${shrine.kind === 'greed' ? `Offer ${small}g` : 'Accept Trade'}` : shrine.kind === 'greed' ? `Need ${small - hero.gold}g more` : 'Cannot Afford Offering'}
+            {canAfford ? `${meta.icon} ${shrine.kind === 'greed' ? `Offer ${small}g` : 'Accept Trade'}` : shrine.kind === 'greed' ? `Need ${small - hero.gold}g more` : refused}
           </button>
           {shrine.kind === 'greed' && (
             <button className="spd-btn" disabled={hero.gold < grand} title="Identified weapon or armor, Epic or better" onClick={() => accept(true)}>

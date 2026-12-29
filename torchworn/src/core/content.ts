@@ -3436,7 +3436,7 @@ export const SHRINE_META: Record<
     icon: '⛲',
     color: '#38bdf8',
     costLabel: 'Free, once',
-    rewardLabel: 'Heals everyone within 3 tiles (40% HP) and washes off poison',
+    rewardLabel: 'Everyone within 3 tiles: full health, food, torch and sanity, and no more poison',
     desc: 'Clear water wells up in a quiet chapel. Gather round before you drink: it will not fill again.',
   },
   greed: {

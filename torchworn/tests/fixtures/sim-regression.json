@@ -70,6 +70,14 @@
    "heroClass": "mage",
    "maxTurns": 600,
    "why": "a foe killed by the same gas as the hero gave the dead hero a level, and 5 health"
+  },
+  {
+   "seed": "O202653b-28",
+   "agent": "gambler",
+   "heroClass": "duelist",
+   "maxTurns": 4000,
+   "challenges": ["silent_depths"],
+   "why": "two altars side by side: only the first was ever offered, so it stepped to and fro in front of them"
   }
  ]
 }

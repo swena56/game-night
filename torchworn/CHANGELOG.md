@@ -33,6 +33,9 @@ Torchworn is finished for the owner and friends. No rule, number or dungeon chan
 - **New run:** the bottom of the "Start run" row was cut off on every screen.
 - **A phone on its side:** a guardian's bar lay over your sanity and the map button. It hangs below them now.
 - **After a run:** the four numbers stand under their labels, and a closed section has no empty space in it.
+- **Two altars side by side:** the button always offered the same one, even with your feet on the other. It offers the one you stand on, or else the nearest.
+- **Sanctuary Spring** promised 40% of your health. It has long given all of it, with food, torch and sanity; the window says so now.
+- The Pale Flame and the Mirror of Unmaking no longer take a "yes" they are going to refuse: the button says what is missing.
 - The door button says "Open a Crack" where it said "Ajar", and the notices about graphics are in plain words.
 
 ### Pace

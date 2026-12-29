@@ -3906,12 +3906,13 @@ export class GameEngine {
     return true;
   }
 
-  /** Returns an unused Shrine adjacent to the hero, if any (#2562). */
+  /** The unused Shrine nearest the hero, underfoot or one step away (#2562). Of two side by side it is the one you stand on. */
   public getAdjacentShrine(): import('./types').ShrineData | null {
     const floor = this.getFloor();
     if (!floor.shrines) return null;
     const h = this.state.hero;
-    return floor.shrines.find((s) => !s.used && chebyshev(s.x, s.y, h.x, h.y) <= 1) ?? null;
+    const near = (s: { x: number; y: number }) => chebyshev(s.x, s.y, h.x, h.y);
+    return floor.shrines.filter((s) => !s.used && near(s) <= 1).sort((a, b) => near(a) - near(b))[0] ?? null;
   }
 
   /** Activate a Shrine / Altar trade (#2562). */
