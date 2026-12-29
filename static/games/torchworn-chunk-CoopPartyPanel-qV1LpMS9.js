@@ -1,7 +1,7 @@
 import { j as s } from "./torchworn-chunk-react-XGxoARbO.js";
-import { U as f, dV as F, dW as d, dX as N, dY as v, dZ as B, af as _ } from "./torchworn-chunk-gameNightEntry-B6V4qTPk.js";
-import { i as g } from "./torchworn-chunk-IconText-CKLqRpzt.js";
-import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./torchworn-chunk-PartyCommand-BQwRpef2.js";
+import { U as f, d_ as F, d$ as d, e0 as N, e1 as v, e2 as _, af as B } from "./torchworn-chunk-gameNightEntry-BJ7q96jq.js";
+import { i as g } from "./torchworn-chunk-IconText-DzOIcLca.js";
+import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./torchworn-chunk-PartyCommand-C8X2ZOed.js";
 function H(a) {
   switch (a) {
     case "combat":
@@ -32,7 +32,7 @@ function H(a) {
       return "Active";
   }
 }
-const Y = ({
+const G = ({
   coopState: a,
   exitPos: p,
   mySeatId: t,
@@ -117,7 +117,7 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
             /* @__PURE__ */ s.jsxs(
               "span",
               {
-                className: m <= B ? "spd-party-torch-low" : "",
+                className: m <= _ ? "spd-party-torch-low" : "",
                 title: `Torch ${N(e)} · ${Math.round(m / v * 100)}% fuel`,
                 children: [
                   "Torch ",
@@ -144,7 +144,7 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
               "Level ",
               e.level,
               " ",
-              _[e.heroClass].name,
+              B[e.heroClass].name,
               " · Floor ",
               a.currentDepth,
               " · ",
@@ -197,6 +197,6 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
   ] });
 };
 export {
-  Y as CoopPartyPanel,
+  G as CoopPartyPanel,
   H as botModeLabel
 };

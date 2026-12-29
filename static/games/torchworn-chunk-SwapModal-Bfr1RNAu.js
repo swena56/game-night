@@ -1,5 +1,5 @@
 import { r as u, j as s } from "./torchworn-chunk-react-XGxoARbO.js";
-import { dB as us, dC as ms, dD as hs, dE as bs, h as O, c as ws, dF as Z, dG as xs, dH as gs, dI as y, w as js, dJ as fs, U as C, s as Q, dK as X, I as q, n as h, H as ks, e as ys, x as Y, Z as vs, q as G, B as Ns, dL as $s, a0 as Is, a1 as Cs, T as Ss, V as Fs, m as Rs, A as Ds } from "./torchworn-chunk-gameNightEntry-B6V4qTPk.js";
+import { dG as us, dH as ms, dI as hs, dJ as bs, h as O, c as ws, dK as Q, dL as xs, dM as gs, dN as y, w as js, dO as fs, U as C, s as Z, dP as X, I as q, n as h, H as ks, e as ys, x as Y, Z as vs, q as G, B as Ns, dQ as $s, a0 as Is, a1 as Cs, T as Ss, V as Fs, m as Rs, A as Ds } from "./torchworn-chunk-gameNightEntry-BJ7q96jq.js";
 let ss = "suggested", es = "all";
 function Ts(a) {
   return Rs(a) ? { label: "Equip", kind: "equip" } : a.templateId === "cloak_of_shadows" ? (a.charges ?? 0) > 0 ? { label: "Cloak", kind: "cloak" } : null : Ds.has(a.templateId) ? (a.charges ?? 0) > 0 ? { label: "Use", kind: "use" } : null : a.category === "potion" ? { label: "Drink", kind: "use" } : a.category === "food" ? { label: "Eat", kind: "use" } : a.category === "fuel" ? { label: "Refuel", kind: "use" } : a.category === "scroll" && a.templateId !== "scroll_upgrade" && a.templateId !== "scroll_identify" ? { label: a.templateId.startsWith("stone_") ? "Use" : "Read", kind: "use" } : null;
@@ -27,22 +27,22 @@ const qs = ({ d: a }) => {
     c,
     a.uncertain ? "?" : ""
   ] });
-}, Ps = ({
+}, zs = ({
   engine: a,
   finds: n,
   onSwap: p,
   onUseCarried: c,
-  onEquipCarried: _,
-  onActivateCloak: E,
+  onEquipCarried: P,
+  onActivateCloak: _,
   onUseGround: v,
-  onSalvageGround: P,
+  onSalvageGround: z,
   onTakeGround: S,
   onClose: x,
-  onOpenBag: z
+  onOpenBag: E
 }) => {
-  const i = a.state.hero, [ts, ls] = u.useState(n[0]?.id ?? null), t = n.find((e) => e.id === ts) ?? n[0], [L, ns] = u.useState(ss), [F, is] = u.useState(es), [U, g] = u.useState(null), [V, ds] = u.useState(null), [rs, N] = u.useState(null), os = (e) => {
+  const i = a.state.hero, [ts, ls] = u.useState(n[0]?.id ?? null), t = n.find((e) => e.id === ts) ?? n[0], [L, ns] = u.useState(ss), [F, is] = u.useState(es), [U, g] = u.useState(null), [M, ds] = u.useState(null), [rs, N] = u.useState(null), os = (e) => {
     ss = e, ns(e);
-  }, M = (e) => {
+  }, V = (e) => {
     es = e, is(e);
   };
   u.useEffect(() => {
@@ -57,12 +57,12 @@ const qs = ({ d: a }) => {
       W.set(l, k), D.push(k);
     }
   }
-  const r = R.find((e) => e.item.id === U) ?? null, m = t && r ? Z(i, a.getFloor(), t.id, r.item.id) : null, f = t && r ? Z(i, a.getFloor(), t.id, r.item.id, "salvage") : null;
+  const r = R.find((e) => e.item.id === U) ?? null, m = t && r ? Q(i, a.getFloor(), t.id, r.item.id) : null, f = t && r ? Q(i, a.getFloor(), t.id, r.item.id, "salvage") : null;
   if (!t) return null;
-  const cs = O(t) ? xs(i, t, $) : null, o = (e) => a.getDisplayName(e), B = (e = "drop") => {
+  const cs = O(t) ? xs(i, t, $) : null, o = (e) => a.getDisplayName(e), J = (e = "drop") => {
     !r || !(e === "salvage" ? f : m)?.ok || (p(t.id, r.item.id, e), g(null));
   }, ps = ({ c: e, count: d }) => {
-    const l = e.item, b = U === l.id, k = e.verdict, w = Ts(l), K = w?.kind === "use" && c ? () => c(l.id) : w?.kind === "equip" && _ ? () => _(l.id) : w?.kind === "cloak" && E ? () => E() : null;
+    const l = e.item, b = U === l.id, k = e.verdict, w = Ts(l), B = w?.kind === "use" && c ? () => c(l.id) : w?.kind === "equip" && P ? () => P(l.id) : w?.kind === "cloak" && _ ? () => _() : null;
     return /* @__PURE__ */ s.jsxs("li", { className: "spd-swap-li", children: [
       /* @__PURE__ */ s.jsxs(
         "button",
@@ -107,19 +107,19 @@ const qs = ({ d: a }) => {
           ]
         }
       ),
-      w && K && /* @__PURE__ */ s.jsx(
+      w && B && /* @__PURE__ */ s.jsx(
         "button",
         {
           type: "button",
           className: "spd-btn spd-swap-use-btn",
           "data-testid": `swap-use-${l.id}`,
           "aria-label": `${w.label} ${o(l)}`,
-          onClick: K,
+          onClick: B,
           children: w.label
         }
       )
     ] }, l.id);
-  }, J = gs(i, t), T = As(t), I = y(t) ? [...js(i), ...i.inventory].filter((e) => fs(t, e, a.isItemIdentified(e))) : [], A = rs === t.id && I.length > 0;
+  }, K = gs(i, t), T = As(t), I = y(t) ? [...js(i), ...i.inventory].filter((e) => fs(t, e, a.isItemIdentified(e))) : [], A = rs === t.id && I.length > 0;
   return /* @__PURE__ */ s.jsx("div", { className: "spd-modal-backdrop spd-swap-backdrop", onClick: x, "data-testid": "swap-modal", children: /* @__PURE__ */ s.jsxs("div", { className: "spd-modal spd-swap", role: "dialog", "aria-modal": "true", "aria-labelledby": "spd-swap-title", onClick: (e) => e.stopPropagation(), children: [
     /* @__PURE__ */ s.jsxs("div", { className: "spd-modal-head spd-swap-head", children: [
       /* @__PURE__ */ s.jsxs("h3", { id: "spd-swap-title", children: [
@@ -127,7 +127,7 @@ const qs = ({ d: a }) => {
         " Gear bag full"
       ] }),
       /* @__PURE__ */ s.jsxs("span", { className: "spd-hint-line", children: [
-        Q(i.inventory),
+        Z(i.inventory),
         "/",
         X(i),
         " slots"
@@ -157,16 +157,16 @@ const qs = ({ d: a }) => {
           children: T
         }
       ),
-      P && !ys(t) && /* @__PURE__ */ s.jsxs(
+      z && !ys(t) && /* @__PURE__ */ s.jsxs(
         "button",
         {
           type: "button",
           className: "spd-btn spd-swap-ground-use",
           "data-testid": "swap-salvage-ground",
           "aria-label": `Salvage ${o(t)} from the floor for ${Y(t)} gold`,
-          onClick: () => V === t.id ? P(t.id) : ds(t.id),
+          onClick: () => M === t.id ? z(t.id) : ds(t.id),
           children: [
-            V === t.id ? "Sure? " : "",
+            M === t.id ? "Sure? " : "",
             "Salvage +",
             Y(t),
             "g"
@@ -201,7 +201,7 @@ const qs = ({ d: a }) => {
           ["all", "All"],
           ["same", "Same type"],
           ["junk", "Junk & weaker"]
-        ].map(([e, d]) => /* @__PURE__ */ s.jsx("button", { className: `spd-chip-btn ${F === e ? "active" : ""}`, "aria-pressed": F === e, onClick: () => M(e), children: d }, e)) }),
+        ].map(([e, d]) => /* @__PURE__ */ s.jsx("button", { className: `spd-chip-btn ${F === e ? "active" : ""}`, "aria-pressed": F === e, onClick: () => V(e), children: d }, e)) }),
         /* @__PURE__ */ s.jsxs("label", { className: "spd-inv-sort", children: [
           /* @__PURE__ */ s.jsx("span", { className: "spd-sr-only", children: "Sort by" }),
           /* @__PURE__ */ s.jsxs("select", { value: L, onChange: (e) => os(e.target.value), "aria-label": "Sort by", children: [
@@ -215,15 +215,15 @@ const qs = ({ d: a }) => {
       ] }),
       /* @__PURE__ */ s.jsx("ul", { className: "spd-swap-list", "aria-label": "Choose what to leave behind", children: D.length === 0 ? /* @__PURE__ */ s.jsxs("li", { className: "spd-hint-line spd-swap-empty", children: [
         "Nothing matches. ",
-        /* @__PURE__ */ s.jsx("button", { className: "spd-btn", onClick: () => M("all"), children: "Show all" })
+        /* @__PURE__ */ s.jsx("button", { className: "spd-btn", onClick: () => V("all"), children: "Show all" })
       ] }) : D.map(ps) }),
       /* @__PURE__ */ s.jsxs("div", { className: "spd-swap-preview", "aria-live": "polite", children: [
-        J && S ? /* @__PURE__ */ s.jsxs("span", { className: "spd-swap-preview-text", children: [
+        K && S ? /* @__PURE__ */ s.jsxs("span", { className: "spd-swap-preview-text", children: [
           "There is room now. Take ",
           /* @__PURE__ */ s.jsx("b", { className: "spd-rar-name", style: h(t), children: o(t) }),
           /* @__PURE__ */ s.jsxs("span", { className: "spd-hint-line", children: [
             " · ",
-            Q(i.inventory),
+            Z(i.inventory),
             "/",
             X(i),
             " slots"
@@ -257,15 +257,15 @@ const qs = ({ d: a }) => {
           ] })
         ] }) : "Pick what to leave behind. It stays on the floor here." }),
         /* @__PURE__ */ s.jsxs("div", { className: "spd-swap-actions", children: [
-          z && /* @__PURE__ */ s.jsx("button", { className: "spd-btn", onClick: z, children: "Open bag" }),
+          E && /* @__PURE__ */ s.jsx("button", { className: "spd-btn", onClick: E, children: "Open bag" }),
           /* @__PURE__ */ s.jsx("button", { className: "spd-btn", onClick: x, children: "Cancel" }),
-          J && S ? /* @__PURE__ */ s.jsx("button", { className: "spd-btn spd-btn-accent", "data-testid": "swap-take", onClick: () => S(t.id), children: "Take" }) : /* @__PURE__ */ s.jsxs(s.Fragment, { children: [
-            f?.ok && f.gold > 0 && /* @__PURE__ */ s.jsxs("button", { className: "spd-btn", "data-testid": "swap-salvage", onClick: () => B("salvage"), title: `Salvage ${o(r.item)} for ${f.gold}g`, children: [
+          K && S ? /* @__PURE__ */ s.jsx("button", { className: "spd-btn spd-btn-accent", "data-testid": "swap-take", onClick: () => S(t.id), children: "Take" }) : /* @__PURE__ */ s.jsxs(s.Fragment, { children: [
+            f?.ok && f.gold > 0 && /* @__PURE__ */ s.jsxs("button", { className: "spd-btn", "data-testid": "swap-salvage", onClick: () => J("salvage"), title: `Salvage ${o(r.item)} for ${f.gold}g`, children: [
               "Salvage +",
               f.gold,
               "g"
             ] }),
-            /* @__PURE__ */ s.jsx("button", { className: "spd-btn spd-btn-accent", "data-testid": "swap-confirm", disabled: !m?.ok, onClick: () => B("drop"), children: "Swap" })
+            /* @__PURE__ */ s.jsx("button", { className: "spd-btn spd-btn-accent", "data-testid": "swap-confirm", disabled: !m?.ok, onClick: () => J("drop"), children: "Swap" })
           ] })
         ] })
       ] })
@@ -273,5 +273,5 @@ const qs = ({ d: a }) => {
   ] }) });
 };
 export {
-  Ps as SwapModal
+  zs as SwapModal
 };

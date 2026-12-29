@@ -1,5 +1,5 @@
-import { e1 as p, w as y, e2 as b, e3 as $, cl as w, e4 as S, e5 as v, e6 as x, cC as C, aa as j, af as E } from "./torchworn-chunk-gameNightEntry-B6V4qTPk.js";
-import { c as B } from "./torchworn-chunk-IconText-CKLqRpzt.js";
+import { e6 as p, w as b, e7 as y, e8 as $, co as w, e9 as S, ea as v, eb as x, cH as j, aa as C, af as E } from "./torchworn-chunk-gameNightEntry-BJ7q96jq.js";
+import { c as B } from "./torchworn-chunk-IconText-DzOIcLca.js";
 function T(s) {
   const t = [
     s.relicsCollected.length > 0 ? `The ${s.heroClass} comes up into daylight carrying ${s.relicsCollected.join(", ")}. People stand back to let the light through.` : `The ${s.heroClass} comes up into daylight with empty hands and a great many scars, and nobody asks to see anything else.`
@@ -19,7 +19,7 @@ function k(s) {
   i.length && t.push({ icon: "👑", text: `Felled ${i.join(", ")}` });
   const d = n.filter((e) => e.bossDefeated).flatMap((e) => p(e));
   d.length && t.push({ icon: "🪢", text: `The guardians knew you: ${d.map((e) => e.label.toLowerCase()).join(", ")}` });
-  const r = [...new Set([...y(s.hero), ...s.hero.inventory].filter((e) => b(e.templateId)).map((e) => e.templateId))].map((e) => $(e)?.name ?? e);
+  const r = [...new Set([...b(s.hero), ...s.hero.inventory].filter((e) => y(e.templateId)).map((e) => e.templateId))].map((e) => $(e)?.name ?? e);
   r.length && t.push({ icon: "★", text: `Carried ${r.join(", ")}` });
   const o = n.filter((e) => e.chamber?.entered);
   if (o.length) {
@@ -32,11 +32,11 @@ function k(s) {
   l.length && t.push({ icon: "📖", text: `Finished ${l.length} forgotten ${l.length === 1 ? "room" : "rooms"}: ${l.map((e) => v(x(e)?.entry ?? "")?.title).filter(Boolean).join(", ")}` });
   const c = s.runStats;
   c?.quests && t.push({ icon: "🤝", text: `Helped ${c.quests} ${c.quests === 1 ? "soul" : "souls"} in the dark${c.rescues ? `, freed ${c.rescues} from chains` : ""}${c.flawless ? ", won a flawless duel" : ""}` }), (c?.telegraphsEvaded ?? 0) >= 10 && t.push({ icon: "💨", text: `Stepped out of ${c.telegraphsEvaded} marked attacks` });
-  const u = (s.runAchievements ?? []).map((e) => C.find((h) => h.id === e)).filter(Boolean);
+  const u = (s.runAchievements ?? []).map((e) => j.find((h) => h.id === e)).filter(Boolean);
   u.length && t.push({ icon: "🏅", text: `Earned ${u.map((e) => `${e.icon} ${e.name}`).join(", ")}` }), s.config.challenges?.length && t.push({ icon: "🔥", text: `Under ${s.config.challenges.length} ${s.config.challenges.length === 1 ? "omen" : "omens"}` });
   const f = _(s, i.length);
   let g;
-  return s.status === "victory" && !s.config.bossRush && !j(s.config) ? g = T({
+  return s.status === "victory" && !s.config.bossRush && !C(s.config) ? g = T({
     heroClass: E[s.hero.heroClass]?.name ?? s.hero.heroClass,
     relicsCollected: r,
     minibossesDefeated: a,
