@@ -1,7 +1,7 @@
 # Torchworn: roadmap
 
 Written 2026-12-24 against `torchworn-content` at `5fb1ba2` (1.1.0). **Updated 27 December: everything up to 1.5.0 is on `main` and pushed,** and the game is for friends, not the public.
-The scores and the sprint page of 24 December are in the git history. Sections 1 to 6 keep the picture of that day. **What to do now is [section 18](#18-what-to-do-next-and-why).** Each stage needs the owner's go-ahead.
+The scores and the sprint page of 24 December are in the git history. Sections 1 to 6 keep the picture of that day. **What is left until Torchworn is done, in order, is in [ROAD_TO_DONE.md](ROAD_TO_DONE.md)** (29 December); section 18 is how it got there. Each stage needs the owner's go-ahead.
 
 | Read this | For |
 |---|---|
