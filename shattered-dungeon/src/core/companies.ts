@@ -14,10 +14,11 @@ import { areRivalFactions } from './ecology';
 import { temperOf } from './foeMind';
 import { chebyshev, isPassable } from './fov';
 import { hashSeed, SeededRNG } from './rng';
+import { HEAVIES } from './lateFoes';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type EnemyKind, type RoomRect, type SconceData, type TileCell } from './types';
 import { LIGHT_SHY, tryBlock } from './variety';
 
-export type CompanyArchetype = 'shield_and_bow' | 'pack' | 'mended' | 'trap' | 'mixed_blood';
+export type CompanyArchetype = 'shield_and_bow' | 'pack' | 'mended' | 'trap' | 'mixed_blood' | 'odd_pair';
 
 export interface CompanySpawnContext {
   tiles: TileCell[];
@@ -96,6 +97,12 @@ export function usableNear(scene: PropScene, x: number, y: number, kinds: readon
   return best <= reach ? best : null;
 }
 
+/**
+ * From here a company may hold both of the prison's heavies (lateFoes.ts). They live four to ten blows where everybody round
+ * them lives two, so a pair of them just behind the sewers was most of what hurt there: one to a company at first.
+ */
+export const HEAVIES_PAIR_FROM = 8;
+
 /** Build a company roster from the floor's eligible spawn table using temperaments and rival factions. */
 export function buildCompanyRoster(
   table: readonly { item: EnemyKind; weight: number }[],
@@ -110,6 +117,12 @@ export function buildCompanyRoster(
   const weightPick = (pool: EnemyKind[]): EnemyKind => {
     const sub = table.filter((e) => pool.includes(e.item) && e.weight > 0);
     return sub.length ? rng.weightedPick(sub) : rng.pick(pool);
+  };
+
+  const lighter = pickBy((k) => !HEAVIES.has(k) && temperOf(k) !== 'support');
+  const oneHeavy = (members: EnemyKind[]): EnemyKind[] => {
+    let heavies = 0;
+    return depth >= HEAVIES_PAIR_FROM || !lighter.length ? members : members.map((k) => (HEAVIES.has(k) && ++heavies > 1 ? weightPick(lighter) : k));
   };
 
   const defenders = pickBy((k) => temperOf(k) === 'defender');
@@ -185,15 +198,19 @@ export function buildCompanyRoster(
     });
   }
 
+  // Floors 1 and 2 know few kinds, and nearly every group was a plain pack: a pack hunter with somebody who fights otherwise
+  const odd = pickBy((k) => temperOf(k) === 'berserker' || temperOf(k) === 'coward');
+  if (depth <= 2 && packs.length && odd.length) options.push({ archetype: 'odd_pair', build: () => [weightPick(odd), weightPick(packs)] });
+
   if (options.length === 0) {
     const count = Math.min(maxSize, depth <= 2 ? 2 : 3);
     return {
       archetype: 'pack',
-      members: Array.from({ length: count }, () => rng.weightedPick([...table])),
+      members: oneHeavy(Array.from({ length: count }, () => rng.weightedPick([...table]))),
     };
   }
   const picked = rng.pick(options);
-  return { archetype: picked.archetype, members: picked.build().slice(0, maxSize) };
+  return { archetype: picked.archetype, members: oneHeavy(picked.build().slice(0, maxSize)) };
 }
 
 /** What a room offers a fight (TW-805): kegs first, then anything else that can be turned on a foe. */
@@ -330,7 +347,9 @@ export function placeCompanies(ctx: CompanySpawnContext): void {
     if (!co) break;
     const pos = openSpotsIn(co.room).filter((p) => chebyshev(p.x, p.y, co.anchor.x, co.anchor.y) <= 3).sort((a, b) => Math.hypot(a.x - co.anchor.x, a.y - co.anchor.y) - Math.hypot(b.x - co.anchor.x, b.y - co.anchor.y))[0];
     if (!pos) { full.add(co.id); continue; }
-    const kind = rng.pick(co.members.filter((k) => temperOf(k) !== 'support').length ? co.members.filter((k) => temperOf(k) !== 'support') : co.members);
+    const alike = co.members.filter((k) => temperOf(k) !== 'support' && (ctx.depth >= HEAVIES_PAIR_FROM || !HEAVIES.has(k)));
+    if (!alike.length && ctx.depth < HEAVIES_PAIR_FROM) { full.add(co.id); continue; }
+    const kind = rng.pick(alike.length ? alike : co.members);
     enlist(kind, pos, co.state, co.id, false);
     co.members.push(kind);
     remaining--;
@@ -350,9 +369,26 @@ export function placeCompanies(ctx: CompanySpawnContext): void {
       if (reserved) scoutPool.push(...openSpotsIn(reserved));
     }
     rng.shuffle(scoutPool);
+    const roomAt = (p: { x: number; y: number }) => ctx.tiles[p.y * ctx.width + p.x].roomId;
+    const taken = new Set(ctx.enemies.map(roomAt));
     for (const pos of scoutPool) {
       if (remaining <= 0) break;
       if (ctx.usedCoords.has(key(pos.x, pos.y))) continue;
+      // two left over stand together, in a room nobody else is in; the last one walks alone
+      const rid = roomAt(pos);
+      if (remaining >= 2 && !taken.has(rid) && !ctx.ambushRoomIds.has(rid) && !ctx.encounterRoomIds.has(rid)) {
+        const beside = scoutPool.find((p) => p !== pos && roomAt(p) === rid && !ctx.usedCoords.has(key(p.x, p.y)) && chebyshev(p.x, p.y, pos.x, pos.y) <= 2);
+        const { members } = buildCompanyRoster(ctx.table, ctx.depth, 2, rng);
+        if (beside && members.length === 2) {
+          const id = `co_${ctx.depth}_${companySeq++}`;
+          const state = rng.chance(sleepChance) ? 'sleeping' : 'wandering';
+          enlist(members[0], pos, state, id);
+          enlist(members[1], beside, state, id, false);
+          taken.add(rid);
+          remaining -= 2;
+          continue;
+        }
+      }
       enlist(rng.weightedPick([...ctx.table]), pos, rng.chance(sleepChance) ? 'sleeping' : 'wandering');
       remaining--;
     }

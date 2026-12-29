@@ -118,9 +118,9 @@ export const BIOMES: Record<RegionId, Biome> = {
     },
     foes: (localDepth) =>
     localDepth === 1
-      ? [{ item: 'rat', weight: 10 }, { item: 'albino_rat', weight: 1 }]
+      ? [{ item: 'rat', weight: 10 }, { item: 'albino_rat', weight: 1 }, { item: 'scavenger', weight: 1 }]
       : localDepth === 2
-        ? [{ item: 'rat', weight: 5 }, { item: 'albino_rat', weight: 1 }, { item: 'gnoll', weight: 5 }, { item: 'scavenger', weight: 1 }]
+        ? [{ item: 'rat', weight: 5 }, { item: 'albino_rat', weight: 1 }, { item: 'gnoll', weight: 5 }, { item: 'scavenger', weight: 1 }, { item: 'crab', weight: 1 }, { item: 'cultist_acolyte', weight: 1 }]
         : localDepth === 3
           ? [{ item: 'rat', weight: 2 }, { item: 'gnoll', weight: 5 }, { item: 'crab', weight: 3 }, { item: 'swarm', weight: 2 }, { item: 'fetid_rat', weight: 1 }, { item: 'silt_lurker', weight: 2 }, { item: 'bog_chanter', weight: 1 }, { item: 'scavenger', weight: 1 }, { item: 'cultist_acolyte', weight: 1 }]
           : [{ item: 'gnoll', weight: 3 }, { item: 'crab', weight: 5 }, { item: 'swarm', weight: 3 }, { item: 'slime', weight: 4 }, { item: 'silt_lurker', weight: 3 }, { item: 'bog_chanter', weight: 2 }, { item: 'scavenger', weight: 1 }, { item: 'cultist_acolyte', weight: 1 }],

@@ -20,6 +20,7 @@ import { LIGHT_SHY } from './variety';
 import { LOUDNESS } from './noise';
 import { getActiveSynergiesForHero, getArmorDrRange, getArmorTrait, getItemStrengthReq, getWeaponDamageRange, talentRank, ownTalent } from './content';
 import { applyStatus, getStatus, hasStatus, removeStatus } from './status';
+import { foeThrough } from './lateFoes';
 
 export interface AttackOutcome {
   hit: boolean;
@@ -697,6 +698,8 @@ export function resolveEnemyAttack(
   let drRoll = maxDr > 0 ? rng.int(minDr, maxDr) : 0;
   // armour turns only part of a guardian's blow, or late-game plate would make its plain attacks nothing
   if (enemy.isBoss && !opts.noGraze) drRoll = Math.min(drRoll, Math.floor(raw * GUARDIAN_ARMOR_LIMIT));
+  // and only part of an ordinary foe's, on the floors where it used to turn nearly all of it
+  else if (opts.floor && !opts.noGraze) drRoll = Math.min(drRoll, Math.floor(raw * (1 - foeThrough(opts.floor, enemy))));
   if (!opts.noGraze && (getStatus(enemy.statuses, 'weakness')?.power ?? 0) >= SAPPED) raw = Math.round(raw * 0.75);
   let dmg = Math.max(0, raw - drRoll);
 

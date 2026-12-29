@@ -69,6 +69,20 @@ if (set === 'heroes') {
   // Named separately so an auditor can filter, inspect, and capture the exact variant.
   for (const c of heroes) for (const a of as) entries.push({ name: `${c} armor ${a}`, make: () => M.createHeroModel(c, gear(null, a)).root });
   ws.forEach((w, i) => entries.push({ name: `${heroes[i % heroes.length]} weapon ${w} +${i % 4}`, make: () => M.createHeroModel(heroes[i % heroes.length], gear(w, null, i % 4)).root }));
+} else if (set === 'lineup') {
+  // every hero as a run dresses them: at the start, about floor 8, and near the end. Six to a row
+  const kit: Record<HeroClass, [string, string, string]> = {
+    warrior: ['worn_shortsword', 'sword', 'greatsword'], mage: ['mages_staff', 'mages_staff', 'mages_staff'], rogue: ['dagger', 'dirk', 'dagger_gloamfang'],
+    huntress: ['studded_gloves', 'spear', 'spear_rime'], duelist: ['rapier', 'sai', 'runic_blade'], cleric: ['cudgel', 'mace', 'war_hammer'],
+  };
+  const wear = [
+    { armor: 'cloth_armor' }, { armor: 'mail_armor', head: 'hat_watchman', hands: 'grips_pikeman', feet: 'boots_hobnailed' },
+    { armor: 'plate_armor', head: 'helm_pit', hands: 'gauntlets_tanner', feet: 'boots_sapper' },
+  ];
+  wear.forEach((w, stage) => { for (const c of heroes) {
+    const worn = Object.fromEntries(Object.entries({ weapon: kit[c][stage], ...w }).map(([slot, id]) => [slot, createItemFromTemplate(id, `${c}${slot}`, { level: stage * 2 })]));
+    entries.push({ name: `${c}, ${['start', 'floor 8', 'late'][stage]}`, make: () => M.createHeroModel(c, { weapon: null, armor: null, ring: null, ...worn } as HeroEquipment).root });
+  } });
 } else if (set === 'enemies') {
   // &attack=0..1 freezes every foe that far through its melee attack (&joints=0: without its own moving parts, for comparison); &ready=0..1 holds the stance before it; &walk=0..2 is so many tiles into a walk;
   // &react=hit|crit|block|miss is the height of that reaction; &limp=1 is a body let go
@@ -217,7 +231,7 @@ const per = perQ === 'all' ? Math.max(1, picked.length) : Number(perQ);
 const inspectIndex = q.has('inspect') ? Number(q.get('inspect')) : -1;
 const inspecting = set !== 'rooms' && Number.isInteger(inspectIndex) && inspectIndex >= 0 && inspectIndex < picked.length;
 const shown = inspecting ? [picked[inspectIndex]] : picked.slice(page * per, page * per + per);
-const cols = Math.max(1, Math.ceil(Math.sqrt(shown.length * 1.6)));
+const cols = Number(q.get('cols')) || Math.max(1, Math.ceil(Math.sqrt(shown.length * 1.6)));
 const gap = Number(q.get('gap') ?? (set === 'items' ? 1.2 : 2));
 const objs: THREE.Object3D[] = [];
 const roomLabels = (window as unknown as { roomLabels?: [number, number][] }).roomLabels;
@@ -324,7 +338,7 @@ search.innerHTML = '<label>Search <input name="only" type="search" placeholder="
 (search.querySelector('input') as HTMLInputElement).value = only ?? '';
 search.onsubmit = (event) => { event.preventDefault(); const params = new URLSearchParams(q); const value = (search.querySelector('input') as HTMLInputElement).value.trim(); if (value) params.set('only', value); else params.delete('only'); params.delete('page'); params.delete('inspect'); location.search = params.toString(); };
 nav.appendChild(search);
-for (const s of ['all', 'heroes', 'enemies', 'items', 'props', 'stairs', 'npcs', 'rooms', 'effects', 'statuses', 'combat']) link(s, { set: s, page: null, only: null, inspect: null }, s === set ? 'on' : '');
+for (const s of ['all', 'heroes', 'lineup', 'enemies', 'items', 'props', 'stairs', 'npcs', 'rooms', 'effects', 'statuses', 'combat']) link(s, { set: s, page: null, only: null, inspect: null }, s === set ? 'on' : '');
 const pages = Math.max(1, Math.ceil(picked.length / per));
 const info = document.createElement('span');
 info.textContent = set === 'effects' ? `${Object.entries(EFFECTS).filter(([id, effect]) => !only || `${id} ${effect.label} ${effect.category}`.toLowerCase().includes(only.toLowerCase())).length} effects` : `${q.get('only') ? `“${q.get('only')}” · ` : ''}page ${page + 1} / ${pages} · ${picked.length} models`;

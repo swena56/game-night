@@ -258,6 +258,11 @@ const MAX_ALERTS = 24;
 /** World turns a fight must stay over before "Threat cleared" is announced (phase 7). */
 const COMBAT_CLEAR_DELAY = 2;
 
+/** Answers to an offer made to one hero. They cost no turn and touch nobody else. */
+const OFFER_ANSWERS: ReadonlySet<PlayerCommand['type']> = new Set<PlayerCommand['type']>([
+  'choose_boon', 'choose_relic', 'choose_cache', 'choose_edge', 'choose_subclass', 'spend_talent',
+]);
+
 export class CoopEngine {
   public state: CoopGameState;
   public readonly events: EventBus;
@@ -1747,6 +1752,8 @@ export class CoopEngine {
       this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });
       return { ok: false, error, resolved: false };
     }
+    // An offer on the screen waits for its answer while the others play on: a fight or a round that began since is no reason to refuse it.
+    if (OFFER_ANSWERS.has(command.type)) opts = { ...opts, expectedTurnMode: undefined, expectedTurnId: undefined };
     if (opts.expectedTurnMode !== undefined && opts.expectedTurnMode !== this.state.turnMode) {
       const error = 'The situation changed — select your action again.';
       this.recordDiagnostic('command', `Rejected ${command.type}`, { actorId: heroId, accepted: false, reason: error });

@@ -32,6 +32,8 @@ at the end of list 1, from the local inbox.
 | #2801 | Pictures in the alchemy pot | 1.8.2 |
 | #2802 | Locked in a sealed room with no foe | 1.8.2: the champion had been turned to the hero's side. A run stuck in one opens by itself |
 | #2803 | The map should lie over the hints | 1.9.0, on phones |
+| #2804 | A metal grate turned into a wooden door | 1.10.0: the gate of a vault is drawn up into the doorway and stays a gate. Seen on the reported seed |
+| #2805 | Bigger stacks of seeds | 1.10.0: 12 of a kind in the pouch, like thrown weapons. It was 6 |
 
 ## 2. Close without building
 

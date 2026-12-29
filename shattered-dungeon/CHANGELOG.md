@@ -2,6 +2,27 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.10.0: early fights that count, and a fair way into the prison
+
+### Fights
+- **Floors 2 to 4 cost something now.** Most early foes died before they struck once, and armour could stop a whole blow of whoever did. From floor 2 to 10 armour turns only part of an ordinary
+  foe's blow, and foes on floors 3 and 4 are sturdier. Floor 1 is as it was. Elites, mimics and guardians are no stronger than before.
+- **Fewer packs of the same.** On floors 1 and 2 other kinds of foe join in: something frenzied with a pack, a guard or a chanter beside a fighter. A foe left over joins somebody instead of standing alone.
+- **The prison no longer hits like a wall.** Two creatures dealt nearly all the damage on floors 6 to 8, the Gaol Bulwark and the Chain Warden, often side by side. There is at most one of them in a group
+  before floor 8, and they reach their full strength by floor 10 instead of at once. The others there do more of the work.
+- A side area on the first floors is as hard as the floor it leaves, and not a floor or two harder.
+
+### Vaults and parties
+- **A sealed treasury opens in a party.** The Crystal Key did nothing in co-op, so that room could never be entered. Anybody's key will do.
+- **In a party, an offering or a level-up choice is no longer lost** when the others start a fight, or a round ends, while you are choosing. The game answered "The situation changed" and nothing happened.
+- Tap the gate with the key in your bag: you walk up and open it. A tap used to repeat where to find the key.
+- The gate of a vault stays a gate when it opens: the bars go up. It used to turn into a wooden door (#2804).
+
+### Bag
+- A pouch holds 12 seeds of a kind instead of 6 (#2805).
+
+Dungeons from older run codes are built differently now (`GENERATION` 6, `RULESET` 8). Saved runs still open.
+
 ## 1.9.1: sharper on a phone, and it asks how the run was
 
 ### On a phone
