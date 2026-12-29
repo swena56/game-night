@@ -336,7 +336,8 @@ let gameInfoPromise = null;
 function loadGameInfo() {
   if (cachedGameInfo) return Promise.resolve(cachedGameInfo);
   if (!gameInfoPromise) {
-    gameInfoPromise = fetch('/api/games/info')
+    // no-cache: ask whether it changed. A list kept from before an update can lack the very game this room plays
+    gameInfoPromise = fetch('/api/games/info', { cache: 'no-cache' })
       .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then((d) => (cachedGameInfo = d.games || []))
       .catch(() => { gameInfoPromise = null; return null; });

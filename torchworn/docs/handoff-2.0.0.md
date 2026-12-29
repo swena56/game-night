@@ -36,6 +36,9 @@ On the build before, `2f271f3d`, which differs only in how old names in a save a
 | Graphics, after a run, phone shop, saving and coming back, faults | Pass |
 | Four rooms of four for 31 minutes, a player dropping out every minute | Pass. 16 of 16 connected at every sample, 28,784 commands taken and 592 refused (a hero down or dead, or a game just over), 30 returns, 95% of commands within 15 ms. The server's memory went up to 387 MB and came back to 298; no growth |
 
+**The step from the live site's 1.3.1 to this** (release `5eeddd5f`, 25 December): a run started there was reopened after the change of server, in the same browser and on the same data: same floor, turn, health, gold and pack.
+The first try showed a blank page: the browser may keep the list of games for an hour, and the kept one had no "torchworn". The page now asks whether that list changed. A page left open during the update has to be reloaded.
+
 **Not proven by any of this:** a real phone, a real graphics chip, a person.
 
 ## Open
