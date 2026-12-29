@@ -1,6 +1,6 @@
 import * as c from "./shattered-three.js";
-import { U as k, P as L, an as $ } from "./shattered-chunk-models-D8lzFK9U.js";
-import { ej as I } from "./shattered-chunk-gameNightEntry-DdlUQPaY.js";
+import { U as k, P as L, ap as $ } from "./shattered-chunk-models-DZbdfLMc.js";
+import { d8 as I } from "./shattered-chunk-gameNightEntry-Bn7U0Hui.js";
 const D = 256, M = /* @__PURE__ */ new Map(), S = /* @__PURE__ */ new Map();
 let i = null, p = !1;
 function z(e = 128) {
@@ -69,18 +69,18 @@ function B(e, t) {
   const y = 0.62 / Math.max(g.x, g.y, g.z, 0.25);
   return s.scale.multiplyScalar(y), s.position.set(-w.x * y, -w.y * y + 0.18, -w.z * y), s.rotation.y = Math.PI * 0.18, o.add(s), { scene: o, camera: u, model: s, size: 128 };
 }
-function j() {
+function G() {
   return !p && !I() && typeof document < "u";
 }
-const G = 1500;
-async function U(e) {
+const U = 1500;
+async function j(e) {
   const t = z(128);
   if (!t) return null;
   let r;
   try {
     r = e();
     const { scene: n, camera: o, size: u } = r;
-    if (await Promise.race([t.compileAsync(n, o), new Promise((s) => setTimeout(s, G))]), p) return null;
+    if (await Promise.race([t.compileAsync(n, o), new Promise((s) => setTimeout(s, U))]), p) return null;
     t.setSize(u, u, !1), t.render(n, o);
     const a = await new Promise((s) => t.domElement.toBlob(s, "image/png"));
     return a && URL.createObjectURL(a);
@@ -102,7 +102,7 @@ async function F() {
   let e, t = "";
   for (; !e && d.length > 0; ) e = f.get(t = d.shift());
   if (e) {
-    const r = await U(e.sit);
+    const r = await j(e.sit);
     r && H(e.cache, t, r), f.get(t) === e && f.delete(t);
     for (const n of [...e.listeners])
       try {
@@ -147,7 +147,7 @@ function W(e) {
   return n.rotation.y = Math.PI * 0.14, t.add(n), r.position.set(0.85, 1.05, 1.85), r.lookAt(0, 0.52, 0), { scene: t, camera: r, model: n, size: 192 };
 }
 function X(e, t) {
-  if (!j()) return !1;
+  if (!G()) return !1;
   if (b) return !0;
   if (!S.has(R(e))) return !!q(e, () => {
   });
@@ -156,7 +156,7 @@ function X(e, t) {
 }
 const P = /* @__PURE__ */ new Set();
 export {
-  j as canDrawPictures,
+  G as canDrawPictures,
   K as getCachedItemThumbnail,
   Q as pendingItemThumbnailCount,
   X as prepareBackpackPictures,

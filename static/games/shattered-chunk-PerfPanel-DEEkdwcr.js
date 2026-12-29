@@ -1,11 +1,11 @@
 import { r as l, j as t } from "./shattered-chunk-react-XGxoARbO.js";
-import { dx as S, d2 as A } from "./shattered-chunk-gameNightEntry-DdlUQPaY.js";
+import { dA as S, cI as A } from "./shattered-chunk-gameNightEntry-Bn7U0Hui.js";
 import { f as F } from "./shattered-chunk-benchmark-B6dxeczD.js";
-function y(e, a) {
-  if (a === "solo") return "torchworn server — solo run (the dungeon runs in this browser)";
+function y(e, i) {
+  if (i === "solo") return "torchworn server — solo run (the dungeon runs in this browser)";
   if (!e) return "torchworn server …";
-  const o = e.commandMs, i = o && o.n ? `cmd ${o.p50}/${o.p95}/${o.max} ms` : "cmd — (no actions yet)", n = e.packetBytesAvg ? ` · ${(e.packetBytesAvg / 1024).toFixed(1)} kB/state` : "";
-  return `torchworn server ${e.playing ?? 0} playing/${e.rooms ?? 0} rooms · ${i} · tick ${e.tickMs?.p95 ?? "—"} ms${n}`;
+  const o = e.commandMs, a = o && o.n ? `cmd ${o.p50}/${o.p95}/${o.max} ms` : "cmd — (no actions yet)", n = e.packetBytesAvg ? ` · ${(e.packetBytesAvg / 1024).toFixed(1)} kB/state` : "";
+  return `torchworn server ${e.playing ?? 0} playing/${e.rooms ?? 0} rooms · ${a} · tick ${e.tickMs?.p95 ?? "—"} ms${n}`;
 }
 function R(e) {
   return `torchworn ${e.fps} fps · ${e.cpuMs} ms cpu · ${e.calls} calls · ${(e.triangles / 1e3).toFixed(1)}k tris · ${e.geometries} geo/${e.textures} tex · ${e.quality}`;
@@ -19,31 +19,31 @@ function v(e) {
 }
 function q({
   show: e,
-  getStats: a,
+  getStats: i,
   getRenderer: o,
-  online: i,
+  online: a,
   getServer: n,
   getRun: s,
   getRepro: d,
   soak: f
 }) {
-  const [r, B] = l.useState(null), [C, M] = l.useState(null), w = l.useRef(a), j = l.useRef(n);
-  w.current = a, j.current = n, l.useEffect(() => {
+  const [r, B] = l.useState(null), [C, M] = l.useState(null), w = l.useRef(i), j = l.useRef(n);
+  w.current = i, j.current = n, l.useEffect(() => {
     let p = 0, h = null;
     const m = window.setInterval(() => {
       const c = $();
       if (!e && !c) return;
       const g = w.current();
-      e && B(g), i && p++ % 4 === 0 && j.current().then((b) => {
+      e && B(g), a && p++ % 4 === 0 && j.current().then((b) => {
         h = b, e && M(b);
-      }), c && (c.line("torchworn", g ? R(g) : null), c.line("torchworn-server", y(h, i ? "online" : "solo")));
+      }), c && (c.line("torchworn", g ? R(g) : null), c.line("torchworn-server", y(h, a ? "online" : "solo")));
     }, 500);
     return () => {
       window.clearInterval(m);
       const c = $();
       c?.line("torchworn", null), c?.line("torchworn-server", null);
     };
-  }, [e, i]);
+  }, [e, a]);
   const [u, x] = l.useState(null), N = async () => {
     const p = o();
     if (!(!p || u?.running)) {
@@ -134,15 +134,15 @@ function q({
       v(r.memory.targetBytes),
       " targets (estimate)"
     ] }),
-    /* @__PURE__ */ t.jsx("div", { children: y(C, i ? "online" : "solo") }),
-    /* @__PURE__ */ t.jsx(L, { getRun: s, getRepro: d }),
-    /* @__PURE__ */ t.jsx(P, { soak: f })
+    /* @__PURE__ */ t.jsx("div", { children: y(C, a ? "online" : "solo") }),
+    /* @__PURE__ */ t.jsx(I, { getRun: s, getRepro: d }),
+    /* @__PURE__ */ t.jsx(L, { soak: f })
   ] });
 }
-function L({ getRun: e, getRepro: a }) {
-  const [o, i] = l.useState(null), n = e();
+function I({ getRun: e, getRepro: i }) {
+  const [o, a] = l.useState(null), n = e();
   if (!n) return null;
-  const s = n.auto.enabled ? `Auto → ${n.auto.quality} (${n.auto.windows ? `${n.auto.lastFps} fps over ${n.auto.windows} windows` : "measuring"})` : "Auto off";
+  const s = n.auto.enabled ? `Auto → ${n.auto.quality}${n.auto.sharp ? " sharp" : ""} (${n.auto.windows ? `${n.auto.lastFps} fps over ${n.auto.windows} windows` : "measuring"})` : "Auto off";
   return /* @__PURE__ */ t.jsxs("div", { className: "spd-perf-run", "data-testid": "perf-run", children: [
     "build ",
     A,
@@ -165,10 +165,10 @@ function L({ getRun: e, getRepro: a }) {
         type: "button",
         "data-testid": "perf-copy-repro",
         onClick: () => {
-          const d = a();
+          const d = i();
           d && navigator.clipboard?.writeText(d).then(
-            () => i(`copied ${Math.round(d.length / 1024)} kB`),
-            () => i("clipboard blocked")
+            () => a(`copied ${Math.round(d.length / 1024)} kB`),
+            () => a("clipboard blocked")
           );
         },
         children: "Copy repro"
@@ -180,29 +180,29 @@ function L({ getRun: e, getRepro: a }) {
     ] })
   ] });
 }
-function P({ soak: e }) {
-  const [a, o] = l.useState("baseline"), [i, n] = l.useState(30);
+function L({ soak: e }) {
+  const [i, o] = l.useState("baseline"), [a, n] = l.useState(30);
   return e.view ? /* @__PURE__ */ t.jsx("div", { className: "spd-perf-bench", children: /* @__PURE__ */ t.jsx("button", { type: "button", onClick: e.stop, "data-testid": "soak-stop", children: "Stop soak test" }) }) : /* @__PURE__ */ t.jsxs("div", { className: "spd-perf-bench", "data-testid": "soak-section", children: [
     /* @__PURE__ */ t.jsxs("div", { children: [
       /* @__PURE__ */ t.jsx("b", { children: "GPU soak test" }),
       ": a bot plays a throwaway run (your run is kept aside) with one suspect switched off. Leave the screen on; results are logged."
     ] }),
-    /* @__PURE__ */ t.jsx("select", { value: a, onChange: (s) => o(s.target.value), "aria-label": "Soak variant", children: S.map((s) => /* @__PURE__ */ t.jsx("option", { value: s.id, title: s.hint, children: s.label }, s.id)) }),
-    /* @__PURE__ */ t.jsx("select", { value: i, onChange: (s) => n(Number(s.target.value)), "aria-label": "Soak minutes", children: [1, 10, 20, 30, 45].map((s) => /* @__PURE__ */ t.jsxs("option", { value: s, children: [
+    /* @__PURE__ */ t.jsx("select", { value: i, onChange: (s) => o(s.target.value), "aria-label": "Soak variant", children: S.map((s) => /* @__PURE__ */ t.jsx("option", { value: s.id, title: s.hint, children: s.label }, s.id)) }),
+    /* @__PURE__ */ t.jsx("select", { value: a, onChange: (s) => n(Number(s.target.value)), "aria-label": "Soak minutes", children: [1, 10, 20, 30, 45].map((s) => /* @__PURE__ */ t.jsxs("option", { value: s, children: [
       s,
       " min"
     ] }, s)) }),
-    /* @__PURE__ */ t.jsx("button", { type: "button", disabled: !e.canStart, onClick: () => e.start(a, i), "data-testid": "soak-start", children: "Start soak test" }),
+    /* @__PURE__ */ t.jsx("button", { type: "button", disabled: !e.canStart, onClick: () => e.start(i, a), "data-testid": "soak-start", children: "Start soak test" }),
     e.result && /* @__PURE__ */ t.jsxs("div", { "data-testid": "soak-result", children: [
       "Last soak: ",
       e.result
     ] })
   ] });
 }
-function E({ view: e, onStop: a }) {
-  const [o, i] = l.useState(() => Date.now());
+function E({ view: e, onStop: i }) {
+  const [o, a] = l.useState(() => Date.now());
   l.useEffect(() => {
-    const f = window.setInterval(() => i(Date.now()), 1e3);
+    const f = window.setInterval(() => a(Date.now()), 1e3);
     return () => window.clearInterval(f);
   }, []);
   const n = Math.max(0, e.startedAt + e.minutes * 6e4 - o), s = Math.floor(n / 6e4), d = Math.floor(n % 6e4 / 1e3).toString().padStart(2, "0");
@@ -216,7 +216,7 @@ function E({ view: e, onStop: a }) {
     " left · floor ",
     e.floor,
     e.lost ? ` · ${e.lost} lost` : "",
-    /* @__PURE__ */ t.jsx("button", { type: "button", className: "spd-btn", onClick: a, children: "Stop" })
+    /* @__PURE__ */ t.jsx("button", { type: "button", className: "spd-btn", onClick: i, children: "Stop" })
   ] });
 }
 export {
