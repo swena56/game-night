@@ -10,7 +10,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 type Row = Record<string, unknown>;
-interface Beat { at: number; session: string; build: string; device: string; level: string; floor: number; fps: number; p95: number; active: boolean; foes: number | null }
+interface Beat { at: number; session: string; build: string; device: string; level: string; floor: number; fps: number; p95: number; active: boolean; foes: number | null; span: Span | null }
+/** Counts over the whole time between two heartbeats, sent since 1.11.0 (PlaySpan in src/render/framePacer.ts). */
+interface Span { gaps: number[]; late: number; beat: number; hold: number; updateMs: number; drawMs: number; drawn: number }
 interface Loss { at: number; device: string; build: string; level: string; minute: number }
 
 const ROUGH_MS = 50;
@@ -24,10 +26,10 @@ export function parseLines(text: string): Row[] {
   return out;
 }
 
-/** Heartbeats with a picture on screen, and the views lost, each with the last heartbeat before it. Dev pages are left out. */
+/** Heartbeats with a new picture on screen (behind an open window the same figures come again and again), and the views lost, each with the last heartbeat before it. Dev pages are left out. */
 export function readBeats(rows: Row[]): { beats: Beat[]; losses: Loss[] } {
   const beats: Beat[] = [], losses: Loss[] = [];
-  const first = new Map<string, number>(), last = new Map<string, Beat>();
+  const first = new Map<string, number>(), frames = new Map<string, unknown>(), last = new Map<string, Beat>();
   for (const r of rows) {
     const at = seconds(r.at), session = String(r.session ?? '');
     if (!first.has(session)) first.set(session, at);
@@ -36,10 +38,13 @@ export function readBeats(rows: Row[]): { beats: Beat[]; losses: Loss[] } {
       const build = String(r.build ?? 'not recorded');
       const [w] = String(g.res ?? '').split('×').map(Number);
       if (!w || build === 'dev') continue;
+      if (g.frames !== undefined && frames.get(session) === g.frames) continue;
+      frames.set(session, g.frames);
       const fps = Number(g.fps);
       const b: Beat = {
         at, session, build, device: `${Math.round(w / Number(g.ratio ?? 1))} px wide`, level: `${String(g.quality)}${g.sharp ? ' sharp' : ''}`, floor: Number(g.floor),
         fps, p95: Number(g.p95Ms), active: typeof g.idle === 'boolean' ? !g.idle : fps > 20, foes: typeof g.foes === 'number' ? g.foes : null,
+        span: g.span && typeof g.span === 'object' ? (g.span as unknown as Span) : null,
       };
       beats.push(b);
       last.set(session, b);
@@ -58,9 +63,18 @@ function groups<T>(rows: T[], key: (r: T) => string): [string, T[]][] {
 }
 
 function speed(beats: Beat[]): string {
+  const spans = beats.flatMap((b) => (b.span ? [b.span] : []));
+  if (spans.length) {
+    const sum = (f: (s: Span) => number) => spans.reduce((n, s) => n + f(s), 0);
+    const pictures = sum((s) => s.gaps.reduce((a, b) => a + b, 0)), drawn = Math.max(1, sum((s) => s.drawn));
+    const each = (f: (s: Span) => number) => (sum((s) => f(s) * s.drawn) / drawn).toFixed(1);
+    const held = groups(spans, (s) => (s.beat ? `${Math.round(1000 / s.beat / s.hold)} of ${Math.round(1000 / s.beat)}` : '?')).sort((a, b) => b[1].length - a[1].length)[0][0];
+    // the last two lots of GAP_EDGES are the gaps over 50 ms
+    return `${String(Math.round(beats.length / 4)).padStart(4)} min  ${pictures} pictures in motion  rough ${share(sum((s) => s.gaps[5] + s.gaps[6]), pictures)}, off the beat ${share(sum((s) => s.late), pictures)}  aims at ${held} a second  processor ${each((s) => s.updateMs)} + ${each((s) => s.drawMs)} ms`;
+  }
   const act = beats.filter((b) => b.active);
   const floors = beats.map((b) => b.floor);
-  return `${String(Math.round(beats.length / 4)).padStart(4)} min  floors ${Math.min(...floors)}-${Math.max(...floors)}  ${quantile(act.map((b) => b.fps), 0.5)} fps in the middle, ${quantile(act.map((b) => b.fps), 0.1)} in the slowest tenth  rough ${share(act.filter((b) => b.p95 > ROUGH_MS).length, act.length)} of ${act.length}`;
+  return `${String(Math.round(beats.length / 4)).padStart(4)} min  floors ${Math.min(...floors)}-${Math.max(...floors)}  ${quantile(act.map((b) => b.fps), 0.5)} fps in the middle, ${quantile(act.map((b) => b.fps), 0.1)} in the slowest tenth  rough ${share(act.filter((b) => b.p95 > ROUGH_MS).length, act.length)} of ${act.length} (before 1.11.0: half of it pauses at rest, not comparable)`;
 }
 
 export function playReport(diag: Row[], inbox: Row[], since: number): string {

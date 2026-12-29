@@ -158,6 +158,14 @@ const DisplayTab: React.FC<PanelProps> = ({ prefs, onChange, set, hudLayout, onH
             testId="pref-sharper"
           />
         )}
+        <Choice
+          label="Frame rate"
+          testId="frame-rate"
+          value={prefs.frameRate ?? 'auto'}
+          options={[['auto', 'Automatic'], ['fast', 'As fast as possible']]}
+          onChange={(v) => set('frameRate', v)}
+        />
+        <p className="spd-hint-line">Automatic keeps an even pace when your screen's full rate is out of reach.</p>
         <details className="spd-set-more">
           <summary>Advanced graphics</summary>
           <p className="spd-hint-line">Changing one of these turns Auto off. Picking a quality above clears them.</p>

@@ -1,3 +1,4 @@
+import { paintParts } from './paintParts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -116,7 +117,7 @@ const MODELS = new Map<string, THREE.Group>();
 export function cachedModel(key: string, build: () => THREE.Group): THREE.Group {
   let model = MODELS.get(key);
   if (!model) {
-    model = mergeParts(build());
+    model = paintParts(mergeParts(build()));
     model.traverse((o) => {
       const geometry = (o as THREE.Mesh).geometry;
       if (geometry) geometry.userData.shared = true;

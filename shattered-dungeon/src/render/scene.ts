@@ -105,6 +105,8 @@ import { readiness } from './foeJoints';
 import { addCrystalSeams, createFloorStaticGeos, disposeMaterial, disposeObject, ownedTexture, type FloorStaticGeos } from './sceneResources';
 export { disposeMaterial, ownedTexture } from './sceneResources';
 import { bakeLavaLight, buildFissures, createFissureMaterial, createLavaMask, createLavaMaterial, createLavaUniforms, updateLavaMask, type FissureItem } from './volcanic';
+import { paintParts } from './paintParts';
+import { WallTorches, type WallTorch } from './wallTorches';
 import { alphaFieldTexture, applyTileLightmap, clearTileLightmap, createTileLightmap, finishTileLightmap, mistAlpha, shoreAlpha, writeTileLight, type TileLightmap } from './tileBlend';
 import { attackPose, bodyMaterial, deathLanding, deathProfile, downedIdlePose, enemyMove, heroMove, impactLook, MOVE_TIMING, statusLabel, throwActor, type AttackMove, type BodyMaterial, type Motion, moodFor } from './combatAnim';
 
@@ -221,7 +223,7 @@ export interface RendererCallbacks {
   /** A quiet moment: get something outside the scene ready for later (the floor below, the backpack). True if it did. */
   onQuiet?: () => boolean;
   /** Auto graphics changed the preset (only while setAutoQuality(true)); direction says which way. */
-  onAutoQualityChange?: (quality: GraphicsQuality, avgFps: number, direction: 'down' | 'up' | 'start', sharp: boolean) => void;
+  onAutoQualityChange?: (quality: GraphicsQuality, avgFps: number, direction: 'down' | 'up' | 'start', sharp: boolean, small?: boolean) => void;
   /** The GPU dropped the WebGL context (app switch, GPU reset) and later gave it back (#2588 item 4). */
   onContextLost?: (at: { quality: GraphicsQuality; sharp: boolean; elapsed: number }) => void;
   onContextRestored?: () => void;
@@ -289,6 +291,7 @@ export class DungeonRenderer {
   private fpsAutoChecked = false;
   /** Auto graphics (phase 6 §3): null when the player picked a preset themselves. */
   private autoGov: AutoQualityGovernor | null = null;
+  private evenBeat = true;
   private autoSteps: readonly AutoStep[] = AUTO_STEPS;
   /** A phone's picture at 1.5 pixels a point (Automatic's own step, graphicsQuality.ts). */
   private sharp = false;
@@ -475,7 +478,8 @@ export class DungeonRenderer {
   private static readonly HERO_LIGHT_RANGE = 9.5;
   private static readonly HERO_LIGHT_OFFSET = 0.72;
   /** Every torch on the floor (flame + sconce/stick); `lit` is the set of tiles its light reaches without passing a wall. */
-  private torchLights: { x: number; y: number; stick: THREE.Object3D; flame: THREE.Object3D; phase: number; lit: Set<number> }[] = [];
+  private torchLights: WallTorch[] = [];
+  private wallTorches: WallTorches | null = null;
   private torchPool: { light: THREE.PointLight; torch: number; level: number }[] = [];
   private torchPoolTimer = 0;
   private torchWanted = new Set<number>();
@@ -1022,8 +1026,10 @@ export class DungeonRenderer {
    */
   public setAutoQuality(enabled: boolean, opts: { sharper?: boolean; ceiling?: number } = {}): void {
     if (!enabled) {
+      const small = this.autoGov?.small;
       this.autoGov = null;
       this.dropRehearsal();
+      if (small) this.setGraphicsQuality(this.gfxQuality); // back to the full size
       return;
     }
     const phone = isMobileGpu();
@@ -1042,9 +1048,20 @@ export class DungeonRenderer {
     }
   }
 
+  /** Draw at an even beat when the screen's full rate isn't reached (frameRhythm.ts), or as fast as it goes. */
+  public setEvenBeat(on: boolean): void {
+    this.evenBeat = on;
+    this.pacer.rhythm.setOn(on && !this.autoHold);
+  }
+
+  private heldRate(): { fps: number; every: number } | undefined {
+    const { heldFps, hold } = this.pacer.rhythm;
+    return heldFps ? { fps: heldFps, every: hold } : undefined;
+  }
+
   /** What Auto graphics is doing, for the perf panel and diagnostics. */
-  public autoQualityStatus(): { enabled: boolean; quality?: GraphicsQuality; sharp?: boolean; lastFps?: number; windows?: number } {
-    return this.autoGov ? { enabled: true, quality: this.autoGov.quality, sharp: this.autoGov.sharp, lastFps: this.autoGov.lastFps, windows: this.autoGov.windows } : { enabled: false };
+  public autoQualityStatus(): { enabled: boolean; quality?: GraphicsQuality; sharp?: boolean; small?: boolean; lastFps?: number; windows?: number } {
+    return this.autoGov ? { enabled: true, quality: this.autoGov.quality, sharp: this.autoGov.sharp, small: this.autoGov.small, lastFps: this.autoGov.lastFps, windows: this.autoGov.windows } : { enabled: false };
   }
 
   private settingsFor(quality: GraphicsQuality, overrides: GraphicsOverrides, sharp: boolean) {
@@ -1052,6 +1069,8 @@ export class DungeonRenderer {
     const maxSamples = this.renderer.capabilities.isWebGL2
       ? Math.min(4, Number(gl.getParameter((gl as WebGL2RenderingContext).MAX_SAMPLES)) || 0)
       : 0;
+    // Automatic's step below Low. Its own, not an override of the player's
+    if (this.autoGov?.small && quality === 'low') overrides = { resolutionScale: 0.75, ...overrides };
     return resolveGraphicsSettings(quality, overrides, {
       pixelRatio: window.devicePixelRatio || 1, mobile: isMobileGpu(), software: this.isSoftwareRenderer, maxSamples, sharp,
     });
@@ -1091,7 +1110,8 @@ export class DungeonRenderer {
   private changeLevel(change: AutoQualityChange, now: number): void {
     this.setGraphicsQuality(change.quality, {}, change.sharp);
     this.autoGov?.sync(change.quality, change.sharp, now / 1000); // it is measured from here on
-    this.callbacks.onAutoQualityChange?.(change.quality, change.fps, change.direction, change.sharp);
+    this.pacer.rhythm.freshStart();
+    this.callbacks.onAutoQualityChange?.(change.quality, change.fps, change.direction, change.sharp, change.small);
   }
 
   private dropRehearsal(): void {
@@ -3727,6 +3747,7 @@ export class DungeonRenderer {
 
     this.clearGroup(this.worldGroup);
     this.torchLights = [];
+    this.wallTorches = null;
 
     this.wallCoords = [];
     this.floorCoords = [];
@@ -4039,7 +4060,7 @@ export class DungeonRenderer {
       this.tmpObj.rotation.set(0, 0, 0);
       this.bankInst = new THREE.InstancedMesh(createBankGeometry(), createBankMaterial(this.waterUniforms.uWaterBed.value, this.tileLightUniforms), this.bankCoords.length);
       this.bankInst.name = 'water:banks';
-      this.bankInst.count = 0;
+      this.bankInst.count = 0; // drawn all the same: that has its shader built with the floor, not at the first shore
       this.bankInst.frustumCulled = false; // the shown set moves as the player explores
       this.bankInst.receiveShadow = true;
       this.worldGroup.add(this.bankInst);
@@ -4117,66 +4138,11 @@ export class DungeonRenderer {
       this.worldGroup.add(this.shoreInst);
     }
 
-    // Wall torches with sculpted forged-iron sconce & two-layer warm amber flame (hidden until explored!)
-    const torchGeo = new THREE.CylinderGeometry(0.038, 0.024, 0.34, 6);
-    const torchMat = new THREE.MeshStandardMaterial({ color: 0x5c3e28, roughness: 0.82 });
-    const sconceRingGeo = new THREE.TorusGeometry(0.055, 0.016, 5, 8);
-    const sconceMat = new THREE.MeshStandardMaterial({ color: 0x3b424d, metalness: 0.72, roughness: 0.42 });
-    // Shared tapered profiles catch a less geometric silhouette than stacked octahedra.
-    // They remain low-poly and are reused by every torch on the floor.
-    const flameOuterGeo = new THREE.LatheGeometry([
-      new THREE.Vector2(0, -0.09), new THREE.Vector2(0.057, -0.07),
-      new THREE.Vector2(0.09, -0.015), new THREE.Vector2(0.08, 0.045),
-      new THREE.Vector2(0.052, 0.11), new THREE.Vector2(0, 0.19),
-    ], 7);
-    const flameCoreGeo = new THREE.LatheGeometry([
-      new THREE.Vector2(0, -0.06), new THREE.Vector2(0.038, -0.035),
-      new THREE.Vector2(0.047, 0.005), new THREE.Vector2(0.027, 0.065),
-      new THREE.Vector2(0, 0.12),
-    ], 6);
-    const flameTipGeo = new THREE.ConeGeometry(0.035, 0.13, 5);
-    const flameOuterMat = new THREE.MeshBasicMaterial({
-      color: regionMeta.torchHex,
-      transparent: true,
-      opacity: 0.82,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const flameTipMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(regionMeta.torchHex).lerp(new THREE.Color(0xffe2a0), 0.35),
-      transparent: true,
-      opacity: 0.6,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const flameCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff3cc });
-
-    // Every torch gets a sculpted flame + sconce and baked warm light; the pooled point lights track the nearest ones
-    floor.torches.forEach((pos, idx) => {
-      const stickGroup = new THREE.Group();
-      stickGroup.position.set(pos.x, 0.72, pos.y);
-      const shaft = new THREE.Mesh(torchGeo, torchMat);
-      shaft.rotation.z = 0.22;
-      const cup = new THREE.Mesh(sconceRingGeo, sconceMat);
-      cup.rotation.x = Math.PI / 2;
-      cup.position.set(-0.025, 0.09, 0);
-      stickGroup.add(shaft, cup);
-
-      const flameGroup = new THREE.Group();
-      flameGroup.position.set(pos.x - 0.04, 0.93, pos.y);
-      const outer = new THREE.Mesh(flameOuterGeo, flameOuterMat);
-      outer.scale.set(0.9, 1.35, 0.9);
-      const core = new THREE.Mesh(flameCoreGeo, flameCoreMat);
-      core.position.y = -0.015;
-      core.scale.set(0.85, 1.2, 0.85);
-      core.renderOrder = 1;
-      const tip = new THREE.Mesh(flameTipGeo, flameTipMat);
-      tip.position.y = 0.16;
-      flameGroup.add(outer, core, tip);
-
-      this.worldGroup.add(stickGroup, flameGroup);
-      this.torchLights.push({ x: pos.x, y: pos.y, stick: stickGroup, flame: flameGroup, phase: idx * 1.7, lit: new Set() });
-    });
+    // Wall torches: a forged-iron sconce, a flame and baked warm light each (hidden until explored). The pooled point
+    // lights track the nearest ones
+    this.wallTorches = floor.torches.length ? new WallTorches(floor.torches, regionMeta.torchHex) : null;
+    this.torchLights = this.wallTorches?.torches ?? [];
+    if (this.wallTorches) this.worldGroup.add(...this.wallTorches.meshes);
     for (const slot of this.torchPool) {
       slot.light.color.setHex(regionMeta.torchHex);
       slot.torch = -1;
@@ -4457,7 +4423,7 @@ export class DungeonRenderer {
       geoMB: +(st.memory.geometryBytes / 1e6).toFixed(1), rtMB: +(st.memory.targetBytes / 1e6).toFixed(1),
       lights: st.lights, shadowLights: st.shadowLights, particles: st.particles, lodCulled: st.lodCulled,
       sceneObjs: this.scene.children.length, frames: info.render.frame,
-      seen: { water, lava, fire },
+      seen: { water, lava, fire }, small: Boolean(this.autoGov?.small), span: this.pacer.takeSpan(),
     };
   }
 
@@ -6138,7 +6104,7 @@ export class DungeonRenderer {
       this.propOriginIdx = gi.y * floor.width + gi.x;
       const color = this.engine.getItemDisplayColor(gi.item);
       this.placeProp(`item:${gi.item.id}`, `${gi.x},${gi.y}:${color}:${gi.item.templateId}:${gi.item.quantity}`, () => {
-        const mesh = createGroundItemMesh(gi.item, color);
+        const mesh = paintParts(createGroundItemMesh(gi.item, color));
         mesh.position.set(gi.x, 0, gi.y);
         mesh.userData.bob = gi.x * 2 + gi.y;
         return mesh;
@@ -6167,7 +6133,7 @@ export class DungeonRenderer {
       if (!explored) continue;
       this.propOriginIdx = -1;
       this.placeProp(`shop:rug:${r.id}`, `${r.x},${r.y},${r.w},${r.h}`, () => {
-        const rug = createShopRugMesh(Math.max(1, r.w - 2.4), Math.max(1, r.h - 2.4));
+        const rug = paintParts(createShopRugMesh(Math.max(1, r.w - 2.4), Math.max(1, r.h - 2.4)));
         rug.position.set(r.x + (r.w - 1) / 2, 0, r.y + (r.h - 1) / 2);
         return rug;
       });
@@ -6205,7 +6171,7 @@ export class DungeonRenderer {
       this.propOriginIdx = si.y * floor.width + si.x;
       const color = this.engine.getItemDisplayColor(si.item);
       this.placeProp(`shop:${si.item.id}`, `${si.x},${si.y}:${color}`, () => {
-        const mesh = createGroundItemMesh(si.item, color);
+        const mesh = paintParts(createGroundItemMesh(si.item, color));
         mesh.position.set(si.x - 0.06, STALL_TOP + 0.04, si.y - 0.06);
         mesh.scale.setScalar(0.85);
         mesh.userData.bob = si.x + si.y;
@@ -7338,6 +7304,7 @@ export class DungeonRenderer {
     if (savedModalPaused) this.setModalPaused(false);
     this.fpsAutoChecked = true;
     this.autoHold = true;
+    this.setEvenBeat(this.evenBeat);
     const results: BenchmarkResult[] = [];
     try {
       for (let p = 0; p < presets.length; p++) {
@@ -7382,6 +7349,7 @@ export class DungeonRenderer {
       this.fpsAutoChecked = savedAuto;
       this.setGraphicsQuality(savedQuality, savedOverrides);
       this.autoHold = false;
+      this.setEvenBeat(this.evenBeat);
       this.autoGov?.sync(savedQuality, this.sharp, performance.now() / 1000);
       if (savedModalPaused) this.setModalPaused(true);
       else this.poke();
@@ -7631,7 +7599,7 @@ export class DungeonRenderer {
     }
     // Auto graphics (phase 6 §3): only back-to-back busy frames measure the GPU; idle frames are throttled on purpose
     if (this.autoGov && !this.autoHold && !this.rehearsal) {
-      const change = this.autoGov.sample(frameSec, now / 1000, busy && this.lastFrameBusy);
+      const change = this.autoGov.sample(frameSec, now / 1000, busy && this.lastFrameBusy, this.heldRate());
       if (change) this.rehearse(change, now);
     }
     if (this.rehearsal || this.rehearsed) this.stepRehearsal(now);
@@ -8021,6 +7989,7 @@ export class DungeonRenderer {
         tip.scale.y = 0.8 + Math.max(0, lick) * 1.4;
       }
     }
+    this.wallTorches?.draw();
     this.updateTorchPool(dt);
     this.updateCelebration(dt);
     this.updateGlow();
@@ -8390,6 +8359,7 @@ export class DungeonRenderer {
       this.lastSceneCounts[2] = this.actorsGroup.children.length;
       this.lastSceneCounts[3] = this.worldGroup.children.length;
     }
+    const drawStart = performance.now();
     this.renderer.info.reset();
     this.gpuTimer?.begin(now);
     const compact = beginCompactDraw(this.worldGroup, this.rig.view);
@@ -8408,7 +8378,8 @@ export class DungeonRenderer {
       this.gpuTimer?.end();
     }
     // frame rate and CPU time per drawn frame, averaged each second (#2588 item 10)
-    this.pacer.recordDrawnFrame(now, performance.now() - cpuStart);
+    const drawEnd = performance.now();
+    this.pacer.recordDrawnFrame(now, drawEnd - cpuStart, busy, drawEnd - drawStart);
     this.prepareAhead(now);
     // layout telemetry for the screen-size checks (#2587): share of the canvas width the visible floor spans
     if (this.litSpanTick++ % 30 === 1) {

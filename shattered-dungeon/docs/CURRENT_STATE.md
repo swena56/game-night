@@ -1,6 +1,6 @@
 # Torchworn: current state
 
-Written 28 December 2026 for 1.9.0, with the phone figures and the nightly added for 1.9.1, and the fights of 1.10.0. When it ages, replace it rather than patch it. What to do about it is in
+Written 28 December 2026 for 1.9.0, with the phone figures and the nightly added for 1.9.1, the fights of 1.10.0, and the pace of 1.11.0. When it ages, replace it rather than patch it. What to do about it is in
 [ROADMAP.md](ROADMAP.md), section 18, and phase by phase in [phases-after-1.8.md](phases-after-1.8.md). Contains spoilers.
 
 ## In short
@@ -9,11 +9,12 @@ Written 28 December 2026 for 1.9.0, with the phone figures and the nightly added
 - It is for **friends**, not the public (decision 11), and it needs no more content.
 - It is **thinly proven on people and devices**. No newcomer has been watched. One laptop has been measured, and one phone in play.
 - The laptop **missed its frame targets even on Low** when it was last measured, on 1.6.1: about 14 ms of processor and 14 ms of graphics time in a typical frame, against 8 and 11.
-- The phone, an Android 571 points wide, sent 144 minutes from play on floors 1 to 7 between 26 and 28 December, always on Low: **about 50 frames a second, and the slowest frames took over 50 ms in 5% of samples since the 27th.** It lost its view
+- The phone, an Android 571 points wide, sent 144 minutes from play on floors 1 to 7 between 26 and 28 December, always on Low: **about 55 frames a second in play.** The share of rough moments given here before was wrong: of 39 since the 27th, 17 were the game's own slow pace at rest. 1.11.0 counts them properly, and nobody has played it yet. It lost its view
   once, on the 26th. The longest sitting since is 27 minutes. `npx tsx scripts/playReport.ts` prints this.
 - 1.9.0 takes out three long pauses. **How much a real device gains is not known:** it was built on a machine without a graphics chip.
 
 - 1.10.0 makes floors 2 to 4 cost something and takes the jump out of floors 6 and 7 ([balance-report.md](balance-report.md)). **Whether it feels that way is for the owner to say:** play floors 1 to 8 on the phone.
+- 1.11.0 draws about a fifth less on a calm floor and a third less in a fight, and keeps an even pace when a screen's full rate is out of reach. Proven by counting and by simulation; **no phone or laptop has shown it yet.**
 - Until 1.10.0 a sealed treasury could not be opened in a party at all (REL-23).
 
 ## What was run

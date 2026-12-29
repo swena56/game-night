@@ -170,7 +170,10 @@ async function take(sit: () => Sitting): Promise<string | null> {
   try {
     sitting = sit();
     const { scene, camera, size } = sitting;
-    await Promise.race([renderer.compileAsync(scene, camera), new Promise((res) => setTimeout(res, SHADER_WAIT_MS))]);
+    // not compileAsync: it goes on asking for shaders that a lost context has taken away, and throws where nobody can catch it
+    const live = renderer.properties as unknown as { get: (o: object) => { currentProgram?: { isReady(): boolean } } };
+    const materials = [...renderer.compile(scene, camera)], until = performance.now() + SHADER_WAIT_MS;
+    while (performance.now() < until && materials.some((m) => live.get(m).currentProgram?.isReady() === false)) await new Promise((res) => setTimeout(res, 10));
     if (webglFailed) return null;
     renderer.setSize(size, size, false);
     renderer.render(scene, camera);

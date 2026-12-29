@@ -16,6 +16,7 @@ import { createBarrelMesh, createHeroModel } from '../src/render/models';
 import { createShopStallMesh } from '../src/render/npcModels';
 import { createItemFromTemplate } from '../src/core/content';
 import type { HeroClass, HeroEquipment } from '../src/core/types';
+import { lookAt } from './paintedLook';
 
 const CLASSES: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
 
@@ -43,7 +44,8 @@ function triangles(root: THREE.Object3D): string[] {
         n.fromBufferAttribute(g.attributes.normal, at).applyMatrix3(toWorld).normalize();
         return [...v.toArray(), ...n.toArray()].map((c) => (Math.round(c * 1000) / 1000 + 0).toFixed(3)).join(',');
       });
-      out.push(`${mat.type}${mat.color?.getHexString()}${mat.emissive?.getHexString()}${mat.side}${mesh.castShadow} ${corners.join(' ')}`);
+      const look = lookAt(mesh, g.index ? g.index.getX(i) : i);
+      out.push(`${mat.type}${look.color}${look.glow}${mat.side}${mesh.castShadow} ${corners.join(' ')}`);
     }
   }
   return out.sort();

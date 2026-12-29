@@ -782,7 +782,11 @@ drawings. **Renew them in the same change that alters a screen.** The six newest
 | **3. 1.10.0, early fights** | Fights on floors 2 to 4 that cost something, more kinds of groups on 1 and 2, a fair way into the prison. Below | Claude, one change at a time | Built. **The owner then plays floors 1 to 8 on the phone** |
 | **3. 1.10.0, the look** | Hero and gear only (the owner's choice): a page of pictures, the owner marks up to three | Owner marks, Claude rebuilds those only | Draw calls up by 5% at most. Without marks it becomes 1.10.1 |
 
-Still open from 1.9.1: the largest cause of the rough 5% on the phone. It needs what 1.9.1 records first (foes in view, idle or not), so it follows the owner's sitting.
+| **4. 1.11.0, smooth on phone and laptop** | Honest speed figures, less work for a picture, an even pace, a step below Low for computers | Claude | Built. **Real rough moments on the phone under 2%, and a steady 30 in a fight of nine on the laptop: both need somebody to play** |
+
+**And in 1.11.0** (28 December). About half of the "rough" moments reported from the phone were the game's own slow pace at rest, counted as stutter. The rest came from two things: a picture needed a little
+more than one beat of a 90 Hz screen, and nothing evened that out. Figures, and what was tried and left out: [render-profile.md](render-profile.md), last section. Read the phone's own with
+`npx tsx scripts/playReport.ts`: from this version it counts every picture in motion.
 
 **And in 1.10.0** (28 December). The older figure here, "49 to 70% of foes are alone", was a wrong measure: it counted foes without a group number, and set pieces, ambushes and nests have none on
 purpose. Truly alone are 12 to 28%. What made early fights easy was something else: most foes died before they struck once, and armour could stop the whole of a blow. The jump at the prison was two creatures.

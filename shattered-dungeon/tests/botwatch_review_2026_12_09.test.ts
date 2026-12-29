@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { coloursOf } from './paintedLook';
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/core/engine';
 import { createStairsMesh, tintPerilousStairs } from '../src/render/models';
@@ -13,14 +14,14 @@ const meshes = (o: THREE.Object3D) => {
 describe('botwatch review 2026-12-09', () => {
   it('perilous stairs only recolour the glowing accent, not the whole flight', () => {
     const stairs = createStairsMesh(true, 'sewers');
-    const before = meshes(stairs).map((m) => (m.material as THREE.MeshStandardMaterial).color.getHex());
+    const colours = () => meshes(stairs).map((m) => coloursOf(m).join());
+    const before = colours();
     tintPerilousStairs(stairs);
-    const after = meshes(stairs).map((m) => (m.material as THREE.MeshStandardMaterial).color.getHex());
-    const red = after.filter((c) => c === 0x7f1d1d).length;
-    expect(red).toBeGreaterThan(0);
+    const after = colours();
+    expect(after.filter((c) => c === '7f1d1d').length).toBe(1);
     // treads, risers, stringers and trim keep their stone and wood colours
-    expect(red).toBeLessThan(after.length / 3);
-    expect(after.filter((c, i) => c !== before[i]).length).toBe(red);
+    expect(after.filter((c, i) => c !== before[i])).toEqual(['7f1d1d']);
+    expect(after.join().split(',').length).toBeGreaterThan(5);
   });
 
   it('the shop has a merchant who turns to the hero, and a stall under each ware', () => {
