@@ -8,6 +8,7 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - **Your hero shows through the armour.** From about floor 8 on all six looked the same: armour hid the hat, the hood and the colour. Now everybody keeps something of their own over any helmet: the
   Vanguard's crest, the Runecaster's pointed hat, the hoods of the Nightblade and the Thornstalker, the Duelist's feather, the Lampbearer's halo.
 - Over mail and plate each hero wears a collar and a tabard in their own colour. Robes, hoods and hats keep that colour too, and no longer turn to the colour of metal.
+- The Duelist's hat band no longer runs across the lamp of a pit helmet or a lamplighter's cap, and the Lampbearer's stole lies over the tabard in the heaviest armour too.
 
 ## 1.11.0: a steadier picture on phone and laptop
 

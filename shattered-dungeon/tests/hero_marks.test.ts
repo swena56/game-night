@@ -37,4 +37,25 @@ describe('a hero shows through the armour', () => {
       expect(b.min.y, `${c} ${head}`).toBeGreaterThan(-0.05);
     }
   });
+
+  /** The colour first met by somebody looking at the hero from the front, straight at the middle, at height `y`. */
+  const seen = (c: HeroClass, armor: string, head: string | null, y: number): number => {
+    const { body } = dressed(c, armor, head);
+    body.updateMatrixWorld(true);
+    const hit = new THREE.Raycaster(new THREE.Vector3(0.001, y, 5), new THREE.Vector3(0, 0, -1)).intersectObject(body, true)[0];
+    const mesh = hit.object as THREE.Mesh, paint = mesh.geometry.getAttribute('color');
+    return (paint ? new THREE.Color().fromBufferAttribute(paint, hit.face!.a) : (mesh.material as THREE.MeshStandardMaterial).color).getHex();
+  };
+
+  it('the stole of the Lampbearer lies over the tabard', () => {
+    for (const armor of Object.keys(ITEM_TEMPLATES).filter((k) => ITEM_TEMPLATES[k].category === 'armor' && (ITEM_TEMPLATES[k].tier ?? 1) >= 2)) {
+      for (const y of [0.4, 0.5, 0.56, 0.574]) expect(seen('cleric', armor, null, y), `${armor} at ${y}`).toBe(0x92400e);
+    }
+  });
+
+  it('the hat band of the Duelist leaves the lamp of a helmet free', () => {
+    const cloth = 0x71364a;
+    expect(seen('duelist', 'mail_armor', 'helm_diver', 0.845)).toBe(cloth);
+    for (const head of ['helm_pit', 'cap_lamplighter']) for (const y of [0.835, 0.845, 0.855]) expect(seen('duelist', 'mail_armor', head, y), `${head} at ${y}`).not.toBe(cloth);
+  });
 });
