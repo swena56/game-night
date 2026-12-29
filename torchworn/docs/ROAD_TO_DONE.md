@@ -1,6 +1,7 @@
 # Torchworn: the road to done
 
 Written 29 December 2026, and brought up to date the same day when 2.0.0 was finished.
+**What comes after 2.0.0 is in [roadmap-after-2.0.md](roadmap-after-2.0.md). It carries on the open boxes below: mark them done there.**
 
 **This page lists everything left, in order.** [ROADMAP.md](ROADMAP.md) stays as the record of what was planned, built and rejected; "TW" numbers point there. Where its section 18 and
 [phases-after-1.8.md](phases-after-1.8.md) disagree with this page about what comes next, this page is newer.

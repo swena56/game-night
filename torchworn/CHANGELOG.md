@@ -2,6 +2,16 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 2.0.1: into the party, and through the door
+
+Fixes only. No rule, number or dungeon changed (`RULESET` 8, `GENERATION` 6). A run saved by 2.0.0 opens in 2.0.1, and the other way round.
+
+- **A slow phone or laptop could be locked out of its own seat in a party** (REL-26), above all on its first visit. When it took more than 8 seconds to read the server's answer, the player saw the party, but every key said
+  "Reconnecting to the party", and a reload played alone. A late answer counts now, and a lost one costs nobody their hero.
+- **Tap a locked door from anywhere** (REL-25). With its key in the pack, or the party's, the hero walks up and opens it. Before, a tap only said "Can't find a way there."
+- **Without a key a locked door says what it wants**, in a party in the same words as alone: "This door is locked. Find an Iron Key on this floor."
+- **A Petition Seal is not spent by a tap from afar.** The hero walks up, and the game says that the seal will break if you go on.
+
 ## 2.0.0: finished, under its own names
 
 Torchworn is finished for the owner and friends. No rule, number or dungeon changed since 1.11.1 (`RULESET` 8, `GENERATION` 6), and saved runs open.

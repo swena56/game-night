@@ -1,6 +1,7 @@
 # Torchworn: current state
 
 Written 29 December 2026 for 2.0.0. When it ages, replace it rather than patch it. What is left to do is in [ROAD_TO_DONE.md](ROAD_TO_DONE.md). Contains spoilers.
+The stages after 2.0.0 are in [roadmap-after-2.0.md](roadmap-after-2.0.md). Its section 2 says how three figures on this page (light, endings, wins) should be read.
 
 ## In short
 
