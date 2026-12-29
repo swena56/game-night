@@ -554,6 +554,7 @@ const CLOTH_OVER_ARMOR: Partial<Record<HeroClass, number>> = { warrior: 0x9e322a
 /** What a helmet leaves of the hero: a crest, a pointed hat, a hood, a feather or a halo, set over any headwear. */
 function classMark(heroClass: HeroClass, headId: string, m: { cloth: THREE.Material; trim: THREE.Material; accent: THREE.Material }): THREE.Object3D[] {
   const wide = headId === 'hat_watchman';
+  const lamp = headId === 'helm_pit' || headId === 'cap_lamplighter';
   const veiled = headId === 'hood_gloam' || headId === 'veil_ash'; // cloth all round already
   switch (heroClass) {
     case 'warrior':
@@ -582,7 +583,8 @@ function classMark(heroClass: HeroClass, headId: string, m: { cloth: THREE.Mater
     }
     case 'duelist':
       return [
-        part(new SmoothTorus(0.186, 0.02, 6, 16), m.cloth, [0, 0.845, 0], [Math.PI / 2, 0, 0]),
+        // open at the forehead where the helmet carries a lamp there
+        part(new SmoothTorus(0.186, 0.02, 6, 16, Math.PI * 2 - (lamp ? 0.7 : 0)), m.cloth, [0, 0.845, 0], [Math.PI / 2, 0, lamp ? Math.PI / 2 + 0.35 : 0]),
         part(new SmoothCone(0.05, 0.36, 8), m.accent, [-0.2, 1.0, -0.08], [-0.35, 0, 0.5], [0.6, 1, 1.5]),
       ];
     default:
@@ -1207,7 +1209,7 @@ export function createHeroModel(
     const halo = new THREE.Mesh(new SmoothTorus(0.17, 0.016, 8, 18), accentMat);
     halo.position.set(0, 0.92, -0.11);
     const stole = new THREE.Mesh(new BevelBox(0.10, 0.40, 0.028), secMat);
-    stole.position.set(0, 0.38, armorTier >= 2 ? tabardFront + 0.004 : torsoRadius * 0.86);
+    stole.position.set(0, 0.38, armorTier >= 2 ? tabardFront + 0.012 : torsoRadius * 0.86);
     const tome = new THREE.Mesh(new BevelBox(0.15, 0.21, 0.055), secMat);
     tome.position.set(-0.26, 0.44, 0.12);
     const tomeClasp = new THREE.Mesh(new BevelBox(0.03, 0.05, 0.065), buckleMat);

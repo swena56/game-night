@@ -128,6 +128,10 @@ try {
     }
     await sleep(Math.max(0, intervalMs - (Date.now() - cycle)));
   }
+  // a downed hero is refused now and then; a room that is mostly refused did no work, and that is no pass
+  for (const { code, accepted, rejected, rejectReasons } of rooms) {
+    if (accepted <= rejected) throw new Error(`Room ${code}: ${accepted} commands taken, ${rejected} refused: ${JSON.stringify(rejectReasons)}`);
+  }
 } catch (error) {
   failed = error;
 } finally {

@@ -25557,8 +25557,8 @@ const xe = "#1e1b16", PO = {
 };
 let Gx = !1, qx = null;
 function qO(e) {
-  return Gx ? qx?.prepareBackpackPictures(e.state.hero, (t) => e.getItemDisplayColor(t)) ?? !1 : (Gx = !0, import("./shattered-chunk-PromptHost-BEJ6tjR8.js").catch(() => {
-  }), import("./shattered-chunk-itemThumbnails-Dq3GIpjz.js").then((t) => {
+  return Gx ? qx?.prepareBackpackPictures(e.state.hero, (t) => e.getItemDisplayColor(t)) ?? !1 : (Gx = !0, import("./shattered-chunk-PromptHost-D-UB8b0b.js").catch(() => {
+  }), import("./shattered-chunk-itemThumbnails-DcJB94E7.js").then((t) => {
     qx = t;
   }).catch(() => {
   }), !0);
@@ -36484,7 +36484,7 @@ const DV = ({ hero: e }) => {
 };
 let ti = null, Aq = null;
 function $q() {
-  return ti ? Promise.resolve(ti) : Aq ?? (Aq = import("./shattered-chunk-itemThumbnails-Dq3GIpjz.js").then((e) => (ti = {
+  return ti ? Promise.resolve(ti) : Aq ?? (Aq = import("./shattered-chunk-itemThumbnails-DcJB94E7.js").then((e) => (ti = {
     getCachedItemThumbnail: e.getCachedItemThumbnail,
     requestItemThumbnail: e.requestItemThumbnail
   }, ti)).catch(() => null));
@@ -37584,7 +37584,7 @@ function lY(e, t) {
     return !1;
   }
 }
-const Bu = "1.11.0+fb95b891";
+const Bu = "1.11.1+2bcb719b";
 function cY(e) {
   let t = 2166136261;
   for (let n = 0; n < e.length; n++)
@@ -39337,7 +39337,7 @@ const mz = {
       i && /* @__PURE__ */ p.jsx("kbd", { className: "spd-keycap", children: i })
     ]
   }
-), wz = Bt.lazy(() => import("./shattered-chunk-CoopTeamwork-DxkMeWy5.js").then((e) => ({ default: e.TeamworkActions })));
+), wz = Bt.lazy(() => import("./shattered-chunk-CoopTeamwork-Dg3v6vyv.js").then((e) => ({ default: e.TeamworkActions })));
 function kz(e) {
   const {
     hero: t,
@@ -39726,7 +39726,7 @@ function kz(e) {
     })()
   ] });
 }
-const bz = Bt.lazy(() => import("./shattered-chunk-PromptHost-BEJ6tjR8.js").then((e) => ({ default: e.PromptHost }))), xz = Bt.lazy(() => import("./shattered-chunk-PerfPanel-wo7hwiId.js").then((e) => ({ default: e.PerfPanel }))), vz = Bt.lazy(() => import("./shattered-chunk-PerfPanel-wo7hwiId.js").then((e) => ({ default: e.SoakChip }))), _z = Bt.lazy(() => import("./shattered-chunk-SwapModal-B7lj-znV.js").then((e) => ({ default: e.SwapModal }))), Sz = Bt.lazy(() => import("./shattered-chunk-WorldUi-PJtyNqL-.js").then((e) => ({ default: e.ChapterCard }))), Iz = Bt.lazy(() => import("./shattered-chunk-WorldUi-PJtyNqL-.js").then((e) => ({ default: e.JournalToast }))), Mz = Bt.lazy(() => import("./shattered-chunk-CoopBanners-BQD3UXco.js").then((e) => ({ default: e.CoopBanners }))), Tz = Bt.lazy(() => import("./shattered-chunk-CoopPartyPanel-DS2zLsBQ.js").then((e) => ({ default: e.CoopPartyPanel }))), Cz = Bt.lazy(() => import("./shattered-chunk-PartyCommand-b57GI-E_.js").then((e) => ({ default: e.PartyAlerts }))), Az = Bt.lazy(() => import("./shattered-chunk-PartyCommand-b57GI-E_.js").then((e) => ({ default: e.PartyOrdersPanel }))), $z = Bt.lazy(() => import("./shattered-chunk-MatchHud-BsGM1wIx.js").then((e) => ({ default: e.SpectatorControls })));
+const bz = Bt.lazy(() => import("./shattered-chunk-PromptHost-D-UB8b0b.js").then((e) => ({ default: e.PromptHost }))), xz = Bt.lazy(() => import("./shattered-chunk-PerfPanel-t6_0fzaG.js").then((e) => ({ default: e.PerfPanel }))), vz = Bt.lazy(() => import("./shattered-chunk-PerfPanel-t6_0fzaG.js").then((e) => ({ default: e.SoakChip }))), _z = Bt.lazy(() => import("./shattered-chunk-SwapModal-B3wnAPQi.js").then((e) => ({ default: e.SwapModal }))), Sz = Bt.lazy(() => import("./shattered-chunk-WorldUi-DXZYfBhS.js").then((e) => ({ default: e.ChapterCard }))), Iz = Bt.lazy(() => import("./shattered-chunk-WorldUi-DXZYfBhS.js").then((e) => ({ default: e.JournalToast }))), Mz = Bt.lazy(() => import("./shattered-chunk-CoopBanners-C8pexrMR.js").then((e) => ({ default: e.CoopBanners }))), Tz = Bt.lazy(() => import("./shattered-chunk-CoopPartyPanel-DkL5uzs1.js").then((e) => ({ default: e.CoopPartyPanel }))), Cz = Bt.lazy(() => import("./shattered-chunk-PartyCommand-D860zHcp.js").then((e) => ({ default: e.PartyAlerts }))), Az = Bt.lazy(() => import("./shattered-chunk-PartyCommand-D860zHcp.js").then((e) => ({ default: e.PartyOrdersPanel }))), $z = Bt.lazy(() => import("./shattered-chunk-MatchHud-eRBbC1vM.js").then((e) => ({ default: e.SpectatorControls })));
 function Lz(e) {
   const t = e.match;
   return t?.flame ? [{ kind: "hearth", x: t.flame.hx, y: t.flame.hy }] : !t || t.mode !== "relic_rush" && t.mode !== "hollow_hunt" ? [] : [
@@ -39786,7 +39786,7 @@ const Fd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
   }, [O]);
   const [P, de] = R.useState(0), [X, fe] = R.useState("none"), [ae, ie] = R.useState(null), [ee, se] = R.useState(null), z = R.useRef(!1), [q, lt] = R.useState(null), dt = R.useRef(null);
   dt.current || (dt.current = YO());
-  const pt = R.useRef(""), [ot, et] = R.useState(!1), [me, ht] = R.useState(() => rw()), [tt, mt] = R.useState(() => _a()), [$t, _n] = R.useState([]), Ct = me.animMode !== "normal", it = R.useCallback(() => de((_) => _ + 1), []), $e = R.useRef(null), Ye = R.useRef(null), [, ue] = R.useState(0), Ae = R.useCallback(() => $e.current ? Promise.resolve($e.current) : Ye.current ?? (Ye.current = import("./shattered-chunk-coopClient-Gl1HO5p0.js").then(({ CoopClient: _ }) => ($e.current || ($e.current = new _(c?.playerId), ue((L) => L + 1)), $e.current))), [c?.playerId]), K = R.useRef(!1), [ye, tn] = R.useState(() => rY()), [Oe, Yt] = R.useState(!1), [Te, ln] = R.useState(() => !c && !i && lY(ye)), Ht = R.useRef(Te);
+  const pt = R.useRef(""), [ot, et] = R.useState(!1), [me, ht] = R.useState(() => rw()), [tt, mt] = R.useState(() => _a()), [$t, _n] = R.useState([]), Ct = me.animMode !== "normal", it = R.useCallback(() => de((_) => _ + 1), []), $e = R.useRef(null), Ye = R.useRef(null), [, ue] = R.useState(0), Ae = R.useCallback(() => $e.current ? Promise.resolve($e.current) : Ye.current ?? (Ye.current = import("./shattered-chunk-coopClient-DCfgQ3SN.js").then(({ CoopClient: _ }) => ($e.current || ($e.current = new _(c?.playerId), ue((L) => L + 1)), $e.current))), [c?.playerId]), K = R.useRef(!1), [ye, tn] = R.useState(() => rY()), [Oe, Yt] = R.useState(!1), [Te, ln] = R.useState(() => !c && !i && lY(ye)), Ht = R.useRef(Te);
   Ht.current = Te;
   const vs = R.useRef(!1), ma = R.useRef(!1), [Ra, Ls] = R.useState(null), [he, lo] = R.useState(null), ze = R.useRef(null), Nc = R.useRef(null), Us = R.useRef(null), [qr, jc] = R.useState([]), Pt = R.useRef([]);
   Pt.current = qr;
@@ -40355,7 +40355,7 @@ const Fd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     const D = new ys(L);
     Cd(D), A.current = D, H.current = !1;
     let W = null;
-    import("./shattered-chunk-runtime-Dx7C8vDN.js").then((Je) => {
+    import("./shattered-chunk-runtime-CmfrD_YO.js").then((Je) => {
       if (I.current = Je, !V) return;
       const je = new Je.DungeonAudio();
       je.startAmbience(), je.startMusic(), W = je, x.current = je, v((ft) => ft + 1);
@@ -40586,7 +40586,7 @@ const Fd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           Qs(S.current, Je, je);
           return;
         }
-        import("./shattered-chunk-scene-D_-k0Y2w.js").then(({ DungeonRenderer: ft }) => {
+        import("./shattered-chunk-scene-D87D0ZMh.js").then(({ DungeonRenderer: ft }) => {
           if (S.current = ft, !(!V || !g.current || k.current))
             try {
               Qs(ft, A.current ?? Je, je);
@@ -40854,7 +40854,7 @@ const Fd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     if (!D || !Xu.current || D.state.status !== "playing" || X !== "none") return;
     if (Lt(), Zu && Ee && !ze.current) {
       if (Zu.what === "enemy") {
-        import("./shattered-chunk-TestMapPanel-BAIJgY5N.js").then(({ spawnEnemies: ge }) => {
+        import("./shattered-chunk-TestMapPanel-CxVkCGIT.js").then(({ spawnEnemies: ge }) => {
           ge(D, Xr, _, L), zt(), it();
         });
         return;
@@ -41348,7 +41348,7 @@ const Fd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     }
   }, LM = (_, L) => {
     const D = k.current, W = A.current;
-    !D || !W || In.current || ze.current || W.state.status !== "playing" || import("./shattered-chunk-balanceBot-Pm72pJvh.js").then(({ botGameSteps: Z }) => {
+    !D || !W || In.current || ze.current || W.state.status !== "playing" || import("./shattered-chunk-balanceBot-DTBidu-d.js").then(({ botGameSteps: Z }) => {
       if (In.current || ze.current || A.current !== W || W.state.status !== "playing") return;
       Lt(), Es();
       const V = {
