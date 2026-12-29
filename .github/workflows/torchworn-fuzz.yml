@@ -18,7 +18,7 @@ jobs:
         part: [a, b, c]
     defaults:
       run:
-        working-directory: shattered-dungeon
+        working-directory: torchworn
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,7 +27,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: shattered-dungeon/package-lock.json
+          cache-dependency-path: torchworn/package-lock.json
       - run: npm ci
       - run: npm run simulate:fuzz -- --workers 3 --prefix "F$(date +%G%V)${{ matrix.part }}" --json sim-sweep.json
       - name: Every omen
@@ -38,6 +38,6 @@ jobs:
         with:
           name: fuzz-${{ matrix.part }}
           path: |
-            shattered-dungeon/sim-sweep.json
-            shattered-dungeon/sim-failures/
+            torchworn/sim-sweep.json
+            torchworn/sim-failures/
           if-no-files-found: ignore

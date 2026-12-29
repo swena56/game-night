@@ -49,7 +49,15 @@ def _profile_read(path, keyhash):
         return None  # a broken file: the next write replaces it
     if not secrets.compare_digest(str(saved.get("keyhash", "")), keyhash):
         raise GameError("That record belongs to another device.")
-    return saved.get("profile") if isinstance(saved.get("profile"), dict) else {}
+    return current_ids(saved["profile"]) if isinstance(saved.get("profile"), dict) else {}
+
+
+def current_ids(profile):
+    """Torchworn's id used to be "shattered": read a record kept under it (games, badges, dailies) as Torchworn's."""
+    text = json.dumps(profile)
+    if '"shattered' not in text:
+        return profile
+    return json.loads(text.replace('"shattered"', '"torchworn"').replace('"shattered:', '"torchworn:'))
 
 
 def _seen_time(k):
@@ -190,7 +198,7 @@ def profile_put(body):
         raise GameError("That record is too big.")
     pdir = _profile_dir()
     with PROFILE_LOCK:
-        merged = merge_profile(_profile_read(path, keyhash), prof)
+        merged = merge_profile(_profile_read(path, keyhash), current_ids(prof))
         if not profile_fits(merged):
             raise GameError("That record is too big.")
         os.makedirs(pdir, exist_ok=True)

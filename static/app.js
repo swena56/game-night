@@ -29,6 +29,20 @@ const PREFS = [
   ['askRestart', '🔁 Ask before restarting a game', true],
 ];
 
+// Torchworn's id used to be 'shattered': carry over what this device kept under it
+(() => {
+  for (const k of ['gn.profile', 'favGames', 'recentGames', 'hiddenGames', 'feedbackGames', 'unmask.soloGame']) {
+    try {
+      const was = localStorage.getItem(k);
+      if (was?.includes('"shattered')) localStorage.setItem(k, was.replaceAll('"shattered"', '"torchworn"').replaceAll('"shattered:', '"torchworn:'));
+    } catch {}
+  }
+  for (const k of ['seen:', 'focus:']) {
+    const was = load(k + 'shattered');
+    if (was != null) { store(k + 'torchworn', was); store(k + 'shattered', null); }
+  }
+})();
+
 let session = load('unmask.session');
 let prefs = { ...Object.fromEntries(PREFS.map(([k, , d]) => [k, d])), ...(load('unmask.prefs') || {}) };
 let S = null;               // latest server state
@@ -455,7 +469,7 @@ addEventListener('beforeunload', (e) => {
 // the 40 games drawn by the shared card table (games/cardtable.js + .css), loaded before the game's own one-line script
 const CARDTABLE_GAMES = 'whist piquet skat truc bridge bezique pinochle belote mao eleusis canasta fivehundred ecarte pitch sixtysix ninetynine war spite cassino oldmaid gofish bigtwo ranter blitz briscola nertz ratscrew palace fantan germanwhist gin scopa gops euchre ohhell spades kowhist spoons president cheat'.split(' ');
 const UI_EXTRA = { pinball: ['pinballart'], ...Object.fromEntries(CARDTABLE_GAMES.map((g) => [g, ['cardtable']])), billiards: ['billiards3d'], midway: ['midwayball'], basketball: ['midwayball', 'midway'], chess: ['chess3d'], banner: ['banner3d', 'bannertrain'], switchyard: ['switchyard3d'], monopoly: ['monopoly3d'], backgammon: ['backgammon3d'], bingo: ['bingokit'], bingotools: ['bingokit'], snake: ['riders'], rubiks: ['rubiks-tutorial'], croquet: ['croquet3d'] };  // helpers a game's screen needs first
-const UI_ESM = new Set(['shattered']);  // games shipped as native ES modules with lazy chunks
+const UI_ESM = new Set(['torchworn']);  // games shipped as native ES modules with lazy chunks
 const uiLoads = {};
 // each game's own CSS (static/games/<file>.css, split out of style.css) arrives with its script. A missing file
 // (a game with no rules of its own) or a slow one never holds the game up: the board just draws unstyled for a moment.

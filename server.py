@@ -1347,7 +1347,8 @@ class Room:
         labels.extend(level.title() + " bot" for level in levels if level != "human")
         if timer:
             labels.append(f'{timer}s turn timer')
-        signature = json.dumps([gid, kind, rules, timer, levels], sort_keys=True)
+        # Torchworn's records were first kept under its old id: the same signature keeps them
+        signature = json.dumps(["shattered" if gid == "torchworn" else gid, kind, rules, timer, levels], sort_keys=True)
         daily = None
         if gid == "putt" and rules["course"] == "daily":
             date, course_code = daily_course(self.started_at)
@@ -2014,6 +2015,15 @@ def check_restored(room):
         room.version += 1
 
 
+def current_ids(blob):
+    """A room saved while Torchworn was games/shattered.py: point its pickle at the new names. Each pair has the same
+    length and only whole strings match (0x8c, length, text), so the pickle stays valid and chat is left alone."""
+    for old, new in ((b"games.shattered", b"games.torchworn"), (b"ShatteredDungeon", b"TorchwornDungeon"), (b"shattered", b"torchworn")):
+        prefix = b"\x8c" + bytes([len(old)])
+        blob = blob.replace(prefix + old, prefix + new)
+    return re.sub(rb"(\x8c.)shattered:", rb"\1torchworn:", blob, flags=re.S)  # its badges: "shattered:delver"
+
+
 def _load_rooms_file(path):
     with open(path, "rb") as f:
         data = pickle.load(f)
@@ -2047,7 +2057,7 @@ def load_rooms():
             return
     for code, blob in data.items():
         try:
-            room = pickle.loads(blob)
+            room = pickle.loads(current_ids(blob))
         except Exception:
             with STATS_LOCK:
                 STATS["restore_room_failures"] += 1
@@ -2539,7 +2549,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.do_GET()
 
     def proxy_coop_io(self, method, target=None, max_body=512 * 1024, timeout=35):
-        """Forward /coop-io/... (Socket.IO long-polling) to the local Node.js Shattered Dungeon Co-op server."""
+        """Forward /coop-io/... (Socket.IO long-polling) to the local Node.js Torchworn co-op server."""
         import http.client
         coop_port = int(os.environ.get("COOP_PORT", "8001"))
         if target is None:
@@ -2579,7 +2589,7 @@ class Handler(BaseHTTPRequestHandler):
     BOTWATCH_PORT = int(os.environ.get("BOTWATCH_PORT", "5180"))
 
     def proxy_botwatch(self, method):
-        """/botwatch/...: the Torchworn bot watch review page (shattered-dungeon/tools/botwatch/review.py, localhost:5180),
+        """/botwatch/...: the Torchworn bot watch review page (torchworn/tools/botwatch/review.py, localhost:5180),
         so the admin page's link works from any device that can use the developer tools. It starts bot runs (processes on
         this machine), so it has the same gate as Implement; the review server is started on first use."""
         import http.client
@@ -2611,7 +2621,7 @@ class Handler(BaseHTTPRequestHandler):
             except ConnectionRefusedError:
                 conn.close()
                 if not started:
-                    script = os.path.join(APP_DIR, "shattered-dungeon", "tools", "botwatch", "review.py")
+                    script = os.path.join(APP_DIR, "torchworn", "tools", "botwatch", "review.py")
                     log = open(os.path.join(APP_DIR, "data", "botwatch-review.log"), "ab")
                     subprocess.Popen([sys.executable, script, "--port", str(self.BOTWATCH_PORT)], stdout=log, stderr=log,
                                      stdin=subprocess.DEVNULL, start_new_session=True, cwd=APP_DIR)
@@ -2634,11 +2644,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         return self.send_json(502, {"error": f"Bot watch review server unavailable on port {self.BOTWATCH_PORT}"})
 
-    GALLERY_DIR = os.path.join(APP_DIR, "shattered-dungeon", "dist", "gallery")
+    GALLERY_DIR = os.path.join(APP_DIR, "torchworn", "dist", "gallery")
     gallery_build = None   # the running `npm run build:gallery` (subprocess.Popen), shared by every request
 
     def model_gallery(self):
-        """/model-gallery/...: the Torchworn model gallery (shattered-dungeon/dev/gallery.*), built to dist/gallery/ by
+        """/model-gallery/...: the Torchworn model gallery (torchworn/dev/gallery.*), built to dist/gallery/ by
         `npm run build:gallery`. Developer-tools gate like /botwatch/. When a model source is newer than the build (or
         there is none), a build starts in the background and the page says so and reloads itself."""
         import subprocess
@@ -2651,7 +2661,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        root = os.path.join(APP_DIR, "shattered-dungeon")
+        root = os.path.join(APP_DIR, "torchworn")
         page = os.path.join(self.GALLERY_DIR, "gallery.html")
         building = Handler.gallery_build is not None and Handler.gallery_build.poll() is None
         if path == "/":
@@ -2704,7 +2714,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/coop-io" or url.path.startswith("/coop-io/"):
             return self.proxy_coop_io("GET")
         if url.path == "/coop-leaderboard":
-            # Torchworn verified daily/weekly boards (shattered-dungeon/server/leaderboard.ts)
+            # Torchworn verified daily/weekly boards (torchworn/server/leaderboard.ts)
             return self.proxy_coop_io("GET", target="/leaderboard" + ("?" + url.query if url.query else ""))
         if url.path == "/botwatch" or url.path.startswith("/botwatch/"):
             return self.proxy_botwatch("GET")

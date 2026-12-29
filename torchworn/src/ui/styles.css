@@ -1,0 +1,1815 @@
+.spd-root {
+  /* phase 7 §3: one type scale and one spacing scale for the HUD, modals and match bar */
+  --spd-fs-xs: 10px;
+  --spd-fs-sm: 11px;
+  --spd-fs-md: 12px;
+  --spd-fs-lg: 13px;
+  --spd-fs-xl: 14px;
+  --spd-fs-2xl: 16px;
+  --spd-fs-3xl: 20px;
+  --spd-sp-1: 2px;
+  --spd-sp-2: 4px;
+  --spd-sp-3: 6px;
+  --spd-sp-4: 8px;
+  --spd-sp-5: 10px;
+  --spd-sp-6: 12px;
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  /* fill the box the Game Night shell sizes for us (Kit.fit in gameNightEntry), no fixed band below (#2586, #2587) */
+  height: 100%;
+  min-height: 0;
+  container: spd / size;
+  background: var(--ob-0);
+  color: var(--bone);
+  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  border-radius: var(--r-2);
+  overflow: hidden;
+  border: 2px solid var(--iron);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
+  user-select: none;
+}
+
+.spd-viewport {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+}
+
+.spd-viewport canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.spd-floaters {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.spd-bleed-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  box-shadow: inset 0 0 65px color-mix(in srgb, var(--blood) 58%, transparent), inset 0 0 18px color-mix(in srgb, var(--blood) 65%, transparent);
+  animation: spdBleedPulse 1.5s ease-in-out infinite;
+}
+
+.spd-vignette-dead {
+  box-shadow: inset 0 0 110px color-mix(in srgb, var(--blood) 85%, transparent), inset 0 0 32px rgba(0, 0, 0, 0.75);
+  animation: none;
+}
+
+@keyframes spdBleedPulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+/* Boss Intro Banner & Top Boss Health Bar */
+.spd-boss-intro {
+  position: absolute;
+  top: 32%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 24;
+  pointer-events: none;
+  text-align: center;
+  padding: 16px 36px;
+  border-radius: var(--r-2);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ob-0) 20%, transparent), color-mix(in srgb, var(--ob-1) 94%, transparent) 20%, color-mix(in srgb, var(--ob-1) 94%, transparent) 80%, color-mix(in srgb, var(--ob-0) 20%, transparent));
+  border-top: 2px solid var(--gold);
+  border-bottom: 2px solid var(--gold);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.85);
+}
+
+/* the banner never covers a warning */
+.spd-boss-winding .spd-boss-intro { top: 46%; }
+
+.spd-boss-intro-sub {
+  font-size: var(--spd-fs-md);
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: var(--blood-hi);
+}
+
+.spd-boss-intro-name {
+  font-size: 28px;
+  font-weight: 900;
+  color: var(--gold-hi);
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.95);
+  margin: 4px 0 2px;
+}
+
+.spd-boss-intro-title {
+  font-size: var(--spd-fs-lg);
+  font-style: italic;
+  color: var(--bone);
+}
+
+.spd-boss-bar-wrap {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(380px, 44%);
+  z-index: 16;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--ob-1) 92%, transparent);
+  border: 1.5px solid var(--gold);
+  border-radius: var(--r-2);
+  padding: 6px 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.7);
+}
+
+.spd-boss-bar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--spd-fs-md);
+  font-weight: 800;
+  color: var(--gold-hi);
+  margin-bottom: 4px;
+}
+
+.spd-boss-bar-track {
+  height: 10px;
+  background: var(--ob-2);
+  border-radius: var(--r-1);
+  overflow: hidden;
+  border: 1px solid var(--iron);
+  position: relative;
+}
+
+/* where the next stages of the fight begin */
+.spd-boss-bar-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--gold-hi);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65);
+}
+
+.spd-boss-bar-goal {
+  margin-top: 4px;
+  font-size: var(--spd-fs-sm);
+  font-weight: 700;
+  color: var(--frost-hi);
+  text-align: center;
+}
+
+.spd-boss-move {
+  margin-top: 4px;
+  padding: 4px 8px 5px;
+  border-left: 3px solid var(--ember);
+  background: color-mix(in srgb, var(--ob-0) 78%, transparent);
+  text-align: left;
+}
+.spd-boss-move.now { border-left: 6px solid var(--blood); }
+.spd-boss-move-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; color: var(--bone); font-size: var(--spd-fs-sm); }
+.spd-boss-move.now .spd-boss-move-head span:last-child { color: var(--blood-hi); }
+.spd-boss-move-text { color: var(--bone); font-size: var(--spd-fs-sm); line-height: 1.3; }
+.spd-boss-break { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: var(--spd-fs-xs); color: var(--gold-hi); }
+.spd-boss-break-track { flex: 1; height: 4px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
+.spd-boss-break-track > span { display: block; height: 100%; background: var(--gold); }
+.spd-boss-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 3px; }
+.spd-boss-chip { padding: 1px 7px; font-size: var(--spd-fs-xs); background: color-mix(in srgb, var(--ob-0) 78%, transparent); border: 1px solid var(--iron-2); color: var(--bone); }
+.spd-boss-chip.tie { border-style: dashed; }
+.spd-boss-chip.weak { border-color: var(--gold); color: var(--gold-hi); }
+.spd-boss-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--blood), var(--blood-hi), var(--ember));
+  transition: width 180ms ease;
+}
+
+.spd-boss-bar-fill.shielded {
+  background: linear-gradient(90deg, var(--frost), var(--frost));
+}
+
+.spd-boss-bar-fill.pumped {
+  background: linear-gradient(90deg, var(--venom), var(--venom));
+}
+
+/* Hunger & Low-HP Warnings */
+
+.spd-viewdown {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--ob-2) 85%, transparent), color-mix(in srgb, var(--ob-0) 95%, transparent));
+}
+.spd-viewdown-card {
+  max-width: 340px;
+  padding: 18px 20px;
+  border-radius: var(--r-2);
+  background: color-mix(in srgb, var(--ob-1) 96%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent);
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.7);
+  text-align: center;
+  font-size: var(--spd-fs-md);
+}
+.spd-viewdown-card p {
+  margin: 10px 0;
+  line-height: 1.4;
+}
+.spd-viewdown-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 12px;
+}
+.spd-viewdown-actions .spd-btn {
+  min-height: 44px;
+  padding: 0 16px;
+}
+
+/* clear of the boss bar while it carries the ward's objective line */
+
+/* Rich Run Summary Screen */
+
+.spd-floater {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-weight: 800;
+  font-size: var(--spd-fs-xl);
+  text-shadow: -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000, 1px 1px 1px #000, 0 2px 4px #000;
+  white-space: nowrap;
+}
+
+@container spd (max-width: 599px) {
+  .spd-floater-number { font-size: max(16px, var(--spd-fs-xl)); }
+}
+
+/* Top HUD bar */
+
+.spd-card {
+  pointer-events: auto;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ob-2) 92%, transparent), color-mix(in srgb, var(--ob-1) 94%, transparent));
+  border: 1.5px solid var(--iron);
+  border-radius: var(--r-2);
+  padding: 8px 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+/* Right HUD (Floor info + Minimap + Camera controls) */
+
+/* Bottom HUD (Log + Action Bar + Quickslots) */
+
+.spd-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--spd-sp-3);
+}
+
+.spd-btn {
+  background: linear-gradient(180deg, var(--ob-3), var(--ob-2));
+  color: var(--bone);
+  border: 1.5px solid var(--iron-2);
+  border-radius: var(--r-1);
+  padding: 5px 9px;
+  font-size: var(--spd-fs-md);
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spd-sp-2);
+  transition: transform 80ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+/* Long quest-giver names must stay inside the contextual action on narrow screens. */
+.spd-quest-talk { max-width: 100%; min-width: 0; }
+.spd-quest-talk .spd-ui-icon { flex-shrink: 0; }
+.spd-quest-talk span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.spd-btn:hover:not(:disabled) {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, var(--ob-3), var(--ob-2));
+}
+
+.spd-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.spd-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.spd-btn-accent {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, var(--gold), var(--ob-3));
+}
+
+.spd-btn-danger {
+  border-color: var(--blood);
+  background: linear-gradient(180deg, var(--blood), var(--blood-bg));
+}
+
+.spd-btn-ghost-danger {
+  border-color: var(--blood);
+  background: color-mix(in srgb, var(--blood-bg) 25%, transparent);
+  color: var(--blood-hi);
+}
+
+.spd-btn-ghost-danger:hover:not(:disabled) {
+  border-color: var(--blood);
+  background: linear-gradient(180deg, var(--blood), var(--blood-bg));
+  color: var(--bone);
+}
+
+.spd-coop-combat-banner {
+  top: 12px;
+  bottom: auto;
+  background: color-mix(in srgb, var(--ob-3) 92%, transparent);
+  border-color: var(--frost);
+  padding: 4px 12px;
+  font-size: var(--spd-fs-md);
+  gap: var(--spd-sp-4);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.spd-party-offers { position: absolute; top: calc(var(--spd-top-h, 92px) + 44px); left: 50%; transform: translateX(-50%); z-index: 24; display: grid; gap: 6px; width: max-content; max-width: calc(100% - 24px); }
+.spd-party-offer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; background: color-mix(in srgb, var(--ob-1) 94%, transparent); border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); border-radius: var(--r-1); color: var(--bone); font-size: var(--spd-fs-md); }
+.spd-party-offer .spd-btn { min-height: 40px; }
+.spd-combat-plan-controls { display: inline-flex; align-items: center; gap: 3px; pointer-events: auto; }
+.spd-combat-plan-controls .spd-btn { padding: 3px 6px; font-size: var(--spd-fs-xs); }
+
+/* Modals */
+.spd-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--ob-0) 78%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 30;
+  padding: 16px;
+}
+
+.spd-modal {
+  box-sizing: border-box;
+  width: min(640px, 96%);
+  max-height: 86%;
+  overflow-y: auto;
+  background: linear-gradient(180deg, var(--ob-2), var(--ob-1));
+  border: 2px solid var(--gold);
+  border-radius: var(--r-2);
+  padding: 16px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+}
+
+.spd-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--iron);
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+
+/* #2775: the head (title + Close) stays put while a long list scrolls under it. It bleeds over the modal's padding
+   (--spd-mp top, --spd-mpx sides, kept in step with each padding rule below) so nothing shows above it. */
+.spd-modal > .spd-modal-head {
+  position: sticky;
+  top: calc(-1 * var(--spd-mp, 16px));
+  z-index: 3;
+  margin: calc(-1 * var(--spd-mp, 16px)) calc(-1 * var(--spd-mpx, 16px)) 12px;
+  padding: var(--spd-mp, 16px) var(--spd-mpx, 16px) 8px;
+  background: var(--ob-2);
+  border-radius: 8px 8px 0 0;
+}
+
+.spd-modal-head h3 {
+  margin: 0;
+  font-size: var(--spd-fs-2xl);
+  color: var(--gold-hi);
+}
+
+/* narrow cards stack the icon over the name so whole words fit (#2587 item 7) */
+
+/* Corner micro-badges on item tiles */
+
+/* Sticky Right Inspector Panel */
+
+.spd-btn-primary-cta {
+  width: 100%;
+  justify-content: center;
+  padding: 8px 12px;
+  font-size: var(--spd-fs-lg);
+  font-weight: 700;
+}
+
+.spd-overlay-end {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spd-sp-5);
+  align-items: center;
+}
+
+.spd-hint-line {
+  font-size: var(--spd-fs-md);
+  color: var(--bone-2);
+}
+
+/* Rich Enemy Inspect Card (#2556) */
+
+/* Compact mobile enemy target bar: docked cleanly below the top HUD, 1 slim row by default, expandable on tap */
+.spd-tile-tip {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 320px;
+  pointer-events: none;
+  z-index: 12;
+  padding: 6px 10px;
+}
+.spd-tile-tip.spd-tile-tip-compact {
+  top: calc(var(--spd-top-h, 92px) + 4px);
+  max-width: calc(100% - 16px);
+  padding: 4px 8px;
+  font-size: var(--spd-fs-md);
+}
+
+@keyframes spdPulseFast {
+  from { opacity: 0.82; }
+  to { opacity: 1; }
+}
+
+/* Dramatic non-blocking death banner while 3D death topple plays (#2578) */
+
+/* Reduce Motion preference (#2557) */
+.spd-reduce-motion *,
+.spd-reduce-motion *::before,
+.spd-reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+/* HUD Declutter Popover, Keycaps, Guided Tips & Accessibility (#2574, #2573, #2571) */
+
+.spd-large-text .spd-hint-line {
+  font-size: var(--spd-fs-lg) !important;
+}
+
+@media (pointer: coarse) {
+  .spd-btn {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: var(--spd-fs-lg);
+  }
+}
+
+/* === #2579 & #2580 Enhancements === */
+.spd-region-banner {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 42;
+  pointer-events: none;
+  text-align: center;
+  padding: 10px 26px;
+  border-radius: var(--r-2);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ob-2) 88%, transparent), color-mix(in srgb, var(--ob-2) 65%, transparent));
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  animation: spdRegionFade 2.8s ease forwards;
+}
+.spd-region-banner-title {
+  font-size: var(--spd-fs-3xl);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold-hi);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+}
+.spd-region-banner-sub {
+  font-size: var(--spd-fs-md);
+  color: var(--bone);
+  margin-top: 2px;
+}
+@keyframes spdRegionFade {
+  0% { opacity: 0; transform: translate(-50%, -10px); }
+  14% { opacity: 1; transform: translate(-50%, 0); }
+  82% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -6px); }
+}
+.spd-chip-btn {
+  font-size: var(--spd-fs-md);
+  padding: 2px 7px;
+  border-radius: var(--r-1);
+  border: 1px solid color-mix(in srgb, var(--bone-3) 35%, transparent);
+  background: color-mix(in srgb, var(--ob-3) 70%, transparent);
+  color: var(--bone);
+  cursor: pointer;
+}
+.spd-chip-btn:hover {
+  border-color: var(--gold);
+  color: var(--gold-hi);
+}
+/* Run summary: damage taken by source + per-floor timeline (polish plan phase 3) */
+.spd-dmg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--spd-sp-3); }
+.spd-dmg-list li { display: grid; grid-template-columns: minmax(0, 9em) 1fr auto; gap: var(--spd-sp-4); align-items: center; font-size: var(--spd-fs-lg); }
+.spd-dmg-name { color: var(--bone); text-transform: capitalize; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spd-dmg-bar { height: 8px; background: var(--ob-2); border-radius: var(--r-1); overflow: hidden; }
+.spd-dmg-bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--blood), var(--ember)); border-radius: var(--r-1); }
+.spd-dmg-val { color: var(--bone); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.spd-floor-table { width: 100%; border-collapse: collapse; font-size: var(--spd-fs-lg); font-variant-numeric: tabular-nums; }
+.spd-floor-table th { font-weight: 700; color: var(--bone-2); text-align: right; padding: 2px 6px; border-bottom: 1px solid var(--iron); }
+.spd-floor-table td { text-align: right; padding: 3px 6px; color: var(--bone); }
+.spd-floor-table th:first-child, .spd-floor-table td:first-child { text-align: left; }
+.spd-floor-table tr.spd-floor-last td { color: var(--gold-hi); font-weight: 700; }
+.spd-floor-lv { margin-left: 6px; color: var(--gold-hi); font-size: var(--spd-fs-md); }
+
+@keyframes spdSummaryFadeIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* === Screen sizes (#2586 phones, #2587 tablets/desktops/text) === */
+
+/* Windows grow a little with the screen, and with Settings, Interface size (App.tsx). What lies over the dungeon follows the setting alone: hud.css. */
+.spd-modal {
+  zoom: var(--spd-hud-zoom, 1);
+}
+/* a zoomed modal keeps inside the backdrop: its % sizes are divided by the zoom */
+/* Percentages are not scaled by zoom, so never divide one by --spd-hud-zoom: that shrinks windows as the screen grows. */
+.spd-modal { max-height: 86%; }
+
+/* Bigger buttons and text from laptop size up */
+@container spd (min-width: 1000px) and (min-height: 600px) {
+  .spd-btn { min-height: 36px; padding: 6px 11px; font-size: var(--spd-fs-lg); }
+}
+
+/* Large text reaches buttons, quickslots and the HUD too, not only the log */
+.spd-large-text .spd-btn { font-size: var(--spd-fs-xl); }
+
+/* the legend ? button gets a 44px hit area around its small face. The button itself must be the positioned box:
+   without it the ::after stretched over the whole minimap and ate every tap on the map (#2773) */
+
+/* the map toggle exists only on small screens */
+
+/* Clear of the shell's floating ⚙️/💬 buttons only where they float (wider windows); phones use the dock */
+
+/* ---- Small screens: portrait phones (under 600px wide) and landscape phones (under 500px tall) ---- */
+@container spd (max-width: 599px) or (max-height: 499px) {
+  /* stats row lives on the hero sheet (tap portrait) so the health card stays slim */
+  /* the minimap folds into the 🗺️ button and opens big */
+  /* icon buttons: Wait / Search / Explore / Bag / Menu */
+  /* quickslots / number slots: compact icon + count */
+  /* #2768: with the names hidden, a count rides the slot's corner as a badge instead of widening that one slot */
+  .spd-modal-head .spd-btn { flex-shrink: 0; white-space: nowrap; padding: 6px 10px; }
+  .spd-coop-combat-banner { top: calc(var(--spd-top-h, 92px) + 4px); bottom: auto; padding: 3px 10px; font-size: var(--spd-fs-sm); gap: var(--spd-sp-3); white-space: nowrap; }
+}
+
+/* Fill the mobile viewport edge-to-edge inside the Game Night shell */
+body.torchworn-active #tipCard { display: none !important; }
+@media (max-width: 860px), (max-height: 500px) {
+  body.torchworn-active #game .layout {
+    padding: 0 !important;
+    gap: 0 !important;
+    max-width: none !important;
+  }
+  body.torchworn-active #game .layout > main {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  body.torchworn-active #chips {
+    display: none !important;
+  }
+  body.torchworn-active #arena {
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+  }
+  body.torchworn-active .spd-root {
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    min-height: 100%;
+  }
+}
+
+/* Portrait phone: hero strip on top, then the floor line; bar of icon buttons at the bottom */
+
+/* Landscape phone: hero + log on the left, a compact rail of icon buttons on the right edge */
+
+/* Backpack on small screens: fill the height, scroll inside, action buttons pinned at the bottom */
+@container spd (max-width: 599px) or (max-height: 499px) {
+  .spd-modal-backdrop { padding: 6px; }
+  .spd-modal { max-height: 100%; width: 100%; padding: 10px; --spd-mp: 10px; --spd-mpx: 10px; }
+}
+
+/* Touch screens on tablets/larger screens: keep comfortable 44px modal buttons without overriding compact phone HUD */
+@media (pointer: coarse) {
+  .spd-modal .spd-btn { min-height: 44px; }
+}
+
+/* === #2584: vignette, photo mode === */
+.spd-view-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(ellipse at 50% 48%, transparent 66%, color-mix(in srgb, var(--ob-0) 22%, transparent) 100%);
+}
+.spd-photo .spd-hud-top,
+.spd-photo .spd-hud-bottom,
+.spd-photo .spd-tip-card,
+.spd-photo .spd-target-banner,
+.spd-photo .spd-bleed-vignette,
+.spd-photo .spd-toast { display: none !important; }
+.spd-photo-bar {
+  position: absolute;
+  z-index: 30;
+  left: 50%;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spd-sp-4);
+  padding: 8px 12px;
+  max-width: calc(100% - 20px);
+  zoom: var(--spd-hud-zoom, 1);
+}
+
+/* stairs tally (#2585 item 11) */
+.spd-stairs-tally { margin-left: 8px; font-size: 0.8em; opacity: 0.85; font-weight: 600; }
+.spd-stairs-left { color: var(--gold-hi); }
+
+/* Endless Depths leaderboard (#2585 item 12) */
+.spd-endless-board { margin: 6px 0 0; padding-left: 20px; font-size: var(--spd-fs-md); line-height: 1.6; }
+
+/* drawn HUD icons (#2584 item 12): sit on the text baseline like the emoji they replace */
+.spd-ui-icon { display: inline-block; vertical-align: -0.2em; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.45)); }
+.spd-btn .spd-ui-icon + * { margin-left: 2px; }
+
+/* touch screens: the minimap legend "?" gets a full 44px tap target (#2586/#2587) */
+
+/* Threat rating on the enemy card (#2589 item 9) */
+.spd-threat-easy { border-color: var(--venom); color: var(--venom-hi); }
+.spd-threat-even { border-color: var(--gold); color: var(--gold-hi); }
+.spd-threat-deadly { border-color: var(--blood); color: var(--blood-hi); background: color-mix(in srgb, var(--blood) 45%, transparent); }
+.spd-threat-sub { opacity: 0.75; font-size: 0.85em; }
+
+/* Damage-over-time forecast + lethal pulse (#2589 item 2) */
+@keyframes spd-lethal-pulse { from { box-shadow: 0 0 0 color-mix(in srgb, var(--blood-hi) 0%, transparent); } to { box-shadow: 0 0 10px color-mix(in srgb, var(--blood-hi) 85%, transparent); } }
+
+/* Floor bounty chip (#2589 item 7) */
+.spd-stairs-bounty.spd-bounty-done { color: var(--venom-hi); }
+.spd-stairs-bounty.spd-bounty-failed { color: var(--bone-2); }
+
+/* Performance panel (#2588 item 10) */
+/* over the HUD, under the title screen (29): its soak controls take clicks and would cover the title's button */
+.spd-perf-panel { position: absolute; top: 56px; left: 8px; z-index: 28; pointer-events: none; font: 12px/1.35 ui-monospace, Menlo, monospace; color: var(--venom-hi); background: color-mix(in srgb, var(--ob-0) 72%, transparent); border: 1px solid var(--iron); border-radius: var(--r-1); padding: 4px 7px; }
+.spd-perf-panel b { color: var(--venom-hi); }
+.spd-perf-bench { pointer-events: auto; margin-bottom: 3px; display: flex; flex-direction: column; gap: 3px; }
+.spd-perf-bench button { font: inherit; color: var(--ob-0); background: var(--venom-hi); border: 0; border-radius: var(--r-1); padding: 6px 8px; min-height: 32px; cursor: pointer; align-self: flex-start; }
+.spd-perf-bench textarea { font: 11px/1.3 ui-monospace, Menlo, monospace; width: min(92vw, 560px); color: var(--bone); background: var(--ob-0); border: 1px solid var(--iron); border-radius: var(--r-1); }
+.spd-perf-run button { pointer-events: auto; font: inherit; color: var(--ob-0); background: var(--venom-hi); border: 0; border-radius: var(--r-1); padding: 4px 8px; min-height: 28px; cursor: pointer; }
+
+/* Abandon-run confirm: sits above every other window */
+.spd-confirm-backdrop { z-index: 60; }
+.spd-confirm { width: min(420px, 94%); }
+.spd-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spd-sp-5);
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.spd-confirm-actions .spd-btn { min-height: 44px; }
+
+/* Pause menu (Esc with nothing open) */
+.spd-pause { width: min(480px, 94%); }
+.spd-pause-sub { margin: 0 0 10px; }
+.spd-pause-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spd-sp-3);
+  margin-bottom: 10px;
+}
+.spd-pause-list .spd-btn {
+  min-height: 40px;
+  justify-content: center;
+  font-size: var(--spd-fs-lg);
+}
+.spd-pause-list .spd-btn:first-child {
+  grid-column: 1 / -1;
+  min-height: 44px;
+  font-size: var(--spd-fs-xl);
+}
+.spd-ctx-tip { border-color: var(--gold); }
+
+/* Keyboard / gamepad focus: always visible inside windows */
+.spd-modal :focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+body.spd-pad-active .spd-modal :focus {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+.spd-pad-hints {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 70;
+  background: color-mix(in srgb, var(--ob-0) 85%, transparent);
+  border: 1px solid var(--iron-2);
+  border-radius: var(--r-1);
+  padding: 4px 12px;
+  font-size: var(--spd-fs-md);
+  color: var(--bone);
+  pointer-events: none;
+  display: flex;
+  gap: var(--spd-sp-6);
+}
+.spd-pad-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-weight: 800;
+  font-size: var(--spd-fs-sm);
+  margin-right: 4px;
+  color: var(--bone-3);
+}
+.spd-pad-a { background: var(--venom); }
+.spd-pad-b { background: var(--blood-hi); }
+
+/* Settings: key rebinding */
+.spd-rebind { display: flex; flex-direction: column; gap: var(--spd-sp-3); padding: 4px 0 6px; }
+.spd-rebind-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spd-sp-5);
+  font-size: var(--spd-fs-lg);
+}
+.spd-rebind-row .spd-btn { min-width: 110px; justify-content: center; }
+
+.spd-save-warning {
+  position: absolute;
+  top: 25%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: var(--spd-sp-4);
+  padding: 6px 8px;
+  border: 1px solid var(--gold);
+  border-radius: var(--r-1);
+  background: var(--ob-2);
+  color: var(--bone);
+  font-size: var(--spd-fs-xl);
+}
+
+/* ==========================================================================
+   Dark Fantasy Miniature-Diorama Design System & Mobile HUD Polish
+   Palette: Charcoal (#141316), Weathered Bronze (#5c4a36), Muted Gold (#c8a45c),
+   Parchment (#e8dfd1), Restrained Teal (#2d9d92), Crimson (#b93838)
+   ========================================================================== */
+.spd-root:focus { outline: none; }
+.spd-root {
+  background: var(--ob-1);
+  border-color: var(--iron-2);
+}
+
+.spd-card {
+  background: var(--hud-back);
+  border-color: var(--iron);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5), inset 0 1px 0 color-mix(in srgb, var(--bone-2) 6%, transparent);
+}
+
+.spd-boss-intro-name,
+.spd-region-banner-title,
+.spd-modal-head h3,
+.spd-modal h2 {
+  font-family: var(--font-display);
+  letter-spacing: 0.03em;
+}
+
+.spd-btn {
+  border-color: color-mix(in srgb, var(--gold) 55%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ob-3) 92%, transparent), color-mix(in srgb, var(--ob-2) 94%, transparent));
+  color: var(--bone);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spd-sp-3);
+}
+
+.spd-btn:hover:not(:disabled) {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ob-3) 95%, transparent), color-mix(in srgb, var(--ob-2) 96%, transparent));
+}
+
+.spd-btn-accent {
+  border-color: color-mix(in srgb, var(--gold) 65%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--gold-bg) 94%, transparent), color-mix(in srgb, var(--ob-2) 96%, transparent));
+  color: var(--gold-hi);
+}
+
+.spd-btn-accent:hover:not(:disabled) {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 96%, transparent), color-mix(in srgb, var(--ob-3) 98%, transparent));
+}
+
+/* Tactical Co-op Combat Status Bar */
+.spd-coop-combat-banner {
+  background: color-mix(in srgb, var(--ob-1) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blood) 65%, transparent);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.6);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spd-sp-5);
+  padding: 5px 12px;
+}
+
+.spd-combat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spd-sp-3);
+  font-weight: 700;
+  color: var(--gold-hi);
+  font-size: var(--spd-fs-md);
+}
+
+.spd-combat-pill.urgent { color: var(--blood-hi); animation: spd-turn-urgent 1s ease-in-out infinite; }
+@keyframes spd-turn-urgent { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .spd-combat-pill.urgent { animation: none; } }
+
+.spd-combat-readiness {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spd-sp-2);
+  padding: 2px 7px;
+  border-radius: var(--r-1);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.spd-ready-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--gold-hi) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gold) 70%, transparent);
+}
+
+.spd-ready-dot.ready {
+  background: var(--venom);
+  border-color: var(--venom);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--venom) 65%, transparent);
+}
+
+.spd-ready-count {
+  font-size: var(--spd-fs-xs);
+  font-weight: 700;
+  color: var(--bone);
+  margin-left: 2px;
+}
+
+.spd-ping-banner {
+  border-color: color-mix(in srgb, var(--frost) 75%, transparent);
+  background: color-mix(in srgb, var(--ob-2) 92%, transparent);
+}
+
+/* Compact Co-op Party Teammate Cards */
+.spd-party-list {
+  margin-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
+  padding-top: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spd-sp-2);
+}
+
+.spd-party-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--spd-fs-xs);
+  color: var(--bone-2);
+}
+
+.spd-party-card {
+  display: flex;
+  align-items: center;
+  gap: var(--spd-sp-3);
+  padding: 3px 6px;
+  border-radius: var(--r-1);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid color-mix(in srgb, var(--gold) 28%, transparent);
+  font-size: var(--spd-fs-sm);
+}
+
+.spd-party-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 6px currentColor;
+}
+
+.spd-party-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.spd-party-name-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spd-sp-3);
+  line-height: 1.2;
+}
+
+.spd-party-inspect { min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.spd-party-inspect:focus-visible { outline: 1px solid var(--gold); outline-offset: 2px; }
+.spd-pilot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 9px; border-radius: var(--r-2); border: 1px solid color-mix(in srgb, var(--frost) 38%, transparent); background: color-mix(in srgb, var(--ob-2) 90%, transparent); color: var(--bone); font-size: var(--spd-fs-md); pointer-events: auto; }
+.spd-pilot b { color: var(--gold-hi); }
+.spd-pilot-sub { flex-basis: 100%; font-size: var(--spd-fs-sm); color: var(--bone-2); }
+.spd-party-details { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; color: var(--bone); font-size: var(--spd-fs-xs); }
+.spd-party-details .spd-btn { padding: 3px 6px; font-size: var(--spd-fs-xs); }
+
+.spd-party-hp {
+  font-size: var(--spd-fs-xs);
+  color: var(--bone);
+}
+
+.spd-party-hp-track {
+  height: 3px;
+  border-radius: var(--r-1);
+  background: rgba(0, 0, 0, 0.55);
+  margin-top: 2px;
+  overflow: hidden;
+}
+
+.spd-party-hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--blood), var(--blood));
+  transition: width 160ms ease;
+}
+
+.spd-party-conditions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; color: var(--gold-hi); font-size: var(--spd-fs-xs); }
+.spd-party-torch-low { color: var(--gold-hi); }
+.spd-party-condition { padding: 0 3px; border-radius: var(--r-1); color: var(--blood-hi); background: color-mix(in srgb, var(--blood) 35%, transparent); }
+
+.spd-party-tag {
+  font-size: var(--spd-fs-xs);
+  padding: 0 4px;
+  border-radius: var(--r-1);
+  background: color-mix(in srgb, var(--bone-2) 20%, transparent);
+  color: var(--bone);
+}
+
+.spd-party-tag.danger {
+  background: color-mix(in srgb, var(--blood) 35%, transparent);
+  color: var(--blood-hi);
+}
+
+.spd-party-intent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spd-sp-2);
+  font-size: var(--spd-fs-xs);
+  color: var(--gold-hi);
+  white-space: nowrap;
+}
+
+.spd-party-intent.ready {
+  color: var(--venom-hi);
+}
+
+/* Translucent Event Feed: fade older messages gently */
+
+/* Unified charcoal / bronze / parchment / weathered-gold / restrained-teal HUD surfaces */
+
+
+/* ============================================================================
+ * Unified Dark Fantasy Design System & Equipment Preview Polish
+ * Charcoal surfaces, weathered bronze accents, muted gold highlights, parchment ink
+ * ============================================================================ */
+
+.spd-modal {
+  background: var(--ob-1);
+  border-color: var(--iron);
+  color: var(--bone);
+}
+
+.spd-modal-head {
+  border-bottom-color: var(--iron);
+}
+
+.spd-modal-head h3 {
+  color: var(--gold-hi);
+  letter-spacing: 0.02em;
+}
+
+/* Equipment Stage: Live 3D Character Preview + Equipment Slots */
+
+/* Refined Inventory Cards & Selection States (no harsh neon yellow borders) */
+
+/* Round 2: Mobile portrait & landscape density polish */
+
+/* Pickup token flying to the Bag button (polish plan phase 3) */
+.spd-pickup-fly {
+  position: fixed;
+  z-index: 9999;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, var(--bone-2) 0 25%, var(--fly-color, var(--gold)) 55%, transparent 72%);
+  box-shadow: 0 0 10px 3px var(--fly-color, var(--gold));
+  transform: translate(-50%, -50%);
+}
+
+/* Screen-reader-only text (live log announcer) */
+.spd-sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Drawn icons sit on the heading's text line (phase 3 visual consistency) */
+.spd-modal-head h3,
+.spd-modal h2,
+.spd-modal > h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--spd-sp-4);
+  flex-wrap: wrap;
+}
+
+/* Portrait phone: the hero strip spans the full width, so the boss bar docks under it instead of covering the
+   hero's own health bar; the enemy card and tile tip step down below the boss bar. */
+@container spd (max-width: 599px) {
+  .spd-boss-bar-wrap {
+    top: calc(var(--spd-top-h, 92px) + 4px);
+    width: calc(100% - 12px);
+    box-sizing: border-box;
+    padding: 4px 8px;
+  }
+  .spd-boss-bar-head { font-size: var(--spd-fs-sm); margin-bottom: 3px; }
+  .spd-boss-bar-track { height: 8px; }
+  .spd-boss-bar-goal { margin-top: 2px; }
+  .spd-has-boss .spd-tile-tip.spd-tile-tip-compact { top: calc(var(--spd-top-h, 92px) + 48px); }
+  .spd-boss-warded .spd-tile-tip.spd-tile-tip-compact { top: calc(var(--spd-top-h, 92px) + 70px); }
+  .spd-boss-winding .spd-tile-tip.spd-tile-tip-compact { top: calc(var(--spd-top-h, 92px) + 106px); }
+}
+
+/* Backpack header health pill (#2764) */
+
+/* Portrait backpack: the selected item's panel stays docked at the bottom, so a long bag doesn't need scrolling
+   to reach Drink / Equip (#2764); the panel scrolls on its own when it is tall. */
+
+/* Crits and big hits: heavier stroke so the number reads at a glance */
+.spd-floater { will-change: transform; transform-origin: 50% 50%; }
+.spd-floater-big {
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 6px color-mix(in srgb, var(--ember) 85%, transparent), 0 2px 4px rgba(0, 0, 0, 0.95), 0 0 2px #000;
+}
+
+/* ---- HUD compaction (2026-12-09): subclass/talent prompts in the title line, statuses + bounty on one line,
+   party chat & pings folded behind one toggle ---- */
+@keyframes spd-badge-glow { 50% { box-shadow: 0 0 0 1.5px var(--ob-2), 0 0 2px color-mix(in srgb, var(--gold-hi) 40%, transparent); } }
+/* a 44px-ish hit area without growing the line */
+
+.spd-comms { position: relative; margin-left: auto; display: flex; align-items: center; }
+.spd-comms-toggle { position: relative; gap: var(--spd-sp-2); font-size: var(--spd-fs-sm); padding: 3px 8px; }
+.spd-comms-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: var(--r-2);
+  background: var(--ember);
+  color: var(--ob-0);
+  font-size: var(--spd-fs-xs);
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  box-shadow: 0 0 0 1.5px var(--ob-2);
+}
+/* the newest line floats above the toggle for a few seconds while folded */
+.spd-comms-peek {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  max-width: min(260px, 70cqw);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 4px 9px;
+  border-radius: var(--r-1);
+  border: 1px solid var(--iron);
+  background: color-mix(in srgb, var(--ob-1) 94%, transparent);
+  color: var(--bone);
+  font: inherit;
+  font-size: var(--spd-fs-md);
+  cursor: pointer;
+  z-index: 6;
+  animation: spd-peek-in 180ms ease-out;
+}
+.spd-comms-peek b { color: var(--gold-hi); }
+@keyframes spd-peek-in { from { opacity: 0; transform: translateY(4px); } }
+.spd-comms-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 6;
+  width: min(320px, calc(100cqw - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--spd-sp-3);
+  padding: 7px;
+}
+.spd-ping-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spd-sp-2); }
+.spd-ping-btn { flex: 1; justify-content: center; font-size: var(--spd-fs-sm); padding: 3px 6px; gap: var(--spd-sp-2); min-height: 32px; }
+.spd-chat-log {
+  max-height: 84px;
+  overflow-y: auto;
+  padding: 4px 7px;
+  border-radius: var(--r-1);
+  background: color-mix(in srgb, var(--ob-0) 60%, transparent);
+  font-size: var(--spd-fs-md);
+  line-height: 1.35;
+  color: var(--bone);
+}
+.spd-chat-line b { color: var(--gold-hi); margin-right: 3px; }
+.spd-chat-form { display: flex; gap: var(--spd-sp-2); }
+.spd-chat-input { flex: 1; min-width: 0; padding: 3px 7px; font-size: var(--spd-fs-md); min-height: 32px; }
+.spd-chat-form .spd-btn[type='submit'] { font-size: var(--spd-fs-sm); padding: 3px 10px; }
+
+@container spd (max-width: 599px) or (max-height: 499px) {
+  /* status pills and the bounty share one line; the shield pill repeats the HP bar's shield, so it goes */
+  .spd-comms-label { display: none; }
+  .spd-comms-toggle { min-width: 38px; min-height: 34px; height: 34px; justify-content: center; }
+}
+
+/* Portrait phones: the hero card takes the left of the top strip; the camera buttons and a short floor badge stack
+   on its right, so the whole top HUD is one card tall instead of a card plus a full-width floor row */
+@container spd (max-width: 599px) {
+  /* the co-op turn banner stays inside the screen: its last part truncates instead of running off the edge */
+  .spd-coop-combat-banner { max-width: calc(100% - 10px); flex-wrap: wrap; justify-content: center; white-space: normal; border-radius: var(--r-2); }
+  .spd-coop-combat-banner .spd-hint-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* Drawn class/region/omen icons (replacing data-table emoji): scale with their box */
+
+/* Phase 5: party orders, bearings, alerts, expedition summary */
+.spd-orders { display: flex; flex-direction: column; gap: var(--spd-sp-2); padding-bottom: 5px; border-bottom: 1px solid color-mix(in srgb, var(--bone-3) 15%, transparent); }
+.spd-orders-to { display: flex; gap: var(--spd-sp-2); flex-wrap: wrap; }
+.spd-order-chip { font-size: var(--spd-fs-sm); padding: 2px 8px; min-height: 30px; gap: var(--spd-sp-2); }
+.spd-order-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: var(--spd-sp-2); }
+.spd-order-btn { flex-direction: column; justify-content: center; gap: 0; min-height: 44px; padding: 2px 3px; font-size: var(--spd-fs-2xl); line-height: 1.1; }
+.spd-order-label { font-size: var(--spd-fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.spd-orders-persona { display: flex; gap: var(--spd-sp-2); align-items: center; flex-wrap: wrap; }
+.spd-persona-btn { min-width: 36px; min-height: 34px; justify-content: center; padding: 2px; font-size: var(--spd-fs-2xl); }
+.spd-orders-standing { display: flex; align-items: center; justify-content: space-between; gap: var(--spd-sp-3); font-size: var(--spd-fs-sm); color: var(--gold-hi); }
+.spd-party-bearing { font-size: var(--spd-fs-xs); color: var(--bone); opacity: 0.85; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.spd-party-alerts {
+  position: absolute; left: 50%; top: 22%; transform: translateX(-50%); z-index: 7;
+  display: flex; flex-direction: column; gap: var(--spd-sp-2); align-items: center; pointer-events: none; max-width: min(420px, 92cqw);
+}
+.spd-party-alert {
+  padding: 4px 10px; border-radius: var(--r-2); background: color-mix(in srgb, var(--ob-0) 88%, transparent); color: var(--bone);
+  font-size: var(--spd-fs-lg); border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent); animation: spd-peek-in 180ms ease-out;
+}
+.spd-party-alert-danger, .spd-party-alert-downed, .spd-party-alert-help { border-color: color-mix(in srgb, var(--blood) 60%, transparent); }
+.spd-party-alert-stairs, .spd-party-alert-objective { border-color: color-mix(in srgb, var(--frost) 60%, transparent); }
+.spd-coop-summary { display: flex; flex-direction: column; gap: var(--spd-sp-3); margin: 6px 0; }
+.spd-coop-awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--spd-sp-3); }
+.spd-coop-award { display: flex; gap: var(--spd-sp-3); align-items: flex-start; padding: 5px 7px; border-radius: var(--r-2); background: rgba(255, 255, 255, 0.05); font-size: var(--spd-fs-lg); }
+.spd-coop-award-icon { font-size: var(--spd-fs-3xl); line-height: 1; }
+
+/* ───────── Phase 6: competitive match HUD ───────── */
+.spd-match-bar {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  gap: var(--spd-sp-4);
+  padding: 3px 6px 3px 12px;
+  border-radius: var(--r-1);
+  background: color-mix(in srgb, var(--ob-1) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  color: var(--bone);
+  font: 600 12px/1.2 var(--font);
+  white-space: nowrap;
+  max-width: calc(100% - 16px);
+}
+.spd-match-mode em { font-style: normal; color: var(--gold-hi); font-weight: 500; }
+.spd-match-teams { display: inline-flex; gap: var(--spd-sp-3); }
+.spd-match-team {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spd-sp-2);
+  padding: 1px 7px;
+  border: 1px solid;
+  border-radius: var(--r-1);
+  font-size: var(--spd-fs-sm);
+  background: rgba(0, 0, 0, 0.35);
+}
+.spd-match-team i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.spd-match-team.mine { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); }
+.spd-match-team.out { opacity: 0.45; text-decoration: line-through; }
+.spd-match-meta { color: var(--blood-hi); font-size: var(--spd-fs-sm); }
+.spd-torch-btn { min-height: 28px; padding: 2px 10px; font-size: var(--spd-fs-md); border-radius: var(--r-1); }
+.spd-torch-btn.doused { background: var(--ob-2); border-color: var(--frost); color: var(--frost-hi); }
+.spd-eliminated-banner {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spd-sp-1);
+  padding: 6px 14px;
+  border-radius: var(--r-2);
+  background: color-mix(in srgb, var(--ob-2) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blood) 60%, transparent);
+  color: var(--blood-hi);
+  font-size: var(--spd-fs-md);
+  text-align: center;
+  max-width: calc(100% - 24px);
+}
+.spd-match-results { max-width: min(760px, calc(100vw - 20px)); }
+.spd-match-placing { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--spd-sp-3); justify-content: center; }
+.spd-match-placing li { border: 1px solid; border-radius: var(--r-2); padding: 4px 10px; background: rgba(0, 0, 0, 0.3); }
+.spd-match-placing li i, .spd-match-table td i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.spd-match-awards { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; font-size: var(--spd-fs-md); color: var(--gold-hi); margin: 4px 0 8px; }
+.spd-match-table-wrap { overflow-x: auto; max-width: 100%; }
+.spd-match-table { border-collapse: collapse; font-size: var(--spd-fs-md); width: 100%; }
+.spd-match-table th, .spd-match-table td { padding: 3px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); text-align: right; white-space: nowrap; }
+.spd-match-table th:first-child, .spd-match-table td:first-child { text-align: left; }
+.spd-match-table th { color: var(--gold-hi); font-weight: 600; }
+.spd-match-table tr.me td { color: var(--gold-hi); }
+@media (max-width: 640px) {
+  .spd-match-bar { top: calc(var(--spd-top-h, 92px) + 30px); font-size: var(--spd-fs-sm); gap: var(--spd-sp-3); padding: 2px 4px 2px 8px; }
+  .spd-match-mode em { display: none; }
+  /* the status line (gates, crown, the dark's countdown) is what a phone player needs most: its own row */
+  .spd-match-bar { flex-wrap: wrap; justify-content: center; border-radius: var(--r-2); max-width: calc(100vw - 16px); }
+  .spd-match-meta { flex-basis: 100%; order: 9; text-align: center; font-size: var(--spd-fs-sm); line-height: 1.25; padding: 0 4px 2px; }
+  .spd-eliminated-banner { top: calc(var(--spd-top-h, 92px) + 78px); }
+}
+
+/* New Run / class select: pick a class, set the run, one Start bar that stays in view */
+.spd-hero-select { width: min(760px, 96%); padding-bottom: 0; }
+.spd-btn.spd-btn-sm { padding: 3px 8px; font-size: var(--spd-fs-md); min-height: 30px; }
+
+/* Match results: what happens next (rematch / lobby / waiting for the host) */
+.spd-match-next { display: flex; flex-wrap: wrap; gap: var(--spd-sp-4); align-items: center; justify-content: center; margin-top: 12px; padding: 10px; border: 1px solid var(--gold); border-radius: var(--r-2); background: color-mix(in srgb, var(--gold) 18%, transparent); }
+.spd-match-next .spd-btn { min-height: 44px; padding: 6px 18px; }
+.spd-match-next .spd-hint-line { flex-basis: 100%; text-align: center; }
+.spd-match-reopen { position: absolute; left: 50%; top: 86px; transform: translateX(-50%); z-index: 15; min-height: 44px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6); }
+@media (max-width: 700px) { .spd-match-reopen { top: calc(var(--spd-top-h, 92px) + 66px); } }
+
+/* bot watch 2026-12-11: hero name truncates with an ellipsis while the level and hunger label stay whole */
+/* toasts open under the top HUD (and the co-op turn banner) instead of over the hero's name and HP */
+/* drawn icons inline with text (IconText): sit on the text's centre line with a little air */
+.spd-inline-icon { margin: 0 1px; vertical-align: -0.15em !important; }
+/* status pills explain themselves on tap (App.tsx), so they read as buttons */
+
+/* Gameplay depth phase 2: the torch chip replaces the hunger label (tap to cycle bright → low → doused) */
+/* Sanity chip beside the torch: tap says the state, the direction and why */
+/* narrow HUDs keep the number, colour and arrow; the word is in the tap text and the log */
+/* The view's edge at low sanity. Only the rim is covered, and it changes slowly: no pulse, no flash */
+.spd-mind-veil { position: absolute; inset: 0; pointer-events: none; z-index: 3; opacity: 0; transition: opacity 1.6s ease;
+  background: radial-gradient(ellipse 72% 68% at 50% 50%, transparent 62%, color-mix(in srgb, var(--ob-0) 55%, transparent) 86%, color-mix(in srgb, var(--ob-0) 90%, transparent) 100%); }
+.spd-mind-veil-1 { opacity: 0.28; }
+.spd-mind-veil-2 { opacity: 0.5; }
+.spd-mind-veil-3 { opacity: 0.72; }
+.spd-mind-veil-4 { opacity: 0.9; }
+.spd-mind-veil-soft { opacity: 0.25; }
+.spd-mind-veil-3.spd-mind-veil-blur::after, .spd-mind-veil-4.spd-mind-veil-blur::after { content: ''; position: absolute; inset: 0;
+  backdrop-filter: blur(1.6px) saturate(0.55); -webkit-backdrop-filter: blur(1.6px) saturate(0.55);
+  mask-image: radial-gradient(ellipse 74% 70% at 50% 50%, transparent 66%, #000 96%); -webkit-mask-image: radial-gradient(ellipse 74% 70% at 50% 50%, transparent 66%, #000 96%); }
+
+/* Hunger chip beside the torch: only shown once Peckish */
+
+/* gameplay depth phase 3: talent paths in the hero sheet */
+
+.spd-graphics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px 14px; }
+.spd-graphics-grid label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.spd-graphics-grid select { color: var(--spd-text, var(--bone)); background: var(--ob-2); border: 1px solid var(--iron-2); border-radius: var(--r-1); padding: 5px; max-width: 60%; }
+.spd-graphics-grid select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* ===== Inventory overhaul (2026-12-19): rarity, verdicts, compact backpack, merchant bulk sale ===== */
+/* Rarity: every tier has a colour AND a shape glyph and a word, so it reads without colour. */
+/* restrained glow for the top tiers; still for reduced motion */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes spd-mythic-breathe { 50% { box-shadow: inset 0 -2px 0 var(--rar), 0 0 16px -2px var(--rar); } }
+}
+
+/* Verdicts: glyph + word, tone colour only as a second cue */
+
+/* Header: compact, capacity meter */
+
+/* Full pack: what is under the hero */
+
+/* Equipped: collapsible; the folded form is a row of chips that still select / receive scrolls */
+
+/* Quick filters + tools */
+.spd-chip-btn.active { background: var(--ob-3); border-color: var(--gold); color: var(--gold-hi); }
+.spd-btn-icon { min-width: 32px; padding: 4px 7px; justify-content: center; }
+.spd-btn-icon.active { background: var(--ob-3); border-color: var(--gold); color: var(--gold-hi); }
+.spd-check, .spd-inline-field { display: inline-flex; align-items: center; gap: 4px; }
+.spd-inline-field select { background: var(--ob-2); color: var(--bone); border: 1px solid var(--iron-2); border-radius: var(--r-1); }
+
+/* Denser grid: smaller cards, less padding, names two lines max */
+
+/* List view */
+
+/* Details: verdict box, comparison table, affixes, marks */
+
+/* Phones: the details panel is a bottom sheet that opens when you tap an item and can be dismissed. */
+
+/* Merchant */
+
+/* The merchant's screen (MerchantModal.tsx): --mk is the merchant's own colour */
+.spd-gold-count { font-variant-numeric: tabular-nums; }
+[data-spd-gold] { display: inline-flex; align-items: center; gap: 4px; }
+
+/* HUD bag button: slots used */
+
+/* Session hydration veil (resumeGate.ts): covers the placeholder run while the saved one loads. Usually gone within a
+   frame or two, so the words only fade in if storage is slow. */
+.spd-resume-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 9500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ob-0);
+  pointer-events: all;
+}
+.spd-resume-veil-text {
+  color: var(--gold-hi);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  opacity: 0;
+  animation: spd-veil-words 0.4s ease 0.35s forwards;
+}
+@keyframes spd-veil-words { to { opacity: 0.85; } }
+.spd-reduce-motion .spd-resume-veil-text { animation-duration: 0.01s; }
+
+/* Belt pouch sections (QoL 2026-12-20): seeds and keys, no slots, one compact row each */
+
+/* Full-backpack swap sheet (SwapModal.tsx): one column, the list is the only part that scrolls, the preview bar and
+   its buttons stay in reach. A bottom sheet on phones. */
+.spd-link-btn { background: none; border: none; padding: 0; color: var(--gold-hi); text-decoration: underline; cursor: pointer; font: inherit; }
+
+/* ===== Presentation pass 2026-12-20: event feed shows whole lines only ===== */
+/* Collapsed: the last three rows (picked by importance, see ui/logView.ts), one line each, never a half-cut line.
+   Narrow screens show the newest two. Expanded: the whole history, scrollable, under a small heading. */
+
+/* ===== Presentation pass: contextual actions by kind, in a fixed order, on a fixed-height row =====
+   art = weapon arts, kicks, bows (bronze-red) · spell = staffs, tomes, cloaks (violet) · item = consumables (green)
+   env = stairs, doors, shrines, shops, people (parchment) · danger = escape a hazard (red, always first). */
+
+/* Desktop: the dock's six actions stay on one row (Menu used to wrap onto a row of its own) */
+
+/* Spectating: no controls that would do nothing; a banner says whose eyes these are */
+.spd-spectate-banner {
+  grid-area: ctx;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  pointer-events: auto;
+  padding: 7px 12px;
+  border-radius: var(--r-2);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ob-2) 90%, transparent), color-mix(in srgb, var(--ob-1) 90%, transparent));
+  border: 1px solid color-mix(in srgb, var(--frost) 38%, transparent);
+  color: var(--bone);
+  font-size: var(--spd-fs-md);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  align-self: flex-end;
+}
+.spd-spectate-banner b { color: var(--gold-hi); }
+.spd-spectate-sub { flex-basis: 100%; font-size: var(--spd-fs-sm); color: var(--bone-2); }
+.spd-spectator-controls { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.spd-spectator-follow { display: flex; align-items: center; gap: 8px; }
+.spd-spectator-target { flex: 1; min-width: 0; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; color: var(--gold-hi); }
+.spd-spectator-breakdown { display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: var(--spd-fs-sm); color: var(--bone); }
+.spd-spectator-row { padding: 2px 6px; border-left: 3px solid; background: color-mix(in srgb, var(--ob-2) 80%, transparent); border-radius: var(--r-1); }
+.spd-spectate-private {
+  position: absolute; inset: 0; z-index: 10000;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 24px; text-align: center; color: var(--bone); background: var(--ob-1);
+}
+
+/* the class name never gives way to the Subclass / Talent chips: the chips drop their words first */
+
+/* Floating text by kind: a glance tells a crit from a heal from poison from a parry (scene.ts FloaterKind) */
+.spd-floater-hit { color: var(--bone); }
+.spd-floater-hurt { text-shadow: 0 0 5px color-mix(in srgb, var(--blood) 95%, transparent), 0 2px 3px #000, 0 0 1px #000; }
+.spd-floater-crit {
+  font-family: var(--font-display, Georgia, serif);
+  font-weight: 900; letter-spacing: 0.03em;
+  text-shadow: 0 0 2px var(--blood-bg), 0 0 8px color-mix(in srgb, var(--ember) 90%, transparent), 0 0 16px color-mix(in srgb, var(--gold) 45%, transparent), 0 2px 3px #000;
+}
+.spd-floater-heal { text-shadow: 0 0 6px color-mix(in srgb, var(--venom) 75%, transparent), 0 2px 3px #000, 0 0 1px var(--ob-2); }
+.spd-floater-heal::before { content: '✚ '; font-size: 0.72em; vertical-align: 0.12em; }
+.spd-floater-poison { font-style: italic; text-shadow: 0 0 6px color-mix(in srgb, var(--venom) 85%, transparent), 0 2px 3px #000, 0 0 1px var(--ob-2); }
+.spd-floater-poison::before { content: '◆ '; font-size: 0.6em; vertical-align: 0.2em; }
+.spd-floater-burn { text-shadow: 0 0 6px color-mix(in srgb, var(--ember) 90%, transparent), 0 -2px 6px color-mix(in srgb, var(--gold) 35%, transparent), 0 2px 3px #000; }
+.spd-floater-bleed { text-shadow: 0 0 5px color-mix(in srgb, var(--blood) 95%, transparent), 0 2px 3px #000; }
+.spd-floater-block {
+  font-size: var(--spd-fs-lg); letter-spacing: 0.12em;
+  padding: 0 6px; border: 1px solid color-mix(in srgb, var(--bone-3) 55%, transparent); border-radius: 3px 3px 9px 9px;
+  background: color-mix(in srgb, var(--ob-2) 55%, transparent);
+  text-shadow: 0 1px 2px #000;
+}
+.spd-floater-miss { font-size: var(--spd-fs-lg); font-weight: 700; letter-spacing: 0.14em; font-style: italic; opacity: 0.9; }
+.spd-floater-magic { text-shadow: 0 0 7px color-mix(in srgb, var(--arcane-hi) 95%, transparent), 0 2px 3px #000, 0 0 1px var(--ob-3); }
+.spd-floater-level {
+  font-family: var(--font-display, Georgia, serif);
+  letter-spacing: 0.16em;
+  text-shadow: 0 0 10px color-mix(in srgb, var(--gold) 70%, transparent), 0 0 22px color-mix(in srgb, var(--gold) 45%, transparent), 0 2px 3px #000;
+}
+
+/* Arrival beat after the first descent: the Threshold's type and colours carried into the dungeon, then gone */
+.spd-arrival {
+  position: absolute; left: 50%; top: calc(var(--spd-top-h, 90px) + 18px); transform: translateX(-50%);
+  z-index: 14; pointer-events: none;
+  display: grid; justify-items: center; gap: 6px; text-align: center;
+  width: min(460px, 88%);
+  padding: 14px 18px 12px;
+  color: var(--gold-hi);
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--ob-2) 78%, transparent), color-mix(in srgb, var(--ob-0) 0%, transparent) 72%);
+  text-shadow: 0 2px 10px #000, 0 0 2px #000;
+  animation: spd-arrival 5.2s ease both;
+}
+.spd-arrival-kicker { color: var(--gold-hi); font: 700 19px/1.1 var(--font-display); }
+.spd-arrival-line { font: normal clamp(17px, 2.6vw, 24px) / 1.3 var(--font); text-wrap: balance; }
+.spd-arrival-rule { display: flex; align-items: center; gap: 8px; width: 70%; color: var(--gold-hi); }
+.spd-arrival-rule::before, .spd-arrival-rule::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--gold-hi) 70%, transparent), transparent); }
+.spd-arrival-goal { color: var(--bone-2); font: 500 14px / 1.45 var(--font); text-wrap: balance; max-width: 380px; }
+@keyframes spd-arrival { 0% { opacity: 0; transform: translate(-50%, 6px); } 14%, 78% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -4px); } }
+.spd-reduce-motion .spd-arrival { animation: spd-arrival-still 5.2s linear both; }
+@keyframes spd-arrival-still { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
+
+/* === World building: journal note, region title sequence, the world journal, NPC voices === */
+.spd-sigil { flex: none; display: inline-block; vertical-align: middle; }
+.spd-journal-toast {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 76px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 43;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(86vw, 380px);
+  padding: 8px 16px 8px 10px;
+  border-radius: var(--r-2);
+  border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ob-1) 94%, transparent), color-mix(in srgb, var(--ob-0) 86%, transparent));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  color: var(--bone);
+  text-align: left;
+  cursor: pointer;
+  animation: spdJournalIn 3.6s ease forwards;
+}
+.spd-journal-toast-text { display: flex; flex-direction: column; min-width: 0; }
+.spd-journal-toast-kicker { font-size: var(--spd-fs-xs, 11px); letter-spacing: 0.12em; text-transform: uppercase; color: var(--bone-2); }
+.spd-journal-toast strong { font-size: var(--spd-fs-md); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes spdJournalIn {
+  0% { opacity: 0; transform: translate(-50%, -8px); }
+  10% { opacity: 1; transform: translate(-50%, 0); }
+  85% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -4px); }
+}
+.spd-chapter-card {
+  position: fixed;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 41;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: min(88vw, 520px);
+  text-align: center;
+  color: var(--bone);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+  animation: spdChapter 4.6s ease forwards;
+}
+.spd-chapter-rule { display: block; width: 60%; height: 1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bone-2) 55%, transparent), transparent); }
+.spd-chapter-kicker { font-size: var(--spd-fs-sm); letter-spacing: 0.28em; text-transform: uppercase; color: var(--bone-2); }
+.spd-chapter-title { font-size: clamp(26px, 7vw, 40px); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.spd-chapter-epigraph { font-size: var(--spd-fs-md); font-style: italic; color: var(--bone); }
+@keyframes spdChapter {
+  0% { opacity: 0; letter-spacing: 0.02em; }
+  18% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spd-chapter-card, .spd-journal-toast { animation-duration: 0.01s; animation-fill-mode: none; }
+}
+.spd-world-journal { display: flex; flex-direction: column; gap: 10px; }
+.spd-world-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.spd-world-list { display: flex; flex-direction: column; gap: 8px; }
+.spd-world-region h4 { margin: 6px 0 4px; font-size: var(--spd-fs-md); color: var(--bone); letter-spacing: 0.06em; }
+.spd-world-entry { padding: 8px 10px; border-radius: var(--r-2); border: 1px solid color-mix(in srgb, var(--iron-2) 35%, transparent); background: color-mix(in srgb, var(--ob-2) 55%, transparent); margin-bottom: 6px; }
+.spd-world-entry.is-hidden { opacity: 0.6; }
+.spd-world-entry.is-solved { border-color: color-mix(in srgb, var(--gold) 55%, transparent); }
+.spd-world-entry-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.spd-world-sigil-name { margin-left: auto; font-size: var(--spd-fs-xs, 11px); color: var(--bone-2); letter-spacing: 0.08em; text-transform: uppercase; }
+.spd-world-text { margin: 4px 0 0; color: var(--bone); font-size: var(--spd-fs-md); line-height: 1.45; }
+.spd-world-answer { margin: 6px 0 0; color: var(--gold-hi); font-style: italic; line-height: 1.45; }
+.spd-world-links { margin: 4px 0 0; font-size: var(--spd-fs-sm); color: var(--bone-2); }
+.spd-world-progress { margin-left: auto; display: inline-flex; gap: 3px; }
+.spd-world-progress i { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--iron-2); display: inline-block; }
+.spd-world-progress i.on { background: var(--gold-hi); border-color: var(--gold); }
+
+/* Wall inscriptions share the same typesetting at the wall and in the Codex. */
+.spd-modal.spd-inscription-reader {
+  width: min(424px, 100%);
+  padding: clamp(14px, 4cqw, 22px);
+  background: radial-gradient(ellipse at top left, var(--ob-3), transparent 72%), var(--ob-1);
+  border: 1px solid var(--gold);
+  box-shadow: inset 0 0 0 4px var(--ob-1), 0 16px 48px #000b;
+}
+.spd-inscription header { display: flex; align-items: center; gap: 12px; }
+.spd-inscription header span { color: var(--gold-hi); font-size: var(--spd-fs-md); letter-spacing: 0.035em; }
+.spd-inscription h3 {
+  margin: 2px 0 0;
+  color: var(--bone);
+  font: bold var(--spd-fs-3xl)/1.15 var(--font-display);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.spd-inscription p { margin: 12px 0 0; color: var(--bone); font-size: var(--spd-fs-xl); line-height: 1.55; }
+.spd-inscription-reader p { font-size: var(--spd-fs-2xl); }
+.spd-inscription-clue {
+  display: grid;
+  gap: 3px;
+  margin-top: 14px;
+  padding: 9px 12px;
+  border-left: 3px solid var(--venom);
+  background: var(--ob-2);
+  font-size: var(--spd-fs-xl);
+  color: var(--bone);
+  line-height: 1.4;
+}
+.spd-inscription-clue strong { color: var(--venom-hi); text-transform: uppercase; font-size: var(--spd-fs-sm); letter-spacing: 0.1em; }
+.spd-inscription-reader footer, .spd-codex-sections { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.spd-inscription-reader footer { margin-top: 16px; }
+.spd-inscription-reader footer .spd-btn { min-height: 44px; font-size: var(--spd-fs-xl); justify-content: center; }
+.spd-codex-sections { margin: 0 0 12px; gap: 0; background: var(--ob-1); border-radius: var(--r-1); }
+.spd-codex-sections button {
+  font: inherit;
+  font-size: var(--spd-fs-lg);
+  padding: 4px 6px;
+  min-width: 0;
+  cursor: pointer;
+  color: var(--bone);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  min-height: 44px;
+}
+.spd-codex-sections button[aria-pressed=true] { color: var(--gold-hi); background: var(--ob-3); border-color: var(--gold); }
+.spd-world-list > .spd-inscription { padding: 12px; border: 1px solid var(--iron-2); border-radius: var(--r-2); background: var(--ob-2); }
+@container spd (max-height: 450px) {
+  .spd-modal.spd-inscription-reader { width: min(580px, 100%); padding: 12px 16px; }
+  .spd-inscription-reader p { margin-top: 8px; font-size: var(--spd-fs-xl); line-height: 1.4; }
+  .spd-inscription-reader .spd-inscription-clue, .spd-inscription-reader footer { margin-top: 8px; }
+}
+.spd-npc-voice { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 8px; margin-bottom: 10px; padding: 8px 10px; border-left: 2px solid color-mix(in srgb, var(--gold) 45%, transparent); background: color-mix(in srgb, var(--ob-2) 50%, transparent); border-radius: 0 8px 8px 0; }
+.spd-npc-epithet { font-size: var(--spd-fs-sm); letter-spacing: 0.1em; text-transform: uppercase; color: var(--bone-2); }
+.spd-npc-remark, .spd-npc-knows, .spd-npc-secret { grid-column: 1 / -1; margin: 2px 0 0; color: var(--bone); font-style: italic; }
+.spd-npc-knows { color: var(--gold-hi); }
+.spd-npc-secret { color: var(--bone); font-style: normal; }
+.spd-boss-intro-line { margin-top: 4px; font-size: var(--spd-fs-md); font-style: italic; color: var(--bone); text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8); }
+
+/* GPU soak test chip (perf panel → Start soak test) */
+.spd-soak-chip {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 12px;
+  border-radius: var(--r-1);
+  background: color-mix(in srgb, var(--blood-bg) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ember) 50%, transparent);
+  font-size: var(--spd-fs-sm, 12px);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.spd-soak-chip .spd-btn {
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+/* Section 10: HUD layout, colorblind status chips, sandbox & replay viewer */
+.spd-cvd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--r-1);
+  border: 1px solid currentColor;
+  font-size: var(--spd-fs-xs, 11px);
+  font-weight: 700;
+}
+.spd-sandbox-bar {
+  width: 100%;
+  height: 10px;
+  margin-top: 6px;
+  border-radius: var(--r-1);
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.spd-sandbox-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #e69f00, #56b4e9);
+  transition: width 150ms ease;
+}
+.spd-replay-grid {
+  display: grid;
+  grid-template-columns: repeat(11, 24px);
+  gap: 2px;
+  justify-content: center;
+  margin: 10px auto;
+  padding: 8px;
+  border-radius: var(--r-2);
+  background: color-mix(in srgb, var(--ob-0) 85%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.spd-replay-cell {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: monospace;
+  font-size: 13px;
+  color: var(--bone-3);
+  border-radius: var(--r-1);
+}
+.spd-replay-cell.is-hero {
+  background: var(--frost);
+  color: var(--ob-0);
+  font-weight: 700;
+}
+.spd-replay-cell.is-enemy {
+  background: var(--blood);
+  color: var(--bone);
+  font-weight: 700;
+}
+
+/* === Large view HUD layout & spacious modals === */
+@container spd (min-width: 1000px) and (min-height: 580px) {
+  .spd-modal-backdrop { padding: 20px; }
+  .spd-modal {
+    width: min(880px, 94%);
+    max-height: 92%;
+  }
+}
+
+@container spd (min-width: 1320px) and (min-height: 680px) {
+  .spd-modal { width: min(1060px, 92%); }
+}
+
+/* what the action will do right now, e.g. "into the wall" on Kick */
+
+/* Saved seeds and per-floor routes in the journal; practice picker in New Run */
+.spd-bookmark-form { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.spd-bookmark-form input { flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 4px 10px; background: var(--ob-1); color: var(--bone); border: 1px solid var(--iron); border-radius: var(--r-1); font-size: 16px; }
+.spd-bookmark { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid var(--iron); }
+.spd-bookmark > div:first-child { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.spd-run-route ol { margin: 4px 0; padding-left: 0; list-style: none; line-height: 1.6; }
+
+/* Relic exhibit (journal): one card to an object, the picture beside its label */
+.spd-exhibit { display: flex; flex-direction: column; gap: 6px; }
+.spd-exhibit-card { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 10px; border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent); border-radius: var(--r-2); background: color-mix(in srgb, var(--ob-1) 55%, transparent); }
+.spd-exhibit-card.is-missing { border-style: dashed; opacity: 0.6; }
+.spd-exhibit-card figcaption { display: flex; flex-direction: column; gap: 3px; font-size: 0.85rem; line-height: 1.35; }
+
+/* Look around, sound captions, problem report */
+.spd-look-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.spd-look-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border-left: 3px solid var(--iron-2); background: color-mix(in srgb, var(--ob-1) 50%, transparent); overflow-wrap: anywhere; }
+.spd-look-row.is-enemy { border-left-color: var(--blood); }
+.spd-look-row.is-hazard { border-left-color: var(--ember); }
+.spd-look-row.is-item { border-left-color: var(--gold); }
+.spd-look-row button { flex-shrink: 0; min-height: 40px; }
+.spd-captions { position: absolute; left: 50%; bottom: 34%; transform: translateX(-50%); z-index: 30; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; width: max-content; max-width: 90%; }
+.spd-captions span { padding: 3px 10px; border-radius: var(--r-1); background: rgba(0, 0, 0, 0.82); color: var(--bone); font-size: 0.95rem; text-align: center; }
+.spd-captions .is-high { color: var(--gold-hi); font-weight: 700; }
+.spd-report-rows { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
+.spd-report-rows label { display: flex; gap: 8px; align-items: flex-start; min-height: 32px; overflow-wrap: anywhere; }
+.spd-report-preview { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; padding: 10px; background: rgba(0, 0, 0, 0.4); border-radius: var(--r-1); font-size: 0.8rem; }
+.spd-why { display: block; font-size: 0.72rem; font-weight: 400; opacity: 0.9; }
+
+.spd-field { display: block; margin-top: 8px; color: var(--bone); font-weight: 600; }
+.spd-field textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; padding: 8px 10px; background: var(--ob-1); color: var(--bone); border: 1px solid var(--iron); border-radius: var(--r-1); font: inherit; font-weight: 400; font-size: max(16px, 1em); resize: vertical; }
+.spd-offline-banner { border-radius: var(--r-2); background: color-mix(in srgb, var(--gold-bg) 95%, transparent); border-color: var(--gold); }
+
+/* A bargain waiting for its second bump is read in full: nobody should have to open the log to learn the price. */
+
+/* Gear properties: is it working now, what it costs, what it goes with. Words as well as colour. */
+
+/* Phones: only the main button stays pinned over the details sheet. Pinning every action hid what the item does. */
+
+/* Settings: fixed head and tabs, one scrolling page of rows. The height stays put so changing tab never moves the window. */
+.spd-modal.spd-settings { width: min(640px, 96%); height: min(700px, 88%); display: flex; flex-direction: column; overflow: hidden; }
+.spd-settings > .spd-modal-head { flex: none; }
+.spd-set-tabs {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); flex: none; gap: 2px;
+  margin-bottom: 6px; border: var(--edge); background: var(--ob-1); overflow: visible;
+}
+.spd-set-tabs .tw-tab { min-height: 44px; padding-inline: 4px; white-space: normal; }
+.spd-set-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+@container spd (min-width: 700px) and (min-height: 500px) {
+  .spd-modal.spd-settings {
+    width: min(780px, 94%); display: grid; grid-template: auto minmax(0, 1fr) / 145px minmax(0, 1fr); gap: 10px 16px;
+  }
+  .spd-settings > .spd-modal-head { grid-column: 1 / -1; }
+  .spd-set-tabs { grid-template-columns: 1fr; align-self: start; }
+  .spd-set-tabs .tw-tab { justify-content: flex-start; border-bottom: 0; border-left: 2px solid transparent; margin: 0; padding-inline: 10px; }
+  .spd-set-tabs .tw-tab.active { border-left-color: var(--gold); }
+}
+@container spd (max-width: 420px) {
+  .spd-set-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (pointer: coarse) {
+  .spd-settings .spd-modal-head .spd-btn, .spd-set-options .spd-btn { min-height: 44px; }
+  .spd-set-row { min-height: 44px; }
+}
+.spd-set-section { padding: 10px 0 6px; }
+.spd-set-section + .spd-set-section { border-top: 1px solid var(--iron); }
+.spd-set-section h4 { margin: 0 0 2px; font-family: var(--font-display); font-size: 18px; color: var(--gold-hi); }
+.spd-set-section p { margin: 2px 0 6px; }
+.spd-set-row { display: flex; justify-content: space-between; align-items: center; gap: 6px 16px; min-height: 40px; padding: 2px 0; font-size: var(--spd-fs-lg); }
+label.spd-set-row { cursor: pointer; }
+.spd-set-row.is-disabled { color: var(--bone-3); cursor: default; }
+.spd-set-row.is-choice { flex-wrap: wrap; }
+.spd-set-label { min-width: 0; color: var(--bone); }
+.spd-set-label small { display: block; font-size: var(--spd-fs-md); color: var(--bone-2); }
+.spd-set-row input[type=checkbox] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--gold-hi); }
+.spd-set-options { display: flex; flex-wrap: wrap; gap: 4px; }
+.spd-set-slider { flex: 0 1 60%; display: flex; align-items: center; gap: 8px; }
+.spd-set-slider input { flex: 1; min-width: 0; accent-color: var(--gold-hi); }
+.spd-set-slider output { flex: none; width: 42px; text-align: right; font-variant-numeric: tabular-nums; color: var(--bone-2); }
+.spd-set-more summary { cursor: pointer; display: list-item; box-sizing: border-box; padding: 11px 0; font-size: var(--spd-fs-lg); color: var(--bone); }
+.spd-set-help { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 6px 0; font-size: var(--spd-fs-md); color: var(--bone-2); }
+.spd-set-help dt { color: var(--bone); }
+.spd-set-help dd { margin: 0; }
+.spd-about { border-top: 1px solid var(--iron); font-size: var(--spd-fs-md); color: var(--bone-2); line-height: 1.45; }
+.spd-about summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--bone); }
+.spd-about ul { margin: 0 0 10px; padding-left: 18px; }
+.spd-about li { margin-bottom: 6px; }
+.spd-about-legal { white-space: pre-line; }
+.spd-set-foot { padding: 12px 0 4px; border-top: 1px solid var(--iron); }
+@container spd (max-width: 599px) or (max-height: 499px) {
+  .spd-modal.spd-settings { width: 100%; height: 100%; }
+  }

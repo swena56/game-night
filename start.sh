@@ -13,9 +13,9 @@ export PORT COOP_PORT
 mkdir -p data
 
 start_coop() {
-  [ -d shattered-dungeon/node_modules ] || return 0
+  [ -d torchworn/node_modules ] || return 0
   if [ -f "$COOP_PIDFILE" ] && kill -0 "$(cat "$COOP_PIDFILE")" 2>/dev/null; then return 0; fi
-  COOP_PORT=$COOP_PORT $(command -v setsid) nohup npm --prefix shattered-dungeon run server >> "$COOP_LOG" 2>&1 < /dev/null &
+  COOP_PORT=$COOP_PORT $(command -v setsid) nohup npm --prefix torchworn run server >> "$COOP_LOG" 2>&1 < /dev/null &
   echo "$!" > "$COOP_PIDFILE"
 }
 
