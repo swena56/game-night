@@ -1,7 +1,7 @@
 var kn = Object.defineProperty;
 var Gn = (e, t, n) => t in e ? kn(e, t, { enumerable: !0, configurable: !0, writable: !0, value: n }) : e[t] = n;
 var ee = (e, t, n) => Gn(e, typeof t != "symbol" ? t + "" : t, n);
-import { e3 as Gt, fX as At, fY as An } from "./shattered-chunk-gameNightEntry-CgUV6sXl.js";
+import { e3 as Gt, fX as At, fY as An } from "./shattered-chunk-gameNightEntry-DPpmR1q2.js";
 import * as r from "./shattered-three.js";
 import { BufferGeometry as Cn, BufferAttribute as Jt, Vector3 as b0, BoxGeometry as Rn } from "./shattered-three.js";
 import { l as Bn, i as zn, M as Qt } from "./shattered-chunk-combatAnim-DFSre-TC.js";
@@ -2767,7 +2767,7 @@ function Fa(e) {
 }
 const No = { warrior: 10367530, mage: 4021440, rogue: 5522844 };
 function Uo(e, t, n) {
-  const o = t === "hat_watchman", a = t === "hood_gloam" || t === "veil_ash";
+  const o = t === "hat_watchman", a = t === "helm_pit" || t === "cap_lamplighter", s = t === "hood_gloam" || t === "veil_ash";
   switch (e) {
     case "warrior":
       return [
@@ -2783,12 +2783,13 @@ function Uo(e, t, n) {
       ];
     case "rogue":
     case "huntress": {
-      const s = e === "rogue" ? d(new k(0.13, 0.27, 10), n.cloth, [0, 0.79, -0.2], [-0.95, 0, 0]) : d(new k(0.085, 0.24, 12), n.cloth, [0, 0.99, -0.13], [-0.55, 0, 0]);
-      return a ? [s] : [o ? d(new p(0.186, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45), n.cloth, [0, 0.805, 0]) : d(new p(0.212, 20, 14, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.72), n.cloth, [0, 0.775, -0.03], void 0, [1.02, 1.02, 1.05]), s];
+      const i = e === "rogue" ? d(new k(0.13, 0.27, 10), n.cloth, [0, 0.79, -0.2], [-0.95, 0, 0]) : d(new k(0.085, 0.24, 12), n.cloth, [0, 0.99, -0.13], [-0.55, 0, 0]);
+      return s ? [i] : [o ? d(new p(0.186, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45), n.cloth, [0, 0.805, 0]) : d(new p(0.212, 20, 14, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.72), n.cloth, [0, 0.775, -0.03], void 0, [1.02, 1.02, 1.05]), i];
     }
     case "duelist":
       return [
-        d(new P(0.186, 0.02, 6, 16), n.cloth, [0, 0.845, 0], [Math.PI / 2, 0, 0]),
+        // open at the forehead where the helmet carries a lamp there
+        d(new P(0.186, 0.02, 6, 16, Math.PI * 2 - (a ? 0.7 : 0)), n.cloth, [0, 0.845, 0], [Math.PI / 2, 0, a ? Math.PI / 2 + 0.35 : 0]),
         d(new k(0.05, 0.36, 8), n.accent, [-0.2, 1, -0.08], [-0.35, 0, 0.5], [0.6, 1, 1.5])
       ];
     default:
@@ -3146,7 +3147,7 @@ function Ha(e = "warrior", t, n = 3718648, o) {
     const H = new r.Mesh(new P(0.17, 0.016, 8, 18), S);
     H.position.set(0, 0.92, -0.11);
     const U = new r.Mesh(new g(0.1, 0.4, 0.028), M);
-    U.position.set(0, 0.38, h >= 2 ? Tn + 4e-3 : T * 0.86);
+    U.position.set(0, 0.38, h >= 2 ? Tn + 0.012 : T * 0.86);
     const K = new r.Mesh(new g(0.15, 0.21, 0.055), M);
     K.position.set(-0.26, 0.44, 0.12);
     const Z = new r.Mesh(new g(0.03, 0.05, 0.065), R);
