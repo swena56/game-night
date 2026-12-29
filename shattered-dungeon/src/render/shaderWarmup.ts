@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { finishModel } from './models';
+import { newPaint } from './paintParts';
 
 /**
  * Compiles, in quiet moments of the first floor, the shaders that later floors and fights will want.
@@ -16,16 +17,24 @@ import { finishModel } from './models';
 type Switch =
   | 'instanced' | 'tinted' | 'skinned' | 'sprite' // what is drawn
   | 'lit' | 'model' | 'metal' | 'shadowed' // lit: MeshStandardMaterial; model: with the shading of finishModel
+  | 'painted' // figures (paintParts.ts)
   | 'colours' | 'map' | 'relief' | 'normalMap' // relief: normal and roughness maps
   | 'clear' | 'both' | 'inside' | 'untoned'; // see-through; seen from both sides, or only from within
 
 const KINDS: readonly (readonly Switch[])[] = [
-  // creatures, plain and armoured, and a chest's lid
+  // creatures and heroes, cloth seen from both sides, what a mimic is made of, and a chest's lid
+  ['skinned', 'painted'],
+  ['skinned', 'painted', 'both'],
+  ['painted'],
+  ['painted', 'shadowed'],
+  ['painted', 'both'],
+  ['lit', 'model', 'shadowed'],
   ['skinned', 'lit', 'model'],
   ['skinned', 'lit', 'model', 'metal'],
   ['skinned', 'lit', 'model', 'both'], // cloth
   ['lit', 'model', 'shadowed', 'map', 'normalMap'],
   // a fight: slashes, rings, halos, marks over heads
+  ['clear'],
   ['clear', 'both'],
   ['clear', 'both', 'colours'],
   ['clear', 'inside'],
@@ -57,7 +66,7 @@ function standIn(kind: readonly Switch[], pixel: THREE.Texture, ground?: THREE.M
   const map = is('map') ? pixel : null;
   if (is('sprite')) return new THREE.Sprite(new THREE.SpriteMaterial({ map, toneMapped: !is('untoned') }));
   const look = { map, vertexColors: is('colours'), transparent: is('clear'), side: is('both') ? THREE.DoubleSide : is('inside') ? THREE.BackSide : THREE.FrontSide };
-  const material = ground ?? (is('lit')
+  const material = ground ?? (is('painted') ? newPaint(is('both') ? THREE.DoubleSide : THREE.FrontSide) : is('lit')
     ? new THREE.MeshStandardMaterial({
       ...look,
       metalness: is('metal') ? 1 : 0,
@@ -71,7 +80,7 @@ function standIn(kind: readonly Switch[], pixel: THREE.Texture, ground?: THREE.M
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
   geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2));
-  if (is('colours')) geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3));
+  if (is('colours') || is('painted')) geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3));
   const mesh = is('instanced') ? new THREE.InstancedMesh(geometry, material, 1) : is('skinned') ? new THREE.SkinnedMesh(geometry, material) : new THREE.Mesh(geometry, material);
   if (is('tinted')) (mesh as THREE.InstancedMesh).setColorAt(0, new THREE.Color());
   mesh.receiveShadow = is('shadowed');

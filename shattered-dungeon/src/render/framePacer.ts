@@ -2,6 +2,7 @@
  * Frame pacing, modal pause, idle throttling, and 1-second rolling perf-window accounting
  * for DungeonRenderer. Pure / headless-testable so pacing policies can be verified without WebGL.
  */
+import { FrameRhythm } from './frameRhythm';
 
 export interface FrameStats {
   drawn: number;
@@ -17,9 +18,29 @@ export interface PerfWindowSnapshot {
   p95Ms: number;
 }
 
+/** Upper edges in ms of the lots in PlaySpan.gaps; the last lot has none. */
+export const GAP_EDGES = [14, 20, 28, 36, 50, 100] as const;
+
+/** Everything drawn since the last heartbeat, rather than its last second. */
+export interface PlaySpan {
+  /** Time between two pictures of one movement, counted by length. The slow pace of a scene at rest is left out. */
+  gaps: number[];
+  /** Pictures more than half a beat late. */
+  late: number;
+  /** The screen's beat in ms, and every how many beats a picture is drawn. */
+  beat: number;
+  hold: number;
+  /** Pictures drawn at rest, and all of them. */
+  resting: number;
+  drawn: number;
+  /** Processor time for a picture in ms: moving things along, and handing the picture to the graphics chip. */
+  updateMs: number;
+  drawMs: number;
+}
+
 export interface FrameDecision {
   draw: boolean;
-  reason: 'draw' | 'wake' | 'hidden' | 'modal' | 'throttled';
+  reason: 'draw' | 'wake' | 'hidden' | 'modal' | 'throttled' | 'beat';
 }
 
 export class FramePacer {
@@ -39,7 +60,11 @@ export class FramePacer {
 
   public readonly frameStats: FrameStats = { drawn: 0, skipped: 0, idle: false };
 
+  public readonly rhythm = new FrameRhythm();
   private modalPaused = false;
+  /** Did the last picture belong to a movement? */
+  private lastBusy = false;
+  private span = FramePacer.emptySpan();
   private wakePending = false;
   private lastActivityAt = 0;
   private lastCamSig = '';
@@ -58,6 +83,10 @@ export class FramePacer {
     avgMs: 0,
     p95Ms: 0,
   };
+
+  private static emptySpan() {
+    return { gaps: [...GAP_EDGES.map(() => 0), 0], late: 0, resting: 0, drawn: 0, updateMs: 0, drawMs: 0 };
+  }
 
   constructor(initialNow = 0) {
     this.lastDrawTime = initialNow;
@@ -131,10 +160,12 @@ export class FramePacer {
   public beginBrowserFrame(now: number, suspended: boolean): void {
     const pw = this.perf;
     if (suspended || this.modalPaused) {
+      this.rhythm.pause();
       pw.start = 0;
       pw.lastDraw = 0;
       return;
     }
+    this.rhythm.offer(now);
     if (!pw.start) {
       pw.start = now;
       pw.frames = 0;
@@ -174,6 +205,9 @@ export class FramePacer {
         this.frameStats.skipped++;
         return { draw: false, reason: 'throttled' };
       }
+    } else if (this.lastBusy && !this.rhythm.due(now - this.lastDrawTime)) { // a movement's first picture never waits
+      this.frameStats.skipped++;
+      return { draw: false, reason: 'beat' };
     }
     this.frameStats.drawn++;
     return { draw: true, reason: 'draw' };
@@ -191,9 +225,25 @@ export class FramePacer {
     this.lastDrawTime = now;
   }
 
-  /** Record a completed frame's CPU time and roll the 1-second perf window when elapsed. */
-  public recordDrawnFrame(now: number, cpuMs: number): void {
-    const pw = this.perf;
+  /**
+   * Record a completed frame's CPU time and roll the 1-second perf window when elapsed. `busy`: something was moving.
+   * Only the time between two such pictures is a frame time: at rest the game waits 66 ms or more on purpose, and
+   * counted as slow frames those waits were half of all the "rough" moments reported from phones.
+   */
+  public recordDrawnFrame(now: number, cpuMs: number, busy = true, drawMs = 0): void {
+    const pw = this.perf, span = this.span;
+    const gap = busy && this.lastBusy && pw.lastDraw > 0 ? Math.max(0, now - pw.lastDraw) : 0;
+    this.lastBusy = busy;
+    this.rhythm.drew(now, gap);
+    span.drawn++;
+    span.updateMs += cpuMs - drawMs;
+    span.drawMs += drawMs;
+    if (!busy) span.resting++;
+    if (gap > 0) {
+      const lot = GAP_EDGES.findIndex((edge) => gap <= edge);
+      span.gaps[lot < 0 ? GAP_EDGES.length : lot]++;
+      if (this.rhythm.beatMs && gap > (this.rhythm.hold + 0.5) * this.rhythm.beatMs) span.late++;
+    }
     if (!pw.start) {
       pw.start = now;
       pw.frames = 0;
@@ -202,7 +252,7 @@ export class FramePacer {
       pw.frameTimes = [];
     }
     pw.frames++;
-    if (pw.lastDraw > 0 && now > pw.lastDraw) pw.frameTimes.push(now - pw.lastDraw);
+    if (gap > 0) pw.frameTimes.push(gap);
     pw.lastDraw = now;
     pw.cpuAcc += cpuMs;
     if (now - pw.start >= 1000) {
@@ -218,6 +268,13 @@ export class FramePacer {
       pw.frames = 0;
       pw.cpuAcc = 0;
     }
+  }
+
+  /** What was drawn since this was last asked. */
+  public takeSpan(): PlaySpan {
+    const s = this.span, each = (ms: number) => +(ms / Math.max(1, s.drawn)).toFixed(2);
+    this.span = FramePacer.emptySpan();
+    return { ...s, updateMs: each(s.updateMs), drawMs: each(s.drawMs), beat: +this.rhythm.beatMs.toFixed(1), hold: this.rhythm.hold };
   }
 
   public getPerfSnapshot(): PerfWindowSnapshot {

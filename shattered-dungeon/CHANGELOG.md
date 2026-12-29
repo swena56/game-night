@@ -2,6 +2,21 @@
 
 Newest first. See docs/RELEASE.md for how versions are cut.
 
+## 1.11.0: a steadier picture on phone and laptop
+
+Nothing looks or plays differently on purpose. No rule and no dungeon changed (`RULESET` 8, `GENERATION` 6), and saved runs open.
+
+### Smoother
+- **An even pace.** A phone with a 90 Hz screen showed some pictures for one beat, some for two or three. When the full rate is missed too often, the game now draws every second beat (45 a second at 90 Hz,
+  30 at 60 Hz) and tries the full rate again later. **Settings, Display, "Frame rate": "As fast as possible"** brings the old way back.
+- **Less to draw.** Heroes, creatures, stairs and things on the floor are drawn in far fewer pieces, and all wall torches of a floor together. About a fifth fewer draws on a calm floor, a third fewer in a
+  fight with six foes.
+- **A step below Low for computers.** If Low is still too slow, Automatic draws the dungeon at three quarters of its size. Text and buttons stay sharp.
+
+### Under the hood
+- Losing the small item pictures in the backpack no longer leaves an error behind.
+- The speed figures a page reports on the local network no longer count the slow pace of a scene at rest as stutter, and cover all of the time instead of one second in fifteen.
+
 ## 1.10.0: early fights that count, and a fair way into the prison
 
 ### Fights

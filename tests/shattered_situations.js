@@ -1,8 +1,9 @@
 // How long the player waits, by situation (docs/ROADMAP.md, phase 4): walking, a crowded fight, stairs, a full backpack, a shop and a late autosave.
 // Uses this machine's own graphics chip and the built bundle. Run it with nothing else busy, from the repo root:
-//   CHROMIUM=... node tests/shattered_situations.js [walk,fight,stairs,bag,shop,save,shaders,levels]
+//   CHROMIUM=... node tests/shattered_situations.js [walk,fight,stairs,bag,shop,save,shaders,levels,census]
 // SPD_STATIC=dir (another build's static folder, to compare), SPD_QUALITY=low|medium|high, SPD_SECONDS=8, SPD_JSON=file, SPD_SOFT=1 (no graphics chip),
 // SPD_COLD=1 (a first visit: no shaders kept from the last run), SPD_PROFILE=prefix (a .cpuprofile for each situation; Chrome's DevTools open it, with the maps in shattered-dungeon/sourcemaps).
+// SPD_SIZE=571x1028 for a phone's page. For the census: SPD_FLOORS=1,3,6,13,21,crowd and SPD_PARTS=1 to name every part drawn.
 // Idle frames are left out: the game draws 30 and then 15 a second on purpose when nothing moves.
 const { chromium } = require('playwright-core');
 const http = require('node:http');
@@ -14,6 +15,7 @@ const { passTitle } = require('./shattered_title');
 const STATIC = path.resolve(process.env.SPD_STATIC || path.join(__dirname, '../static'));
 const QUALITY = process.env.SPD_QUALITY || 'medium';
 const SECONDS = Number(process.env.SPD_SECONDS || 8);
+const SIZE = (process.env.SPD_SIZE || '1280x800').split('x').map(Number);
 const WANT = (process.argv[2] || 'walk,fight,stairs,bag,shop,save').split(',');
 const TYPE = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 const HTML = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/games/shattered.css">
@@ -135,6 +137,69 @@ const situations = {
     }
     return out;
   }),
+  // not a time: what is drawn for one picture, by kind, how many objects have their place worked out for it, and the processor time it takes
+  census: () => async (page) => page.evaluate(async ({ floors, parts }) => {
+    const { e, r, nap, warm } = window.meter, eng = e(), view = r(), gl = view.renderer, out = [];
+    eng.debugGodMode = true; await warm();
+    const count = async () => {
+      const kinds = {}, add = (k) => { kinds[k] = (kinds[k] ?? 0) + 1; }, props = new Map(), actors = new Map(), torches = new Set();
+      for (const [key, p] of view.propMap) props.set(p.obj, `prop ${key.split(':')[0]}`);
+      for (const [id, v] of view.enemyVisuals) actors.set(v.root, `foe ${eng.getFloor().enemies.find((x) => x.id === id)?.kind ?? '?'}`);
+      actors.set(view.heroVisual.root, 'hero');
+      for (const t of view.torchLights) for (const o of [t.stick, t.flame]) if (o) torches.add(o);
+      const kindOf = (object) => {
+        for (let o = object; o; o = o.parent) {
+          if (torches.has(o) || o.userData.wallTorch) return 'wall torch';
+          if (props.has(o)) return props.get(o);
+          if (actors.has(o)) return actors.get(o);
+          if (o.parent === view.scene) return `${Object.keys(view).find((k) => view[k] === o) ?? o.type}${object.isInstancedMesh ? ' instanced' : ''}`;
+        }
+        return 'other';
+      };
+      const draw = gl.renderBufferDirect, base = Object.getPrototypeOf(Object.getPrototypeOf(view.scene)), place = base.updateMatrix;
+      let placed = 0, objects = 0;
+      gl.renderBufferDirect = function (c, s, g, m, o, gr) { const kind = kindOf(o); add(kind); if (parts) add(`${kind}: ${o.parent?.name || o.parent?.type} > ${o.name || g.type} ${m.type.replace('Mesh', '').replace('Material', '')}${m.transparent ? ' clear' : ''} ${m.color?.getHexString() ?? ''} ${m.name}${m.map ? ' map' : ''}${m.normalMap ? ' relief' : ''}${o.isInstancedMesh ? ` x${o.count}` : ''}`); draw.call(this, c, s, g, m, o, gr); };
+      base.updateMatrix = function () { placed++; place.call(this); };
+      const own = performance.now();
+      try { view.pacer.drawOnce(); view.frame(performance.now()); } finally { gl.renderBufferDirect = draw; base.updateMatrix = place; }
+      const ms = +(performance.now() - own).toFixed(1);
+      view.scene.traverse(() => objects++);
+      const t = performance.now();
+      for (let i = 0; i < 200; i++) view.scene.updateMatrixWorld();
+      const placingMs = +((performance.now() - t) / 200).toFixed(3);
+      // the processor's part alone: the same picture again and again, with nothing painted, so a slow or missing graphics chip has no say
+      const ctx = gl.getContext(), paints = ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced'], times = [];
+      for (const k of paints) ctx[k] = () => {};
+      try {
+        for (let i = 0, now = performance.now(); i < 400; i++) {
+          view.pacer.drawOnce();
+          const from = performance.now();
+          view.frame(now += 17);
+          if (i >= 100) times.push(performance.now() - from);
+          if (i % 50 === 49) await nap(20);
+        }
+      } finally { for (const k of paints) delete ctx[k]; }
+      times.sort((a, b) => a - b);
+      const cpuMs = +times[150].toFixed(2);
+      return { draws: Object.entries(kinds).reduce((a, [k, b]) => a + (k.includes(': ') ? 0 : b), 0), cpuMs, placed, placingMs, objects, ms, kinds: Object.fromEntries(Object.entries(kinds).sort((a, b) => b[1] - a[1])) };
+    };
+    for (const d of floors.filter(Number).map(Number)) {
+      eng.debugJumpFloor(d); view.rig.recenter(true); await nap(1200);
+      // as after a look round: every tile has been seen, and what is in view stays what the hero can see
+      for (const t of eng.getFloor().tiles) t.explored = true;
+      eng.events.emit({ type: 'state_updated' }); await nap(1200);
+      out.push({ floor: d, ...(await count()) });
+    }
+    if (!floors.includes('crowd')) return out;
+    // and a company of six round the hero
+    eng.debugJumpFloor(6); await nap(1500);
+    const h = eng.state.hero, kinds = ['skeleton', 'brute', 'thief', 'gaol_bulwark', 'prison_guard', 'spark_automaton'];
+    let n = 0;
+    for (let ring = 1; ring <= 4 && n < 6; ring++) for (let dy = -ring; dy <= ring && n < 6; dy++) for (let dx = -ring; dx <= ring && n < 6; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === ring && eng.debugSpawnEnemyAt(kinds[n], h.x + dx, h.y + dy)) n++;
+    eng.events.emit({ type: 'state_updated' }); await nap(1500);
+    out.push({ floor: 6, foes: n, ...(await count()) });
+    return out;
+  }, { floors: (process.env.SPD_FLOORS || '1,3,6,13,21,crowd').split(','), parts: Boolean(process.env.SPD_PARTS) }),
   bag: () => async (page) => page.evaluate(async () => {
     const { e, nap, key, until } = window.meter, eng = e(), h = eng.state.hero;
     const ids = ['mace', 'longsword', 'dagger', 'spear', 'greataxe', 'leather_armor', 'chain_mail', 'plate_armor', 'ring_might', 'ring_wealth', 'ring_haste', 'wand_frost', 'wand_fireblast', 'wand_lightning', 'cloak_of_shadows', 'holy_tome', 'potion_healing', 'potion_strength', 'potion_haste', 'scroll_upgrade', 'scroll_identify', 'scroll_teleport', 'smoke_bomb', 'throwing_knife', 'bomb', 'ration', 'mystery_meat'];
@@ -193,7 +258,7 @@ const situations = {
   const gpu = process.env.SPD_SOFT ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=gl', '--enable-gpu', '--ignore-gpu-blocklist'];
   // Chrome keeps compiled shaders with the profile. A returning player has them, a first visit (SPD_COLD=1) doesn't.
   const profile = process.env.SPD_COLD ? fs.mkdtempSync(path.join(os.tmpdir(), 'torchworn-cold-')) : path.join(os.tmpdir(), 'torchworn-situations');
-  const browser = await chromium.launchPersistentContext(profile, { executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--headless=new', '--no-sandbox', ...gpu], viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const browser = await chromium.launchPersistentContext(profile, { executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--headless=new', '--no-sandbox', ...gpu], viewport: { width: SIZE[0], height: SIZE[1] }, deviceScaleFactor: 1 });
   const report = { bundle: (fs.readFileSync(path.join(STATIC, 'games/shattered.js'), 'utf8').match(/gameNightEntry-[\w-]+/) || ['?'])[0], quality: QUALITY };
   try {
     for (const name of WANT) {

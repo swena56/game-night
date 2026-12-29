@@ -30,6 +30,8 @@ export interface AutoQualityConfig {
   retryAfterSec: number;
   slowFrameSec?: number;
   slowShareDown?: number;
+  /** Under the lowest level, may the picture be drawn at three quarters of its size? */
+  small?: boolean;
 }
 
 export const DEFAULT_AUTO_QUALITY: AutoQualityConfig = {
@@ -42,6 +44,7 @@ export const DEFAULT_AUTO_QUALITY: AutoQualityConfig = {
   retryAfterSec: 180,
   slowFrameSec: 0.036,
   slowShareDown: 0.25,
+  small: true,
 };
 
 /**
@@ -49,11 +52,13 @@ export const DEFAULT_AUTO_QUALITY: AutoQualityConfig = {
  * on Low for good. Steady matters more than fast in a game of turns, so it climbs from 46 and gives way under 34, and
  * a level that didn't hold is left alone for ten minutes: a warm phone doesn't cool in three.
  */
-export const PHONE_AUTO_QUALITY: AutoQualityConfig = { ...DEFAULT_AUTO_QUALITY, downFps: 34, upFps: 46, retryAfterSec: 600 };
+export const PHONE_AUTO_QUALITY: AutoQualityConfig = { ...DEFAULT_AUTO_QUALITY, downFps: 34, upFps: 46, retryAfterSec: 600, small: false };
 
 export interface AutoQualityChange {
   quality: GraphicsQuality;
   sharp: boolean;
+  /** Drawn at three quarters of its size: a computer's step below Low. */
+  small: boolean;
   from: GraphicsQuality;
   fps: number;
   direction: 'down' | 'up';
@@ -82,6 +87,8 @@ export function autoStart(steps: readonly AutoStep[], quality: GraphicsQuality, 
 export class AutoQualityGovernor {
   private level: number;
   private ceiling: number;
+  private smaller = false;
+  private smallSince = -Infinity;
   private frames = 0;
   private time = 0;
   private slowFrames = 0;
@@ -107,6 +114,10 @@ export class AutoQualityGovernor {
     return this.steps[this.level].sharp;
   }
 
+  get small(): boolean {
+    return this.smaller;
+  }
+
   /** Is this what it has chosen? */
   isAt(q: GraphicsQuality, sharp: boolean): boolean {
     return this.quality === q && this.sharp === sharp;
@@ -121,27 +132,35 @@ export class AutoQualityGovernor {
   /** Follow an outside change (benchmark, recovery) without counting it as the governor's own. */
   sync(q: GraphicsQuality, sharp: boolean, nowSec: number): void {
     this.level = Math.min(this.ceiling, autoStepIndex(this.steps, q, sharp));
+    if (this.level > 0) this.smaller = false;
     this.lastChangeAt = nowSec;
     this.resetWindow();
     this.slow = this.fast = 0;
   }
 
-  /** Feed one frame interval. Returns a change to apply, or null. */
-  sample(frameSec: number, nowSec: number, busy: boolean): AutoQualityChange | null {
+  /**
+   * Feed one frame interval. Returns a change to apply, or null. `held`: the even beat (frameRhythm.ts) draws only so
+   * many pictures a second and could draw more, so it is judged by whether it keeps that. Every third beat counts as
+   * slow all the same: the picture gives way before the pace does.
+   */
+  sample(frameSec: number, nowSec: number, busy: boolean, held?: { fps: number; every: number }): AutoQualityChange | null {
     if (!busy || !(frameSec > 0.001) || frameSec > 0.25) return null;
     this.frames++;
     this.time += frameSec;
-    if (frameSec > (this.cfg.slowFrameSec ?? 0.036)) this.slowFrames++;
+    if (frameSec > Math.max(this.cfg.slowFrameSec ?? 0.036, held ? 1.25 / held.fps : 0)) this.slowFrames++;
     if (this.time < this.cfg.windowSec) return null;
     const fps = this.frames / this.time;
     const slowShare = this.slowFrames / Math.max(1, this.frames);
     this.lastFps = Math.round(fps);
     this.windows++;
     this.resetWindow();
-    if (fps < this.cfg.downFps || slowShare >= (this.cfg.slowShareDown ?? 0.25)) {
+    const downFps = held?.every === 2 ? Math.min(this.cfg.downFps, held.fps * 0.85) : this.cfg.downFps;
+    // from an even 45 it may climb as from 46 uneven; an even 30 says nothing about room for more
+    const upFps = held && held.fps >= this.cfg.upFps * 0.9 ? Math.min(this.cfg.upFps, held.fps * 0.95) : this.cfg.upFps;
+    if (fps < downFps || (held && held.every > 2) || slowShare >= (this.cfg.slowShareDown ?? 0.25)) {
       this.slow++;
       this.fast = 0;
-    } else if (fps >= this.cfg.upFps && slowShare < 0.08) {
+    } else if (fps >= upFps && slowShare < 0.08) {
       this.fast++;
       this.slow = 0;
     } else {
@@ -154,6 +173,16 @@ export class AutoQualityGovernor {
       this.level--;
       return this.changed(from, fps, 'down', nowSec);
     }
+    if (this.slow >= this.cfg.downWindows && this.cfg.small && !this.smaller) {
+      this.smaller = true;
+      this.smallSince = nowSec;
+      return this.changed(from, fps, 'down', nowSec);
+    }
+    if (this.smaller) {
+      if (this.fast < this.cfg.upWindows || nowSec - this.smallSince < this.cfg.retryAfterSec) return null;
+      this.smaller = false;
+      return this.changed(from, fps, 'up', nowSec);
+    }
     const next = this.level + 1;
     if (this.fast >= this.cfg.upWindows && next <= this.ceiling && nowSec - this.droppedAt[next] >= this.cfg.retryAfterSec) {
       this.level = next;
@@ -165,7 +194,7 @@ export class AutoQualityGovernor {
   private changed(from: GraphicsQuality, fps: number, direction: 'down' | 'up', nowSec: number): AutoQualityChange {
     this.lastChangeAt = nowSec;
     this.slow = this.fast = 0;
-    return { quality: this.quality, sharp: this.sharp, from, fps: Math.round(fps), direction };
+    return { quality: this.quality, sharp: this.sharp, small: this.smaller, from, fps: Math.round(fps), direction };
   }
 
   private resetWindow(): void {
