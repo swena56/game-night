@@ -2,7 +2,7 @@ var ZM = Object.defineProperty;
 var QM = (e, t, n) => t in e ? ZM(e, t, { enumerable: !0, configurable: !0, writable: !0, value: n }) : e[t] = n;
 var Fe = (e, t, n) => QM(e, typeof t != "symbol" ? t + "" : t, n);
 import { j as p, R as Bt, r as R, a as JM, c as eT } from "./torchworn-chunk-react-XGxoARbO.js";
-const mc = [
+const pc = [
   {
     id: "artifact_stormglass",
     name: "Stormglass Phial",
@@ -103,8 +103,8 @@ const mc = [
     playstyle: "Carry less food, and lean on regeneration and care.",
     source: { chamber: "caves" }
   }
-], mg = new Map(mc.map((e) => [e.id, e])), tT = Object.fromEntries(
-  mc.map((e) => [
+], gg = new Map(pc.map((e) => [e.id, e])), tT = Object.fromEntries(
+  pc.map((e) => [
     e.id,
     {
       templateId: e.id,
@@ -137,7 +137,7 @@ function Gi(e, t, n, s, a, o) {
   const { prop: i, ...r } = o;
   return { id: e, name: t, category: "misc", color: s, regions: n, sold: ["curio"], value: 190, description: `${a} ${o.text} ${o.drawback}`, innate: { name: i, ...r } };
 }
-const gg = [
+const yg = [
   // ---- helmets ---------------------------------------------------------------------------------------------------
   Xt(
     "head",
@@ -458,7 +458,7 @@ const gg = [
       stats: [{ stat: "critBonus", n: 0.375 }, { stat: "notice", n: 1 }]
     }
   )
-], vr = ["weapon", "armor", "head", "hands", "feet", "ring", "ring2", "trinket", "trinket2"], zz = {
+], xr = ["weapon", "armor", "head", "hands", "feet", "ring", "ring2", "trinket", "trinket2"], Uz = {
   weapon: "Weapon",
   armor: "Armor",
   head: "Head",
@@ -469,7 +469,7 @@ const gg = [
   trinket: "Trinket",
   trinket2: "Trinket"
 }, sT = /* @__PURE__ */ new Set([
-  ...mc.map((e) => e.id),
+  ...pc.map((e) => e.id),
   "artifact_chains",
   "artifact_hourglass",
   "artifact_chalice",
@@ -482,7 +482,7 @@ const gg = [
   "artifact_votive",
   "artifact_drain_lantern",
   "artifact_turnkey_buckler",
-  ...gg.filter((e) => e.category === "misc").map((e) => e.id)
+  ...yg.filter((e) => e.category === "misc").map((e) => e.id)
 ]), aT = {
   weapon: ["weapon"],
   armor: ["armor"],
@@ -494,30 +494,30 @@ const gg = [
 function ks(e) {
   return sT.has(e.templateId);
 }
-function Rr(e, t = !1) {
+function Er(e, t = !1) {
   const n = ks(e) ? iT : aT[e.category] ?? oT;
   return t ? n.filter((s) => rT.has(s)) : n;
 }
 function gi(e) {
-  return Rr(e).length > 0;
+  return Er(e).length > 0;
 }
 function yi(e) {
   return e.category === "head" || e.category === "hands" || e.category === "feet";
 }
-function em(e) {
+function tm(e) {
   const t = { head: "helmet", hands: "gloves", feet: "boots" };
   return ks(e) ? "trinket" : t[e.category] ?? e.category;
 }
 function en(e) {
   const t = e.equipment, n = [];
-  if (t) for (const s of vr) {
+  if (t) for (const s of xr) {
     const a = t[s];
     a && n.push(a);
   }
   return n;
 }
-function yg(e, t) {
-  return t ? vr.find((n) => e.equipment?.[n]?.id === t) : void 0;
+function wg(e, t) {
+  return t ? xr.find((n) => e.equipment?.[n]?.id === t) : void 0;
 }
 function Is(e, t) {
   if (t)
@@ -555,7 +555,7 @@ const Tt = [
   { dx: -1, dy: 0 }
 ];
 var y = /* @__PURE__ */ ((e) => (e[e.Void = 0] = "Void", e[e.Wall = 1] = "Wall", e[e.Floor = 2] = "Floor", e[e.Water = 3] = "Water", e[e.Grass = 4] = "Grass", e[e.HighGrass = 5] = "HighGrass", e[e.Embers = 6] = "Embers", e[e.DoorClosed = 7] = "DoorClosed", e[e.DoorOpen = 8] = "DoorOpen", e[e.DoorLocked = 9] = "DoorLocked", e[e.DoorSecret = 10] = "DoorSecret", e[e.StairsUp = 11] = "StairsUp", e[e.StairsDown = 12] = "StairsDown", e[e.Chasm = 13] = "Chasm", e[e.Barricade = 14] = "Barricade", e[e.AlchemyPot = 15] = "AlchemyPot", e[e.Pedestal = 16] = "Pedestal", e[e.Statue = 17] = "Statue", e[e.TrapHidden = 18] = "TrapHidden", e[e.TrapRevealed = 19] = "TrapRevealed", e[e.TrapTriggered = 20] = "TrapTriggered", e[e.BossExitLocked = 21] = "BossExitLocked", e[e.Lava = 22] = "Lava", e[e.Bookshelf = 23] = "Bookshelf", e[e.IronBars = 24] = "IronBars", e[e.Crystal = 25] = "Crystal", e[e.PylonInactive = 26] = "PylonInactive", e[e.PylonActive = 27] = "PylonActive", e[e.LeverOff = 28] = "LeverOff", e[e.LeverOn = 29] = "LeverOn", e[e.PressurePlate = 30] = "PressurePlate", e[e.PushBlock = 31] = "PushBlock", e[e.CollapsingBridge = 32] = "CollapsingBridge", e[e.VaultGate = 33] = "VaultGate", e[e.SealedDoor = 34] = "SealedDoor", e[e.Ledge = 35] = "Ledge", e[e.Basin = 36] = "Basin", e[e.Crate = 37] = "Crate", e[e.Pillar = 38] = "Pillar", e[e.Brazier = 39] = "Brazier", e[e.Fungus = 40] = "Fungus", e[e.PuffShroom = 41] = "PuffShroom", e[e.Mirror = 42] = "Mirror", e[e.Ice = 43] = "Ice", e))(y || {});
-const wg = new Uint8Array(64);
+const kg = new Uint8Array(64);
 for (const e of [
   y.Void,
   y.Wall,
@@ -568,7 +568,7 @@ for (const e of [
   y.BossExitLocked,
   y.SealedDoor
 ])
-  wg[e] = 1;
+  kg[e] = 1;
 const Vh = new Uint8Array(64);
 for (const e of [
   y.Void,
@@ -593,19 +593,19 @@ for (const e of [
 ])
   Vh[e] = 1;
 function dT(e) {
-  return wg[e] === 1;
+  return kg[e] === 1;
 }
-function $l(e) {
+function Al(e) {
   return (e.ward ?? 0) > 0 ? !0 : Vh[e.type] === 1 && e.type !== y.IronBars || e.type === y.DoorClosed && !e.ajar;
 }
 function D1(e, t) {
   return t && e.type === y.DoorClosed && !!e.ajar && (e.steam ?? 0) <= 0;
 }
-function _r(e) {
-  return wg[e.type] === 1 || (e.steam ?? 0) > 0;
+function vr(e) {
+  return kg[e.type] === 1 || (e.steam ?? 0) > 0;
 }
 const E1 = 2;
-function tm(e) {
+function nm(e) {
   return e.type === y.HighGrass && (e.steam ?? 0) <= 0;
 }
 function Se(e, t = !1) {
@@ -642,7 +642,7 @@ function fT(e, t, n, s, a = !0) {
       const h = E(e, t + r * d, n + l * d);
       if (!h) break;
       if (c && o.add((n + l * d) * e.width + t + r * d), D1(h, !0)) c = !0;
-      else if (_r(h)) break;
+      else if (vr(h)) break;
     }
   }
   const i = e.tiles;
@@ -659,23 +659,23 @@ function fT(e, t, n, s, a = !0) {
   return o;
 }
 function R1(e, t, n, s, a) {
-  if (a) return Uf(e, t, n, s, a);
-  const o = Uf(e, t, n, s, _r), i = e.tiles;
+  if (a) return Vf(e, t, n, s, a);
+  const o = Vf(e, t, n, s, vr), i = e.tiles;
   let r = !1;
-  for (const c of o) if (tm(i[c])) {
+  for (const c of o) if (nm(i[c])) {
     r = !0;
     break;
   }
   if (!r) return o;
   const l = e.width;
-  for (const c of Uf(e, t, n, s, (d) => _r(d) && !tm(d))) {
+  for (const c of Vf(e, t, n, s, (d) => vr(d) && !nm(d))) {
     if (o.has(c)) continue;
     const d = c % l;
     pT(i, l, t, n, d, (c - d) / l, E1) || o.add(c);
   }
   return o;
 }
-function Uf(e, t, n, s, a) {
+function Vf(e, t, n, s, a) {
   const o = /* @__PURE__ */ new Set(), i = s * s, r = e.width, l = e.height, c = e.tiles;
   t >= 0 && n >= 0 && t < r && n < l && o.add(n * r + t);
   const d = (h, u, f, m, g, w, k) => {
@@ -712,7 +712,7 @@ function pT(e, t, n, s, a, o, i) {
     if (r === a && l === o) return !1;
     const g = 2 * f;
     if (g > -d && (f -= d, r += h), g < c && (f += c, l += u), r === a && l === o) return !1;
-    if (tm(e[l * t + r]) && ++m > i)
+    if (nm(e[l * t + r]) && ++m > i)
       return !0;
   }
 }
@@ -748,16 +748,16 @@ function st(e, t, n, s, a, o = 12) {
       if (++k > E1) return !1;
       continue;
     }
-    if ((b.ward ?? 0) > 0 || _r(b) && !D1(b, w)) return !1;
+    if ((b.ward ?? 0) > 0 || vr(b) && !D1(b, w)) return !1;
   }
 }
-function kg(e, t, n, s, a) {
+function bg(e, t, n, s, a) {
   return li(t, n, s, a).slice(1).every((o) => {
     const i = E(e, o.x, o.y);
-    return !!i && !$l(i);
+    return !!i && !Al(i);
   });
 }
-function bg(e, t, n, s, a) {
+function xg(e, t, n, s, a) {
   const o = (r, l) => {
     const c = E(e, r, l);
     return !c || Ft(c.type);
@@ -1020,11 +1020,11 @@ const ha = {
     torchSteadies: 75,
     windy: !1
   }
-}, sh = Object.keys(ha);
+}, nh = Object.keys(ha);
 function Kh(e) {
-  return Object.fromEntries(sh.map((t) => [t, e(ha[t])]));
+  return Object.fromEntries(nh.map((t) => [t, e(ha[t])]));
 }
-const N1 = { normal: 1, hard: 1.1 }, j1 = 12, mT = 0.5, Uz = {
+const N1 = { normal: 1, hard: 1.1 }, j1 = 12, mT = 0.5, Vz = {
   normal: "Rest by your own torch mends three quarters of your health; a fire of the dungeon’s does the rest.",
   hard: `Rest mends less. A second healing draught within ${j1} turns does half. Guardians learn your habits sooner and give nothing away.`
 };
@@ -1264,7 +1264,7 @@ const Xh = [
     place: "Ash Pilgrim Shelter",
     readings: {}
   }
-], F1 = new Map(Xh.map((e) => [e.id, e])), Vz = Xh.filter((e) => e.category !== "food" && Object.keys(e.readings).length > 0);
+], F1 = new Map(Xh.map((e) => [e.id, e])), Kz = Xh.filter((e) => e.category !== "food" && Object.keys(e.readings).length > 0);
 function yT(e, t) {
   return F1.get(e)?.readings[t];
 }
@@ -1280,7 +1280,7 @@ const wT = /* @__PURE__ */ new Set(["surveyors_chalk", "coin_misstrike", "glassr
     alwaysIdentified: !0,
     ...e.weapon ?? {}
   }])
-), bT = 6, xT = 60, Tk = 8, vT = 3, Vf = 75, _T = 12, H1 = [0, 10, 12, 14, 16, 18], B1 = [0, 20, 45, 80, 135, 200];
+), bT = 6, xT = 60, Tk = 8, vT = 3, Kf = 75, _T = 12, H1 = [0, 10, 12, 14, 16, 18], B1 = [0, 20, 45, 80, 135, 200];
 function ms(e, t, n, s, a, o, i, r, l, c, d) {
   return { id: e, name: t, category: "weapon", tier: n, regions: s, sold: a, value: B1[n], color: o, strReq: H1[n], dmg: i, acc: r, delay: l, description: `${c} ${d.text}`, innate: d };
 }
@@ -1664,9 +1664,9 @@ const ST = [
   Vn("artifact_tidestone", "Tidestone", "misc", ["sewers", "caves"], ["curio"], 190, "#3aa6c9", "Knock on it: water rises around you for 20 turns and foes beside you lose their footing (crippled, 3 turns). A charge every 60 turns.", { charges: 2 }),
   Vn("artifact_dusk_mirror", "Dusk Mirror", "misc", ["metropolis", "halls"], ["curio"], 200, "#8d84c9", "Look past yourself: you change places with the nearest foe in sight. Guardians and the very large do not budge. A charge every 90 turns.", { charges: 1 }),
   Vn("artifact_votive", "Keeper's Votive", "misc", ["prison", "halls"], ["curio", "lampless"], 190, "#ffcf8f", "Feed it 60 oil: it gives back a shield (8, and 1 more per level), and foes beside you shy from the flare for 2 turns. A charge every 80 turns.", { charges: 1 })
-], wi = [...ST, ...gg], Zh = new Map(wi.map((e) => [e.id, e])), IT = { weapon: 1, armor: 1, ring: 1 }, $s = new Map(
+], wi = [...ST, ...yg], Zh = new Map(wi.map((e) => [e.id, e])), IT = { weapon: 1, armor: 1, ring: 1 }, $s = new Map(
   wi.flatMap((e) => e.innate ? [[e.id, { id: `innate:${e.id}`, slot: e.category in IT ? e.category : "worn", tier: "innate", ...e.innate }]] : [])
-), Kz = new Map([...$s.values()].map((e) => [e.id, e])), MT = /* @__PURE__ */ new Set(["potion", "scroll", "thrown", "fuel", "seed"]), TT = /* @__PURE__ */ new Set(["weapon", "armor", "ring"]), CT = Object.fromEntries(
+), Xz = new Map([...$s.values()].map((e) => [e.id, e])), MT = /* @__PURE__ */ new Set(["potion", "scroll", "thrown", "fuel", "seed"]), TT = /* @__PURE__ */ new Set(["weapon", "armor", "ring"]), CT = Object.fromEntries(
   wi.map((e) => [e.id, {
     templateId: e.id,
     name: e.name,
@@ -1685,7 +1685,7 @@ const ST = [
     // what is drunk, read, thrown or poured is labelled; worn gear is identified like any other
     ...TT.has(e.category) ? {} : { alwaysIdentified: !0 }
   }])
-), AT = 20, $T = 12, Qh = { artifact_tidestone: 60, artifact_dusk_mirror: 90, artifact_votive: 80 }, od = 60, Ck = /* @__PURE__ */ new Set(["artifact_hourglass", "artifact_horn", "artifact_bell", ...Object.keys(Qh)]), Tn = {
+), AT = 20, $T = 12, Qh = { artifact_tidestone: 60, artifact_dusk_mirror: 90, artifact_votive: 80 }, ad = 60, Ck = /* @__PURE__ */ new Set(["artifact_hourglass", "artifact_horn", "artifact_bell", ...Object.keys(Qh)]), Tn = {
   sewers: {
     id: "sewers",
     name: "Sunken Cisterns",
@@ -3120,7 +3120,7 @@ const LT = {
   },
   // Echoes of the Depths (expansionItems.ts). Last, so the aliases of older potions and scrolls stay as they were
   ...CT
-}, Nr = {
+}, Rr = {
   bog_chanter: {
     kind: "bog_chanter",
     name: "Bog Chanter",
@@ -4243,7 +4243,7 @@ const RT = [
   yog_dzewa: "vaelor",
   dm100: "spark_automaton"
 };
-function ah(e) {
+function sh(e) {
   return NT[e] ?? e;
 }
 const W1 = {
@@ -4254,19 +4254,19 @@ const W1 = {
 };
 function jT(e) {
   for (const t of Object.values(e ?? {})) {
-    for (const n of t?.enemies ?? []) n.kind = ah(n.kind);
-    t?.questNpc && (t.questNpc.targetKind = ah(t.questNpc.targetKind));
+    for (const n of t?.enemies ?? []) n.kind = sh(n.kind);
+    t?.questNpc && (t.questNpc.targetKind = sh(t.questNpc.targetKind));
   }
 }
 const FT = ["hearty_meal", "arms_mastery", "iron_will"];
-function Hl(e, t) {
+function Fl(e, t) {
   return `${e}_${t}`;
 }
-function oh(e, t) {
-  return e.talents[Hl(e.heroClass, t)] ?? 0;
+function ah(e, t) {
+  return e.talents[Fl(e.heroClass, t)] ?? 0;
 }
 function ys(e, t, n) {
-  return e.heroClass === t ? oh(e, n) : 0;
+  return e.heroClass === t ? ah(e, n) : 0;
 }
 function HT(e, t) {
   return t.templateId === "spirit_bow" ? ys(e, "huntress", "arms_mastery") * 2 : t.templateId === "holy_tome" ? ys(e, "cleric", "arms_mastery") * 2 : t.templateId === "mages_staff" ? ys(e, "mage", "arms_mastery") * 2 : t.category === "wand" ? (ys(e, "mage", "arms_mastery") + ys(e, "warrior", "arms_mastery")) * 2 : 0;
@@ -4277,12 +4277,12 @@ function BT(e) {
       if (t in e.talents) {
         const n = e.talents[t] ?? 0;
         delete e.talents[t];
-        const s = Hl(e.heroClass, t);
+        const s = Fl(e.heroClass, t);
         e.talents[s] = Math.max(e.talents[s] ?? 0, n);
       }
   }
 }
-const xg = [
+const Jh = [
   {
     id: "shadow_step",
     name: "Soft Tread",
@@ -4317,7 +4317,7 @@ const xg = [
 function cn(e, t) {
   return en(e).some((n) => n.templateId === t) || e.inventory.some((n) => n.templateId === t);
 }
-function Kf(e, t) {
+function Xf(e, t) {
   return e.equipment.weapon?.enchant === t || e.inventory.some((n) => n.category === "weapon" && n.enchant === t);
 }
 const P1 = [
@@ -4326,7 +4326,7 @@ const P1 = [
     name: "Inferno Resonance",
     icon: "🔥",
     desc: "Wand of Cinders + Blazing weapon: +35% fire zap damage & +2 burn turns.",
-    matches: (e) => cn(e, "wand_fireblast") && Kf(e, "blazing"),
+    matches: (e) => cn(e, "wand_fireblast") && Xf(e, "blazing"),
     involvesItem: (e) => e.templateId === "wand_fireblast" || e.enchant === "blazing"
   },
   {
@@ -4398,7 +4398,7 @@ const P1 = [
     name: "Frostbite Shatter",
     icon: "❄️",
     desc: "Frost/Chilling + Heavy Weapon (Axe/Mace): +30% shatter damage against chilled or rooted foes.",
-    matches: (e) => (cn(e, "wand_frost") || Kf(e, "chilling")) && !!(e.equipment.weapon && /axe|mace|hammer|cudgel/i.test(e.equipment.weapon.templateId)),
+    matches: (e) => (cn(e, "wand_frost") || Xf(e, "chilling")) && !!(e.equipment.weapon && /axe|mace|hammer|cudgel/i.test(e.equipment.weapon.templateId)),
     involvesItem: (e) => e.templateId === "wand_frost" || e.enchant === "chilling" || /axe|mace|hammer|cudgel/i.test(e.templateId)
   },
   {
@@ -4422,11 +4422,11 @@ const P1 = [
     name: "Pyrelight Conduit",
     icon: "🔦",
     desc: "Wand of Cinders/Blazing + Bright Torch: +2 damage on melee and wand hits while burning Bright.",
-    matches: (e) => (cn(e, "wand_fireblast") || Kf(e, "blazing")) && e.torchStance === "bright" && (e.torchFuel ?? 0) > 0,
+    matches: (e) => (cn(e, "wand_fireblast") || Xf(e, "blazing")) && e.torchStance === "bright" && (e.torchFuel ?? 0) > 0,
     involvesItem: (e) => e.templateId === "wand_fireblast" || e.enchant === "blazing"
   }
 ];
-function ur(e) {
+function hr(e) {
   return P1.filter((t) => t.matches(e));
 }
 function G1(e, t) {
@@ -4666,7 +4666,7 @@ function J(e, t, n = {}) {
   };
 }
 function St(e, t, n, s, a = "normal") {
-  const o = Nr[e], i = N1[a], r = Math.round(o.maxHp * i);
+  const o = Rr[e], i = N1[a], r = Math.round(o.maxHp * i);
   return {
     id: t,
     kind: o.kind,
@@ -4719,7 +4719,7 @@ const q1 = {
   mirror_carapace: { label: "Mirror-Carapace", icon: "🪞", color: "#e2e8f0", desc: "Reflects 35% of ranged & magic damage back at the attacker until staggered." },
   echo: { label: "Echoing", icon: "🔁", color: "#a5b4fc", desc: "Repeats your last action, one turn late." },
   blood_scent: { label: "Blood-Scent", icon: "🦈", color: "#dc2626", desc: "Frenzies (+30% damage) when you are bleeding or below 60% HP." }
-}, gc = [
+}, mc = [
   "vampiric",
   "explosive",
   "swift",
@@ -4833,7 +4833,7 @@ const Rk = [
     rewardLabel: "Refund and reallocate all spent talent points",
     desc: "A silvered glass that unravels past choices, returning every talent point to be forged anew."
   }
-}, id = {
+}, od = {
   elite_sanctum: {
     name: "Champion's Seal",
     icon: "🛡️",
@@ -4941,11 +4941,11 @@ const YT = {
   thorns: { icon: "🌵", label: "Thorns", text: "melee attackers may snag themselves and bleed" },
   fireproof: { icon: "🔥", label: "Fireproof", text: "fire and lava never set you burning; lava hurts half as much" }
 };
-function Sr(e) {
+function _r(e) {
   return e && e.category === "armor" ? YT[e.templateId] : void 0;
 }
 function Ma(e) {
-  const t = e.tier ?? 1, n = Sr(e) === "braced" ? Math.floor(t / 2) : 0, s = (e.minDr ?? 0) + e.level + n, a = (e.maxDr ?? 2) + e.level * t - n;
+  const t = e.tier ?? 1, n = _r(e) === "braced" ? Math.floor(t / 2) : 0, s = (e.minDr ?? 0) + e.level + n, a = (e.maxDr ?? 2) + e.level * t - n;
   return { min: s, max: a };
 }
 function ve(e) {
@@ -5038,15 +5038,15 @@ const V1 = [
   { id: "torch_lens", name: "Torch-Eater's Lens", icon: "🔎", up: "Critical and surprise hits restore 4 sanity and 8 torch oil (once per 3 turns).", down: "Your torch burns 20% faster while Bright.", locked: !0 },
   { id: "echoing_bell", name: "Echoing Bell", icon: "🔔", up: "Killing an elite or boss refills all Weapon Art charges and grants +8 shielding.", down: "Standard enemies notice you from 1 tile further.", locked: !0 }
 ], jk = ["heavy_heart", "warden_key", "hunters_eye", "ember_lung", "cinder_heart", "thorned_vow", "bloodied_crown", "iron_boot", "opening_gambit", "glass_lantern", "anchor_stone", "quicksilver", "ember_tongue", "grave_salt", "moth_wing", "aegis_conduit", "blood_canticle", "gale_fletching", "arcane_duel", "shadow_warden", "echoing_bell", "torch_lens", "mirror_shackle"];
-function Xz(e) {
+function Zz(e) {
   return [...e].sort((t, n) => (jk.indexOf(t) + 99) % 99 - (jk.indexOf(n) + 99) % 99)[0];
 }
-function Wd(e = []) {
+function Od(e = []) {
   return V1.filter((t) => !t.locked || e.includes(t.id));
 }
-const ih = new Map(V1.map((e) => [e.id, e]));
+const oh = new Map(V1.map((e) => [e.id, e]));
 function zT(e) {
-  e.runRelics && (e.runRelics = e.runRelics.filter((t) => ih.has(t)));
+  e.runRelics && (e.runRelics = e.runRelics.filter((t) => oh.has(t)));
 }
 function UT(e) {
   return ((e.level ?? 1) >= 12 ? 2 : 1) + Math.min(1, e.abyssalRelicBonus ?? 0);
@@ -5054,11 +5054,11 @@ function UT(e) {
 function Ke(e, t) {
   return !!e?.runRelics?.includes(t);
 }
-function Xf(e, t, n = [], s = Wd()) {
+function Zf(e, t, n = [], s = Od()) {
   return new De((ve(e) ^ ve(`relic-${t}`)) >>> 0).shuffle(s.map((o) => o.id).filter((o) => !n.includes(o))).slice(0, 3);
 }
 function VT(e, t, n) {
-  if (!ih.has(t)) return null;
+  if (!oh.has(t)) return null;
   const s = e.runRelics ?? (e.runRelics = []);
   if (s.includes(t)) return null;
   let a = null;
@@ -5195,7 +5195,7 @@ function Q1(e) {
   let t = 1;
   return te(e, "slow") && (t *= 1.4), t;
 }
-function nm(e, t, n = 1) {
+function sm(e, t, n = 1) {
   let s = 0, a = 0, o = "";
   const i = [];
   t && (Mt(e, "burning") && i.push("burning"), Mt(e, "corrosion") && i.push("corrosion"));
@@ -5214,7 +5214,7 @@ function mC(e, t = !1) {
     const l = [{ ...r }];
     let c = 0, d = 0;
     for (; l.length && d < 60; )
-      c += nm(l, t && d === 0, 1).damage, d++;
+      c += sm(l, t && d === 0, 1).damage, d++;
     c > 0 && (s.push({ kind: i, damage: c, turns: d }), a += c, o = Math.max(o, d));
   }
   return { total: a, turns: o, parts: s };
@@ -5222,11 +5222,11 @@ function mC(e, t = !1) {
 function ss(e, t) {
   return !!no(e, t);
 }
-function sm(e) {
-  return mg.has(e);
+function am(e) {
+  return gg.has(e);
 }
-function Zz(e) {
-  return mg.get(e);
+function Qz(e) {
+  return gg.get(e);
 }
 function J1(e, t) {
   return (!e.artifactState || e.artifactState.depth !== t) && (e.artifactState = { depth: t, oil: 0, ward: !1 }), e.artifactState;
@@ -5263,7 +5263,7 @@ function _C(e) {
   return !t || (t.charges ?? 0) <= 0 ? 0 : (t.charges = 0, t.chargeAccum = 0, vC);
 }
 function SC(e) {
-  return mg.get(e)?.charges?.turnsPerCharge;
+  return gg.get(e)?.charges?.turnsPerCharge;
 }
 function IC(e, t) {
   return t.category === "wand" && ss(e, "artifact_prism") ? 0.75 : 1;
@@ -5313,10 +5313,10 @@ function EC(e, t, n) {
   return ss(e, "artifact_mirrorcloth") && DC.has(t) && n < 0.25;
 }
 function RC(e) {
-  return mc.find((t) => "boss" in t.source && t.source.boss === e)?.id;
+  return pc.find((t) => "boss" in t.source && t.source.boss === e)?.id;
 }
 function NC(e) {
-  return mc.find((t) => "chamber" in t.source && t.source.chamber === e)?.id;
+  return pc.find((t) => "chamber" in t.source && t.source.chamber === e)?.id;
 }
 function sv(e, t, n) {
   const s = n(e, t);
@@ -5337,7 +5337,7 @@ const si = {
   storm: { name: "Storm", icon: "🌩️", color: "#e6d95c" },
   venom: { name: "Venom", icon: "🧪", color: "#8fce5a" },
   curse: { name: "Curses", icon: "⛓️", color: "#d06a7c" }
-}, rd = (e) => Math.round(e * 100) / 100, jC = ["bleeding", "paralysis", "crippled", "rooted", "terror", "sundered"], FC = ["burning", "poison", "corrosion", "slow"], Ig = [
+}, id = (e) => Math.round(e * 100) / 100, jC = ["bleeding", "paralysis", "crippled", "rooted", "terror", "sundered"], FC = ["burning", "poison", "corrosion", "slow"], Ig = [
   // ---- minor -----------------------------------------------------------------------------------------------------
   {
     id: "honed",
@@ -5367,10 +5367,10 @@ const si = {
     suffix: "of Balance",
     classic: !0,
     apply: (e) => {
-      e.accuracyMod = rd((e.accuracyMod ?? 1) * 1.08);
+      e.accuracyMod = id((e.accuracyMod ?? 1) * 1.08);
     },
     undo: (e) => {
-      e.accuracyMod = rd((e.accuracyMod ?? 1.08) / 1.08);
+      e.accuracyMod = id((e.accuracyMod ?? 1.08) / 1.08);
     }
   },
   {
@@ -5401,10 +5401,10 @@ const si = {
     suffix: "of Haste",
     classic: !0,
     apply: (e) => {
-      e.delayMod = rd((e.delayMod ?? 1) * 0.93);
+      e.delayMod = id((e.delayMod ?? 1) * 0.93);
     },
     undo: (e) => {
-      e.delayMod = rd((e.delayMod ?? 0.93) / 0.93);
+      e.delayMod = id((e.delayMod ?? 0.93) / 0.93);
     }
   },
   {
@@ -6402,7 +6402,7 @@ function OC(e) {
   const t = e.bargain && cs[e.bargain.id];
   return t ? e.bargain.deep ? t.deep : t.stats : BC;
 }
-const Mg = (e) => 60 + e * 10, Tg = 0.4, am = {
+const Mg = (e) => 60 + e * 10, Tg = 0.4, om = {
   spear: { family: "spear", name: "Brace", icon: "🔱", text: "+20% damage to a foe that is winding up a move or charging." },
   axe: { family: "axe", name: "Splitter", icon: "🪓", text: "+20% damage to a shelled, shielded or warded foe, and it cracks a crab’s shell." },
   dagger: { family: "dagger", name: "Knife Work", icon: "🗡️", text: "Your flank and opening bonuses are +10% larger." },
@@ -6417,7 +6417,7 @@ function Gn(e) {
 function WC(e) {
   if (!e || e.category !== "weapon") return null;
   const t = Gn(e);
-  return t ? am[t] : null;
+  return t ? om[t] : null;
 }
 const Cg = [
   { id: "keen", name: "Keen", icon: "🎯", slot: "weapon", text: "+15% accuracy." },
@@ -6426,7 +6426,7 @@ const Cg = [
   { id: "warded", name: "Warded", icon: "🛡️", slot: "armor", text: "Grazes against you deal no damage." },
   { id: "swift", name: "Swift", icon: "🪶", slot: "armor", text: "You move 10% faster." },
   { id: "tempered", name: "Tempered", icon: "⚒️", slot: "armor", text: "+1 armor." }
-], Jh = new Map(Cg.map((e) => [e.id, e])), av = [2, 4];
+], eu = new Map(Cg.map((e) => [e.id, e])), av = [2, 4];
 function ov(e, t) {
   if (e.category !== "weapon" && e.category !== "armor") return [];
   const n = new De((ve(e.id) ^ ve(`edge-${t}`)) >>> 0), s = Cg.filter((a) => a.slot === e.category && !(e.edges ?? []).includes(a.id)).map((a) => a.id);
@@ -6436,11 +6436,11 @@ function ai(e, t) {
   return !!e?.edges?.includes(t);
 }
 function iv(e, t) {
-  const n = Jh.get(t);
+  const n = eu.get(t);
   return !n || n.slot !== e.category || e.edges?.includes(t) ? !1 : (e.edges = [...e.edges ?? [], t], t === "vicious" && (e.maxDmg = (e.maxDmg ?? 4) + 1), !0);
 }
 const Bk = ["vicious", "keen", "sundering", "tempered", "warded", "swift"];
-function Qz(e) {
+function Jz(e) {
   return [...e].sort((t, n) => Bk.indexOf(t) - Bk.indexOf(n))[0];
 }
 const rv = {
@@ -6501,12 +6501,12 @@ function PC(e, t, n) {
   const a = rv[t], o = s[t] ?? 0, i = o + 1;
   return s[t] = i, { progress: s, unlockedNow: o < a.target && i >= a.target };
 }
-const eu = [
+const tu = [
   { id: "infuse_vigor", name: "Abyssal Vigor", desc: "Gain +6 Max HP and +1 Armor per rank.", preview: (e) => `Infusion · +${e * 6} HP, +${e} Armor` },
   { id: "infuse_charges", name: "Arcane Reservoir", desc: "Gain +1 Max Weapon Art Charge and +1 Wand Charge per rank.", preview: (e) => `Infusion · +${e} Art & Wand Charge` },
   { id: "infuse_moment", name: "Relentless Edge", desc: "Weapon Art Moments, flanks, and critical hits deal +10% damage per rank.", preview: (e) => `Infusion · +${e * 10}% Tactical DMG` },
   { id: "infuse_flame", name: "Undying Wick", desc: "Torch oil burns 8% slower and sanity drains 10% slower per rank.", preview: (e) => `Infusion · -${Math.min(40, e * 8)}% Oil & Sanity Drain` }
-], bt = (e, t, n) => ({ id: e, name: t, desc: n }), jr = {
+], bt = (e, t, n) => ({ id: e, name: t, desc: n }), Nr = {
   warrior: [
     { id: "bulwark", name: "Bulwark", blurb: "Hold the line behind the sigil.", tiers: [
       "warrior_iron_will",
@@ -6643,34 +6643,34 @@ const eu = [
   ...Ag,
   ...Object.values($g).flat()
 ];
-function fr(e, t) {
+function ur(e, t) {
   return t === 18 ? [...$g[e] ?? []] : Ag.filter((n) => n.level === t);
 }
 const hi = /* @__PURE__ */ new Map();
-for (const [e, t] of Object.entries(jr))
+for (const [e, t] of Object.entries(Nr))
   for (const n of t)
     hi.set(n.tiers[1].id, { node: n.tiers[1], cls: e, path: n, tier: 2 }), hi.set(n.tiers[2].id, { node: n.tiers[2], cls: e, path: n, tier: 3 });
 function GC(e) {
-  return hi.get(e)?.node ?? lv.find((t) => t.id === e) ?? eu.find((t) => t.id === e);
-}
-function tu(e) {
-  return e.startsWith("ks_");
+  return hi.get(e)?.node ?? lv.find((t) => t.id === e) ?? tu.find((t) => t.id === e);
 }
 function nu(e) {
+  return e.startsWith("ks_");
+}
+function su(e) {
   return e.startsWith("infuse_");
 }
 function Be(e, t) {
   return (e.talents?.[t] ?? 0) > 0;
 }
 function qC(e) {
-  return nu(e) ? 5 : hi.has(e) || tu(e) ? 1 : 3;
+  return su(e) ? 5 : hi.has(e) || nu(e) ? 1 : 3;
 }
-function pr(e, t) {
+function fr(e, t) {
   if ((e.talents[t] ?? 0) >= qC(t)) return !1;
-  if (nu(t)) return e.level >= 18;
-  if (tu(t)) {
+  if (su(t)) return e.level >= 18;
+  if (nu(t)) {
     const o = lv.find((i) => i.id === t);
-    return !o || e.level < o.level || o.heroClass && o.heroClass !== e.heroClass ? !1 : !fr(e.heroClass, o.level).some((i) => i.id !== t && Be(e, i.id));
+    return !o || e.level < o.level || o.heroClass && o.heroClass !== e.heroClass ? !1 : !ur(e.heroClass, o.level).some((i) => i.id !== t && Be(e, i.id));
   }
   const s = hi.get(t);
   if (!s) return !0;
@@ -6679,14 +6679,14 @@ function pr(e, t) {
   return (e.talents[a] ?? 0) > 0;
 }
 function YC(e) {
-  return (jr[e.heroClass] ?? []).find((t) => (e.talents[t.tiers[2].id] ?? 0) > 0);
+  return (Nr[e.heroClass] ?? []).find((t) => (e.talents[t.tiers[2].id] ?? 0) > 0);
 }
 function zC(e) {
   for (const t of [6, 12, 18])
-    if (e.level >= t && !fr(e.heroClass, t).some((n) => Be(e, n.id))) return t;
+    if (e.level >= t && !ur(e.heroClass, t).some((n) => Be(e, n.id))) return t;
   return null;
 }
-function su(e, t) {
+function au(e, t) {
   return e.talents?.[t] ?? 0;
 }
 function UC(e) {
@@ -6716,7 +6716,7 @@ function QC(e, t, n) {
   return t !== "bright" && Be(e, "rogue_nimble") && (s += 3), n <= 1 && Be(e, "duel_poise") && (s += 3), t === "doused" && Be(e, "ks_gloomborn") && (a *= 1.2), { flat: s, mult: a };
 }
 function JC(e, t) {
-  const n = Math.max(0.6, 1 - 0.08 * su(e, "infuse_flame"));
+  const n = Math.max(0.6, 1 - 0.08 * au(e, "infuse_flame"));
   return t === "low" && Be(e, "mage_lamp_sense") ? 0.5 * n : t !== "bright" ? n : (Be(e, "cler_slow_burn") ? 0.75 : 1) * (Be(e, "ks_flamekeeper") ? 1.25 : 1) * n;
 }
 function eA(e, t) {
@@ -6736,9 +6736,9 @@ const aA = 8;
 function oA(e, t, n) {
   return !Be(e, "cler_beacon") || t % aA !== 0 ? !1 : (e.torchStance ?? "bright") === "bright" && (e.torchFuel ?? 1) > 0;
 }
-const om = 150, iA = 3;
+const im = 150, iA = 3;
 function rA(e, t, n) {
-  return !Be(e, "ks_emberheart") || e.hp <= 0 || e.hp - n > 0 || e.emberHeartFloor !== void 0 && t < e.emberHeartFloor + iA || (e.torchFuel ?? 0) < om ? !1 : (e.emberHeartFloor = t, e.torchFuel = (e.torchFuel ?? 0) - om, !0);
+  return !Be(e, "ks_emberheart") || e.hp <= 0 || e.hp - n > 0 || e.emberHeartFloor !== void 0 && t < e.emberHeartFloor + iA || (e.torchFuel ?? 0) < im ? !1 : (e.emberHeartFloor = t, e.torchFuel = (e.torchFuel ?? 0) - im, !0);
 }
 function lA(e) {
   return { oil: Be(e, "hunt_tallow") ? 60 : 0, healMult: Be(e, "cler_ember_mend") ? 1.5 : 1 };
@@ -6757,8 +6757,8 @@ const dA = {
 function Wk(e, t) {
   const n = hA.indexOf(t);
   if (n >= 0) return n;
-  if (tu(t)) return 5;
-  const s = (jr[e.heroClass] ?? []).find((o) => o.id === dA[e.heroClass]);
+  if (nu(t)) return 5;
+  const s = (Nr[e.heroClass] ?? []).find((o) => o.id === dA[e.heroClass]);
   if (s) {
     const o = [s.tiers[0], s.tiers[1].id, s.tiers[2].id].indexOf(t);
     if (o >= 0) return 10 + o;
@@ -6768,13 +6768,13 @@ function Wk(e, t) {
   return 30 + (a < 0 ? Ok.length : a);
 }
 function uA(e, t) {
-  const n = jr[e.heroClass] ?? [], a = [
+  const n = Nr[e.heroClass] ?? [], a = [
     ...Ag.map((o) => o.id),
     ...($g[e.heroClass] ?? []).map((o) => o.id),
     ...n.flatMap((o) => [o.tiers[0], o.tiers[1].id, o.tiers[2].id]),
     ...t
-  ].filter((o) => pr(e, o));
-  return a.length > 0 ? a : eu.map((o) => o.id).filter((o) => pr(e, o));
+  ].filter((o) => fr(e, o));
+  return a.length > 0 ? a : tu.map((o) => o.id).filter((o) => fr(e, o));
 }
 const fA = {
   berserker: { id: "berserker", auraColor: "#ef4444", lanternHue: "#fb7185", weaponTrailColor: "#dc2626", mantleStyle: "spiked", emissiveIntensity: 0.7 },
@@ -6790,7 +6790,7 @@ const fA = {
   priest: { id: "priest", auraColor: "#fef08a", lanternHue: "#fef9c3", weaponTrailColor: "#facc15", mantleStyle: "radiant", emissiveIntensity: 0.8 },
   paladin: { id: "paladin", auraColor: "#facc15", lanternHue: "#fde68a", weaponTrailColor: "#eab308", mantleStyle: "radiant", emissiveIntensity: 0.75 }
 };
-function Jz(e) {
+function eU(e) {
   return !e || e === "none" ? null : fA[e] ?? null;
 }
 const pA = {
@@ -6830,7 +6830,7 @@ const xt = {
   /** A meal steadies you a little, once in a while. */
   mealRestore: 8,
   candleTurns: 40
-}, rh = [
+}, ih = [
   { id: "composed", min: 80, label: "Composed", color: "#a7f3d0", blurb: "Your mind is your own." },
   { id: "uneasy", min: 60, label: "Uneasy", color: "#fde68a", blurb: "The dark has begun to have a shape." },
   { id: "disturbed", min: 40, label: "Disturbed", color: "#fdba74", blurb: "You hear things that are not there. Something may hear you back." },
@@ -6838,35 +6838,35 @@ const xt = {
   { id: "fractured", min: 0, label: "Fractured", color: "#f87171", blurb: "The Hollow knows where you are. Any real light will hold it off." }
 ];
 function ca(e) {
-  return rh.findIndex((t) => e >= t.min);
+  return ih.findIndex((t) => e >= t.min);
 }
 function yt(e) {
   return Math.max(0, Math.min(xt.max, e.sanity ?? xt.max));
 }
 function wA(e) {
-  return rh[ca(yt(e))];
+  return ih[ca(yt(e))];
 }
 const Pk = Kh((e) => e.dark);
 function Lg(e) {
   const t = Pk[e.region] ?? Pk.sewers;
   return e.depth <= 2 ? { ...t, drain: t.drain * 0.7, hollow: t.hollow * 0.7 } : t;
 }
-const im = Kh((e) => e.torchSteadies), kA = /* @__PURE__ */ new Set(["wall_torch", "sconce", "hearth", "brazier", "candle"]), bA = { necromancer: 5, dwarf_warlock: 5, succubus: 8, evil_eye: 12 };
+const rm = Kh((e) => e.torchSteadies), kA = /* @__PURE__ */ new Set(["wall_torch", "sconce", "hearth", "brazier", "candle"]), bA = { necromancer: 5, dwarf_warlock: 5, succubus: 8, evil_eye: 12 };
 function Dg(e, t) {
   let n = 1;
   e.heroClass === "rogue" && (n *= 0.75), e.heroClass === "cleric" && (n *= 0.85), Be(e, "rogue_gloomwalk") && (n *= 0.6), Be(e, "mage_starlit") && (n *= 0.7), Be(e, "ks_gloomborn") && (n *= 0.5);
-  const s = su(e, "infuse_flame");
+  const s = au(e, "infuse_flame");
   return s > 0 && (n *= Math.max(0.5, 1 - 0.1 * s)), (Ke(e, "moth_wing") || Ke(e, "shadow_warden")) && (n *= 0.75), Jn(e, "ring_gloam") && (n *= 0.5), n *= Nt(e, "sanityLoss", { floor: t }), n *= (e.trial?.drain ?? 1) * (e.aid?.drain ?? 1), (e.sanityWard ?? 0) > 0 && (n *= xt.wardMult), Math.max(xt.minResist, n) * ds("sanityLoss");
 }
 function Eg(e, t, n = []) {
   const s = qs(e, t.x, t.y, { hero: t, allies: n }), a = Lg(e), o = AS(e, t.x, t.y, s), i = o ? "refuge" : s.band, r = yt(t);
   let l = xt.rate[i], c = "";
-  const d = s.main ? Su[s.main.kind].label : "";
+  const d = s.main ? Iu[s.main.kind].label : "";
   let h = !1;
   if (l > 0) {
-    const f = Wm(t) >= rr.steady || s.sources.some((g) => g.kind === "candle" || g.kind === "ally_torch");
+    const f = Pm(t) >= ir.steady || s.sources.some((g) => g.kind === "candle" || g.kind === "ally_torch");
     h = o || !f, c = o ? "a safe, lit place" : d, h && Gk(e, t) <= 0 && (h = !1, f && s.band === "warm" ? l = xt.rate.warm : l = 0, c = l > 0 ? d : "this place has no more comfort to give");
-    const m = im[e.region] ?? xt.max;
+    const m = rm[e.region] ?? xt.max;
     l > 0 && r >= m && r < xt.max && !o && (s.sources.some((g) => kA.has(g.kind)) ? s.sources.some((g) => g.kind === "candle") || (h = Gk(e, t) > 0, h || (l = 0, c = "this place has no more comfort to give")) : (l = 0, c = "a torch steadies you only so far down here; a fire would do more")), l = r >= xt.max ? 0 : l * a.mend * Nt(t, "sanityGain");
   } else if (l < 0) {
     l *= a.drain * Dg(t, e);
@@ -6875,30 +6875,30 @@ function Eg(e, t, n = []) {
   } else
     c = `${d || "the light"} holds the dark off`;
   const u = xt.rate[i] < 0 ? Math.max(0, xt.grace - (t.darkTurns ?? 0)) : 0;
-  return { light: s, band: i, rate: l, free: h, trend: l > 0 ? "rising" : l < 0 ? "falling" : "steady", grace: u, most: im[e.region] ?? xt.max, reason: c };
+  return { light: s, band: i, rate: l, free: h, trend: l > 0 ? "rising" : l < 0 ? "falling" : "steady", grace: u, most: rm[e.region] ?? xt.max, reason: c };
 }
 function Gk(e, t) {
   return Math.max(0, xt.solacePerFloor - (e.solace?.[t.id] ?? 0));
 }
-const Bl = (e) => Math.round(Math.max(0, Math.min(xt.max, e)) * 100) / 100;
+const Hl = (e) => Math.round(Math.max(0, Math.min(xt.max, e)) * 100) / 100;
 function xA(e, t, n = []) {
   const s = yt(t), a = Eg(e, t, n), o = xt.rate[a.band] < 0, i = t.darkTurns ?? 0;
   t.darkTurns = o ? i + 1 : Math.max(0, i - xt.graceRecovery);
   let r = s;
-  o ? i >= xt.grace && (r = Bl(s + a.rate)) : a.rate > 0 && (r = Bl(s + a.rate), a.free && ((e.solace ?? (e.solace = {}))[t.id] = Bl((e.solace[t.id] ?? 0) + r - s))), t.sanity = r, (t.sanityWard ?? 0) > 0 && (t.sanityWard = t.sanityWard - 1);
+  o ? i >= xt.grace && (r = Hl(s + a.rate)) : a.rate > 0 && (r = Hl(s + a.rate), a.free && ((e.solace ?? (e.solace = {}))[t.id] = Hl((e.solace[t.id] ?? 0) + r - s))), t.sanity = r, (t.sanityWard ?? 0) > 0 && (t.sanityWard = t.sanityWard - 1);
   const l = ca(s), c = ca(r);
   return {
     before: s,
     after: r,
     outlook: a,
-    worse: c > l ? rh[c].id : null,
-    better: c < l ? rh[c].id : null,
+    worse: c > l ? ih[c].id : null,
+    better: c < l ? ih[c].id : null,
     bit: o && i === xt.grace && r < s
   };
 }
 function xn(e, t) {
   const n = yt(e);
-  return e.sanity = Bl(n + t * Nt(e, "sanityGain")), e.sanity - n;
+  return e.sanity = Hl(n + t * Nt(e, "sanityGain")), e.sanity - n;
 }
 function vA(e, t) {
   const n = t === "You";
@@ -6914,7 +6914,7 @@ function vA(e, t) {
   }
 }
 function _A(e) {
-  (typeof e.sanity != "number" || !Number.isFinite(e.sanity)) && (e.sanity = Bl(xt.max - (e.dread ?? 0))), delete e.dread;
+  (typeof e.sanity != "number" || !Number.isFinite(e.sanity)) && (e.sanity = Hl(xt.max - (e.dread ?? 0))), delete e.dread;
 }
 const hv = [
   {
@@ -7051,7 +7051,7 @@ function TA(e, t) {
   if (t.wardId)
     return e.find((n) => n.id === t.wardId && n.hp > 0);
 }
-const Fr = Kh((e) => e.archetypes), Gs = /* @__PURE__ */ new Set([
+const jr = Kh((e) => e.archetypes), Gs = /* @__PURE__ */ new Set([
   "bat",
   "thief",
   "silt_lurker",
@@ -7059,7 +7059,7 @@ const Fr = Kh((e) => e.archetypes), Gs = /* @__PURE__ */ new Set([
   "shade_duelist",
   "succubus",
   "dwarf_ghoul"
-]), Kl = /* @__PURE__ */ new Set([
+]), Vl = /* @__PURE__ */ new Set([
   "swarm",
   "spark_automaton",
   "cinder_herald",
@@ -7094,15 +7094,15 @@ const At = (e, t, n) => n * e.width + t, Rg = (e, t, n) => t >= 1 && n >= 1 && t
   for (let t = 0; t < 64; t++)
     e.has(t) || (ia[t] = 1);
 }
-let mr = new Int32Array(4096);
+let pr = new Int32Array(4096);
 function uv(e) {
   return ia[e] === 1;
 }
-function rm(e, t, n) {
+function lm(e, t, n) {
   const s = e.width, a = e.height, o = s * a, i = new Uint8Array(o), r = e.tiles, l = n * s + t;
   if (ia[r[l].type] !== 1) return i;
-  mr.length < o && (mr = new Int32Array(o));
-  const c = mr;
+  pr.length < o && (pr = new Int32Array(o));
+  const c = pr;
   i[l] = 1, c[0] = l;
   let d = 0, h = 1;
   for (; d < h; ) {
@@ -7127,9 +7127,9 @@ function rm(e, t, n) {
   return i;
 }
 function Hn(e, t, n, s, a) {
-  const o = rm(e, t, n), i = s.map((d) => e.tiles[At(e, d.x, d.y)].type);
+  const o = lm(e, t, n), i = s.map((d) => e.tiles[At(e, d.x, d.y)].type);
   for (const d of s) e.tiles[At(e, d.x, d.y)].type = a;
-  const r = rm(e, t, n), l = new Set(s.map((d) => At(e, d.x, d.y)));
+  const r = lm(e, t, n), l = new Set(s.map((d) => At(e, d.x, d.y)));
   let c = !0;
   for (let d = 0; d < o.length; d++)
     if (o[d] && !r[d] && !l.has(d)) {
@@ -7138,7 +7138,7 @@ function Hn(e, t, n, s, a) {
     }
   return c || s.forEach((d, h) => e.tiles[At(e, d.x, d.y)].type = i[h]), c;
 }
-function nr(e, t) {
+function tr(e, t) {
   const n = [];
   for (let s = t.y; s < t.y + t.h; s++)
     for (let a = t.x; a < t.x + t.w; a++) {
@@ -7166,12 +7166,12 @@ function za(e) {
 }
 const ls = (e, t, n, s) => Math.max(Math.abs(e - n), Math.abs(t - s));
 function AA(e, t, n, s, a) {
-  if (!e.chance(Math.min(0.9, Fr[t].grandHall + (a >= 3 ? 0.15 : 0)))) return null;
+  if (!e.chance(Math.min(0.9, jr[t].grandHall + (a >= 3 ? 0.15 : 0)))) return null;
   const o = e.int(10, a >= 3 ? 13 : 12), i = e.int(8, a >= 3 ? 11 : 10), r = Math.floor(n / 2 - o / 2) + e.int(-3, 3), l = Math.floor(s / 2 - i / 2) + e.int(-3, 3);
   return { w: o, h: i, x: Math.max(2, Math.min(n - o - 3, r)), y: Math.max(2, Math.min(s - i - 3, l)) };
 }
 function $A(e, t, n, s, a) {
-  const o = Fr[t], i = n[0], r = za(i), l = n.filter((f) => f.kind === "standard" && !f.feature);
+  const o = jr[t], i = n[0], r = za(i), l = n.filter((f) => f.kind === "standard" && !f.feature);
   e.shuffle(l);
   const c = (f, m) => {
     const g = za(f);
@@ -7248,7 +7248,7 @@ function qk(e, t, n) {
       h.type = y.Floor, h.roomId = n.id;
     }
 }
-const Xl = /* @__PURE__ */ new Set([
+const Kl = /* @__PURE__ */ new Set([
   "treasure",
   "secret",
   "barricade_vault",
@@ -7261,8 +7261,8 @@ const Xl = /* @__PURE__ */ new Set([
 ]);
 function LA(e, t, n) {
   const s = e.width, a = e.height, o = s * a, i = new Int32Array(o).fill(-1), r = e.tiles;
-  mr.length < o && (mr = new Int32Array(o));
-  const l = mr, c = n * s + t;
+  pr.length < o && (pr = new Int32Array(o));
+  const l = pr, c = n * s + t;
   i[c] = 0, l[0] = c;
   let d = 0, h = 1;
   for (; d < h; ) {
@@ -7299,10 +7299,10 @@ function LA(e, t, n) {
   return i;
 }
 function DA(e, t, n, s) {
-  const [a, o] = Fr[s].shortcuts, i = t.int(a, o), r = [];
+  const [a, o] = jr[s].shortcuts, i = t.int(a, o), r = [];
   for (const d of n) {
-    if (Xl.has(d.kind)) continue;
-    const h = nr(e, d);
+    if (Kl.has(d.kind)) continue;
+    const h = tr(e, d);
     if (h.length === 0) continue;
     const u = LA(e, h[0].x, h[0].y);
     for (const f of h)
@@ -7320,7 +7320,7 @@ function DA(e, t, n, s) {
         }
         if (!S || g.length < 1 || g.length > 3 || S.type !== y.Floor || S.roomId < 0 || S.roomId === d.id) continue;
         const b = n[S.roomId];
-        if (!b || Xl.has(b.kind)) continue;
+        if (!b || Kl.has(b.kind)) continue;
         const x = m.dy !== 0 ? 1 : 0, I = m.dx !== 0 ? 1 : 0;
         if (!g.every(
           (H) => e.tiles[At(e, H.x + x, H.y + I)].type === y.Wall && e.tiles[At(e, H.x - x, H.y - I)].type === y.Wall
@@ -7346,7 +7346,7 @@ function DA(e, t, n, s) {
   return l;
 }
 function EA(e, t, n, s) {
-  const [a, o] = Fr[s].alcoves, i = t.int(a, o), r = [], l = n.filter((d) => !Xl.has(d.kind) && d.kind !== "entrance");
+  const [a, o] = jr[s].alcoves, i = t.int(a, o), r = [], l = n.filter((d) => !Kl.has(d.kind) && d.kind !== "entrance");
   t.shuffle(l);
   const c = (d, h) => {
     if (!Rg(e, d, h)) return !1;
@@ -7355,7 +7355,7 @@ function EA(e, t, n, s) {
   };
   for (const d of l) {
     if (r.length >= i) break;
-    const h = nr(e, d);
+    const h = tr(e, d);
     t.shuffle(h);
     let u = !1;
     for (const f of h) {
@@ -7391,9 +7391,9 @@ const RA = {
   light: "Light"
 };
 function NA(e, t) {
-  return e.category === "weapon" ? lm(e, t.pick(["brutal", "balanced", "quick"])) : e.category === "armor" ? lm(e, t.pick(["heavy", "light"])) : e;
+  return e.category === "weapon" ? cm(e, t.pick(["brutal", "balanced", "quick"])) : e.category === "armor" ? cm(e, t.pick(["heavy", "light"])) : e;
 }
-function lm(e, t) {
+function cm(e, t) {
   return e.tradeoff = t, e.category === "weapon" ? t === "brutal" ? (e.maxDmg = (e.maxDmg ?? 4) + 3, e.minDmg = (e.minDmg ?? 1) + 1, e.delayMod = Math.round(((e.delayMod ?? 1) + 0.2) * 100) / 100, e.name = `Brutal ${e.name}`, e.description = `${e.description} Brutal: hits much harder, but every swing is slower.`) : t === "balanced" ? (e.accuracyMod = Math.round(((e.accuracyMod ?? 1) + 0.25) * 100) / 100, e.maxDmg = Math.max((e.minDmg ?? 1) + 1, (e.maxDmg ?? 4) - 2), e.name = `Balanced ${e.name}`, e.description = `${e.description} Balanced: rarely misses, but its best blows are lighter.`) : (e.delayMod = Math.max(0.6, Math.round(((e.delayMod ?? 1) - 0.2) * 100) / 100), e.maxDmg = Math.max((e.minDmg ?? 1) + 1, (e.maxDmg ?? 4) - 3), e.name = `Quick ${e.name}`, e.description = `${e.description} Quick: strikes fast, but each blow is weaker.`) : e.category === "armor" && (t === "heavy" ? (e.maxDr = (e.maxDr ?? 2) + 3, e.strReq = (e.strReq ?? 10) + 2, e.name = `Reinforced ${e.name}`, e.description = `${e.description} Reinforced: soaks far more damage, but needs 2 more Strength.`) : (e.maxDr = Math.max(1, (e.maxDr ?? 2) - 2), e.strReq = Math.max(8, (e.strReq ?? 10) - 2), e.name = `Light ${e.name}`, e.description = `${e.description} Light: needs 2 less Strength, but stops less.`)), e;
 }
 const jA = Kh((e) => e.stashGear), FA = [
@@ -7412,9 +7412,9 @@ const jA = Kh((e) => e.stashGear), FA = [
   "scroll_upgrade"
 ];
 function HA(e) {
-  const { vrng: t, rooms: n, region: s } = e, a = Fr[s], o = { sconces: [], ambushes: [], patrolIds: [], rituals: [], encounters: [] }, i = (M, v) => `${M},${v}`, r = (M, v) => e.tiles[At(e, M, v)].type === y.Floor && !e.usedCoords.has(i(M, v)) && !e.groundItems.some((A) => A.x === M && A.y === v) && !e.chests.some((A) => A.x === M && A.y === v) && !e.shrines.some((A) => A.x === M && A.y === v) && !(M === e.entrance.x && v === e.entrance.y) && !(M === e.exit.x && v === e.exit.y), l = (M) => {
+  const { vrng: t, rooms: n, region: s } = e, a = jr[s], o = { sconces: [], ambushes: [], patrolIds: [], rituals: [], encounters: [] }, i = (M, v) => `${M},${v}`, r = (M, v) => e.tiles[At(e, M, v)].type === y.Floor && !e.usedCoords.has(i(M, v)) && !e.groundItems.some((A) => A.x === M && A.y === v) && !e.chests.some((A) => A.x === M && A.y === v) && !e.shrines.some((A) => A.x === M && A.y === v) && !(M === e.entrance.x && v === e.entrance.y) && !(M === e.exit.x && v === e.exit.y), l = (M) => {
     const v = ki(e, M);
-    return nr(e, M).filter((T) => r(T.x, T.y) && v.every((A) => ls(A.x, A.y, T.x, T.y) >= 2));
+    return tr(e, M).filter((T) => r(T.x, T.y) && v.every((A) => ls(A.x, A.y, T.x, T.y) >= 2));
   }, c = (M, v, T, A) => {
     const $ = St(M, e.allocId(), v, T, e.difficulty);
     return $.aiState = A, e.usedCoords.add(i(v, T)), e.enemies.push($), $;
@@ -7454,7 +7454,7 @@ function HA(e) {
         break;
       }
       case "flooded": {
-        for (const T of nr(e, M))
+        for (const T of tr(e, M))
           r(T.x, T.y) && t.chance(0.7) && (e.tiles[At(e, T.x, T.y)].type = y.Water);
         break;
       }
@@ -7539,7 +7539,7 @@ function HA(e) {
   }
   const m = /* @__PURE__ */ new Set(), g = (M, v) => {
     const T = [];
-    for (const $ of nr(e, M))
+    for (const $ of tr(e, M))
       for (const H of nt) {
         const j = $.x + H.dx, F = $.y + H.dy;
         !Rg(e, j, F) || e.tiles[At(e, j, F)].type !== y.Wall || m.has(At(e, j, F)) || T.push({ x: j, y: F, fx: $.x, fy: $.y });
@@ -7552,7 +7552,7 @@ function HA(e) {
     }
   };
   for (const M of n)
-    M.kind === "boss" || M.kind === "entrance" || Xl.has(M.kind) && M.kind !== "secret" || (M.feature === "ritual" ? g(M, M.w * M.h >= 49 ? 4 : 3) : M.dark ? g(M, 2) : t.chance(0.3) && g(M, 1));
+    M.kind === "boss" || M.kind === "entrance" || Kl.has(M.kind) && M.kind !== "secret" || (M.feature === "ritual" ? g(M, M.w * M.h >= 49 ? 4 : 3) : M.dark ? g(M, 2) : t.chance(0.3) && g(M, 1));
   for (const M of o.rituals)
     o.sconces.filter((v) => v.roomId === M.roomId).length < 2 && (M.done = !0, e.groundItems.push({ x: M.x, y: M.y, item: M.reward }));
   for (const M of e.alcoves)
@@ -7589,10 +7589,10 @@ function HA(e) {
       }
     }
   }
-  const k = n.filter((M) => !Xl.has(M.kind) && M.kind !== "entrance" && M.feature !== "sanctuary"), S = (M) => {
+  const k = n.filter((M) => !Kl.has(M.kind) && M.kind !== "entrance" && M.feature !== "sanctuary"), S = (M) => {
     const v = za(M), T = k.filter(($) => $.id !== M.id).map(($) => ({ o: $, d: ls(za($).x, za($).y, v.x, v.y) })).filter(($) => $.d <= 18).sort(($, H) => $.d - H.d).slice(0, 2).map(($) => $.o), A = [M, ...T].map(($) => {
       const H = za($), j = e.tiles[At(e, H.x, H.y)].type;
-      return uv(j) ? H : nr(e, $)[0] ?? H;
+      return uv(j) ? H : tr(e, $)[0] ?? H;
     });
     return A.length >= 2 ? A : [];
   }, b = e.depth >= 2 ? 1 + (e.partySize >= 3 ? 1 : 0) : 0, x = /* @__PURE__ */ new Set(["prison_guard", "gaol_bulwark", "chain_binder", "bell_ringer", "monk_enemy", "golem"]), I = e.enemies.filter((M) => !M.isBoss && M.ambushRoom === void 0 && M.guardX === void 0 && (M.aiState === "wandering" || x.has(M.kind)));
@@ -7700,8 +7700,8 @@ const Yk = {
   unbound: [0, 1]
 }, BA = /* @__PURE__ */ new Set(["crit", "critBonus", "life", "phase", "thorns", "flatTaken", "noise", "notice", "deathward", "unbound"]), OA = 1.5, WA = 3, Yi = 2;
 function fv(e, t) {
-  const n = Yl.indexOf(qs(e, t.x, t.y, { hero: t }).band);
-  return n >= Yl.indexOf("steady") ? "lit" : n <= Yl.indexOf("dim") ? "dark" : "between";
+  const n = ql.indexOf(qs(e, t.x, t.y, { hero: t }).band);
+  return n >= ql.indexOf("steady") ? "lit" : n <= ql.indexOf("dim") ? "dark" : "between";
 }
 function PA(e, t) {
   for (let n = t.y - Yi; n <= t.y + Yi; n++)
@@ -7717,7 +7717,7 @@ function GA(e) {
 function ui(e, t) {
   return !!t?.cursed && Nt(e, "unbound") <= 0;
 }
-function yc(e, t = !1) {
+function gc(e, t = !1) {
   const n = [];
   for (const s of en(e)) {
     const a = t ? void 0 : $s.get(s.templateId);
@@ -7762,7 +7762,7 @@ function VA(e, t) {
 function Nt(e, t, n = {}) {
   const s = BA.has(t);
   let a = s ? 0 : 1, o = !1;
-  for (const i of yc(e, n.classic))
+  for (const i of gc(e, n.classic))
     for (const r of VA(i, n.classic)) {
       if (r.stat !== t || !Ng(r.when, e, n)) continue;
       const l = r.perLevel ? r.n + r.perLevel * UA(e, i) : r.n;
@@ -7824,7 +7824,7 @@ const ZA = 40, QA = {
   oil_lumen: "lumen",
   oil_hunters: "hunters",
   oil_spitfire: "spitfire"
-}, ld = 5, JA = { brimstone: "Brimstone", lumen: "Lumen", hunters: "Hunter's Tallow", spitfire: "Spitfire" }, e$ = {
+}, rd = 5, JA = { brimstone: "Brimstone", lumen: "Lumen", hunters: "Hunter's Tallow", spitfire: "Spitfire" }, e$ = {
   brimstone: "hidden traps and secret doors will show themselves.",
   lumen: "your light reaches farther.",
   hunters: "your flame draws fewer eyes.",
@@ -7838,8 +7838,8 @@ function a$(e, t, n) {
   const s = e.oilTurns;
   if (s) {
     if ((s.brimstone ?? 0) > 0) {
-      for (let a = e.y - ld; a <= e.y + ld; a++)
-        for (let o = e.x - ld; o <= e.x + ld; o++) {
+      for (let a = e.y - rd; a <= e.y + rd; a++)
+        for (let o = e.x - rd; o <= e.x + rd; o++) {
           const i = E(t, o, a);
           i && (i.type === y.TrapHidden ? i.type = y.TrapRevealed : i.type === y.DoorSecret && (i.type = y.DoorClosed));
         }
@@ -7854,7 +7854,7 @@ function a$(e, t, n) {
     (s.hunters ?? 0) > 0 && --s.hunters === 0 && n("The tallow is gone: your flame shows from as far as ever.", "info");
   }
 }
-const hn = 450, Ta = 150, lh = 90, o$ = 0.8, cm = 300, i$ = 120, r$ = { bright: 1, low: 0.5, doused: 0 }, Kk = { bright: 8, low: 6, doused: 2 }, l$ = 10, c$ = 2, d$ = 3, h$ = 1.25, u$ = 0.8, f$ = 1.2, mv = 0.85;
+const hn = 450, Ta = 150, rh = 90, o$ = 0.8, dm = 300, i$ = 120, r$ = { bright: 1, low: 0.5, doused: 0 }, Kk = { bright: 8, low: 6, doused: 2 }, l$ = 10, c$ = 2, d$ = 3, h$ = 1.25, u$ = 0.8, f$ = 1.2, mv = 0.85;
 function kt(e) {
   return typeof e.torchFuel == "number" ? e.torchFuel : Math.max(0, hn - (e.hunger ?? 0));
 }
@@ -7872,7 +7872,7 @@ function m$(e, t) {
   const n = Ve(e);
   return n === "doused" ? Math.min(t, Be(e, "mage_starlit") || Be(e, "ks_gloomborn") ? 3 : c$) : n === "low" && !Be(e, "hunt_keen_nose") ? Math.max(Math.min(t, 4), t - d$) : t;
 }
-function Ir(e, t, n, s) {
+function Sr(e, t, n, s) {
   const a = Ve(e);
   if (!t) {
     if (a === "doused" && Be(e, "rogue_gloomwalk")) return 1;
@@ -7890,11 +7890,11 @@ function jt(e, t) {
   const n = kt(e);
   return e.singleLight && t > 0 ? 0 : (jg(e, n + t), kt(e) - n);
 }
-const Zl = 25;
+const Xl = 25;
 function gv(e, t = e.torchStance ?? "bright", n = 1) {
   return r$[t] * n * ds("torchBurn") * JC(e, t) * KT(e) * wC(e) * Nt(e, "burn") * (e.torchCraft?.pick === "long" ? o$ : 1) * (e.aid?.burn ?? 1);
 }
-function au(e, t = 1) {
+function ou(e, t = 1) {
   const n = kt(e);
   if (n <= 0 || e.lanternSealed || Ve(e) === "doused" || K1(e) > 0) return null;
   const s = gv(e, e.torchStance ?? "bright", t);
@@ -7910,7 +7910,7 @@ function g$(e, t = 1) {
     const o = _C(e);
     return o > 0 ? (e.torchFuel = o, "ember") : "gutter";
   }
-  return n > Zl && a <= Zl ? "dying" : n > lh && a <= lh ? "dim" : n > Ta && a <= Ta ? "low" : null;
+  return n > Xl && a <= Xl ? "dying" : n > rh && a <= rh ? "dim" : n > Ta && a <= Ta ? "low" : null;
 }
 const Xk = { bright: "Bright", low: "Low", doused: "Doused" };
 function y$(e) {
@@ -7931,7 +7931,7 @@ function _$(e) {
 function S$(e) {
   return e.heroClass === "cleric" && Ve(e) === "bright" ? 2 + Math.floor(e.level / 3) : 0;
 }
-const yv = 600, ch = 200, dh = 350, hh = 500, Zf = { lit: 0.3, doused: 0.2, guttering: 0.45 }, I$ = 0.9, M$ = 0.5, T$ = 20, wv = {
+const yv = 600, lh = 200, ch = 350, dh = 500, Qf = { lit: 0.3, doused: 0.2, guttering: 0.45 }, I$ = 0.9, M$ = 0.5, T$ = 20, wv = {
   ration: 300,
   meat_pie: 450,
   honeyed_stew: 300,
@@ -7949,16 +7949,16 @@ const $$ = 2;
 function bi(e) {
   return Math.max(0, Math.min(yv, e.hunger ?? 0));
 }
-function ou(e) {
+function iu(e) {
   const t = bi(e);
-  return t >= hh ? "starving" : t >= dh ? "hungry" : t >= ch ? "peckish" : "fed";
+  return t >= dh ? "starving" : t >= ch ? "hungry" : t >= lh ? "peckish" : "fed";
 }
 const bv = { fed: "Fed", peckish: "Peckish", hungry: "Hungry", starving: "Starving" };
 function Fg(e) {
-  return bi(e) >= hh;
+  return bi(e) >= dh;
 }
 function xv(e) {
-  return bi(e) >= dh;
+  return bi(e) >= ch;
 }
 function L$(e, t) {
   return Fg(e) && e.hp > 1 && t % T$ === 0;
@@ -7968,11 +7968,11 @@ function Zk(e) {
 }
 function D$(e) {
   const t = Ve(e);
-  return t === "doused" && (e.torchFuel ?? 1) <= 0 ? Zf.guttering : t === "doused" ? Zf.doused : Zf.lit;
+  return t === "doused" && (e.torchFuel ?? 1) <= 0 ? Qf.guttering : t === "doused" ? Qf.doused : Qf.lit;
 }
 function E$(e, t = 1) {
   const n = bi(e), s = Math.min(yv, n + D$(e) * t * kC(e));
-  return e.hunger = s, n < hh && s >= hh ? "starving" : n < dh && s >= dh ? "hungry" : n < ch && s >= ch ? "peckish" : null;
+  return e.hunger = s, n < dh && s >= dh ? "starving" : n < ch && s >= ch ? "hungry" : n < lh && s >= lh ? "peckish" : null;
 }
 function R$(e, t) {
   const n = bi(e);
@@ -7989,12 +7989,12 @@ function j$(e, t) {
   return e === "peckish" ? { text: "🍞 Your stomach rumbles. Eat when it is safe.", tone: "info" } : e === "hungry" ? { text: "🍞 You are hungry: wounds no longer mend on their own. Eat something.", tone: "danger" } : { text: "⚠️ You are starving: blows land softer and charges come back slowly. Eat!", tone: "danger" };
 }
 const F$ = 7, H$ = 3;
-function Ql(e, t, n, s, a) {
+function Zl(e, t, n, s, a) {
   for (const o of e.ways ?? [])
     o.open || o.answered || o.answers !== a || N(t, n, o.fx, o.fy) > s && !(t === o.x && n === o.y) || s > 1 && !st(e, t, n, o.fx, o.fy, s + 1) || (o.answered = !0);
 }
 const Qk = 30, B$ = 5, O$ = 0.5;
-function iu(e, t, n) {
+function ru(e, t, n) {
   if (E(e, t, n)?.type !== y.Water) return [];
   const s = /* @__PURE__ */ new Set([n * e.width + t]), a = [{ x: t, y: n }];
   for (let o = 0; o < a.length && a.length < Qk; o++) {
@@ -8011,13 +8011,13 @@ function iu(e, t, n) {
 }
 function _v(e, t, n) {
   if (e.ways?.some((s) => !s.open && s.answers === "spark")) {
-    Ql(e, t, n, 1, "spark");
-    for (const s of iu(e, t, n)) Ql(e, s.x, s.y, 1, "spark");
+    Zl(e, t, n, 1, "spark");
+    for (const s of ru(e, t, n)) Zl(e, s.x, s.y, 1, "spark");
   }
 }
 function Jk(e, t, n, s, a = []) {
-  Om(e.floor, t, n, MS, e.events), _v(e.floor, t, n);
-  const o = iu(e.floor, t, n);
+  Wm(e.floor, t, n, MS, e.events), _v(e.floor, t, n);
+  const o = ru(e.floor, t, n);
   if (o.length < 2) return 0;
   const i = new Set(o.map((d) => d.y * e.floor.width + d.x)), r = Math.max(1, Math.round(s * O$)), l = [{ x: t, y: n }];
   let c = 0;
@@ -8033,10 +8033,10 @@ function Jk(e, t, n, s, a = []) {
     }
   return c > 0 && (e.events.emit({ type: "lightning_arc", points: l, color: "#7dd3fc" }), e.addLog(`⚡ The charge races through the water and jolts ${c === 1 ? "one more" : `${c} more`}!`, "combat")), c;
 }
-function eU(e, t, n, s, a) {
-  return iu(e, t, n).some((o) => o.x === s && o.y === a);
+function tU(e, t, n, s, a) {
+  return ru(e, t, n).some((o) => o.x === s && o.y === a);
 }
-const gr = 0.5, Sv = 40;
+const mr = 0.5, Sv = 40;
 function W$(e, t) {
   const { width: n, height: s, tiles: a } = e, o = [], i = /* @__PURE__ */ new Set();
   for (let r = 0; r < s; r++)
@@ -8044,10 +8044,10 @@ function W$(e, t) {
       const c = r * n + l;
       if (a[c].fire <= 0) continue;
       const d = [];
-      a[c].toxicGas > gr && d.push(c);
+      a[c].toxicGas > mr && d.push(c);
       for (const h of nt) {
         const u = l + h.dx, f = r + h.dy;
-        Qn(e, u, f) && a[f * n + u].toxicGas > gr && d.push(f * n + u);
+        Qn(e, u, f) && a[f * n + u].toxicGas > mr && d.push(f * n + u);
       }
       for (const h of d) {
         if (i.has(h)) continue;
@@ -8059,7 +8059,7 @@ function W$(e, t) {
             const I = S + x.dx, M = b + x.dy;
             if (!Qn(e, I, M)) continue;
             const v = M * n + I;
-            i.has(v) || a[v].toxicGas <= gr || (i.add(v), f.push(v));
+            i.has(v) || a[v].toxicGas <= mr || (i.add(v), f.push(v));
           }
         }
         const m = o.slice(u);
@@ -8103,7 +8103,7 @@ function Mv(e, t) {
   const n = e.statuses.some((a) => a.kind === "rooted" && a.source === "ice"), s = te(e.statuses, "corrosion") || te(e.statuses, "slow");
   return !n && !s ? { mult: 1, shatteredIce: !1 } : (n && (Mt(e.statuses, "rooted"), Q(e.statuses, "vulnerable", 2, 1, "shatter")), { mult: 1.35, shatteredIce: n });
 }
-function cd(e, t, n, s, a, o) {
+function ld(e, t, n, s, a, o) {
   let i = 0, r = "";
   for (let l = -s; l <= s; l++)
     for (let c = -s; c <= s; c++) {
@@ -8115,14 +8115,14 @@ function cd(e, t, n, s, a, o) {
   return i === 0 ? null : `The ${a} ${r} ${i === 1 ? "a trap" : `${i} traps`}!`;
 }
 const Hg = 3, Bg = 10;
-function yr(e, t, n, s = Hg) {
+function gr(e, t, n, s = Hg) {
   const a = E(e, t, n);
   return !a || Ft(a.type) ? !1 : (a.steam = Math.max(a.steam ?? 0, s), !0);
 }
 function Og(e, t, n) {
   return (E(e, t, n)?.steam ?? 0) > 0;
 }
-function uh(e, t, n, s = 1, a = Bg) {
+function hh(e, t, n, s = 1, a = Bg) {
   let o = 0;
   for (let i = -s; i <= s; i++)
     for (let r = -s; r <= s; r++) {
@@ -8181,7 +8181,7 @@ function Wg(e, t) {
     }
   return o;
 }
-const q$ = 12, tU = 3, Y$ = 0.8, Tv = 3;
+const q$ = 12, nU = 3, Y$ = 0.8, Tv = 3;
 function z$(e, t, n, s, a) {
   if (e.plainSenses) return 0;
   let o = 0;
@@ -8226,10 +8226,10 @@ function U$(e, t) {
   if (o !== null)
     for (let i = 0; i < o.length; i++) {
       const r = o[i], l = r % n, c = (r - l) / n;
-      tb(a[r]), a[r].fire = 0, yr(e, l, c), t?.emit({ type: "ice_changed", x: l, y: c, frozen: !1 });
+      tb(a[r]), a[r].fire = 0, gr(e, l, c), t?.emit({ type: "ice_changed", x: l, y: c, frozen: !1 });
     }
 }
-function ru(e, t, n) {
+function lu(e, t, n) {
   return e && E(e, t, n)?.type === y.Ice ? Y$ : 1;
 }
 const V$ = {
@@ -8271,7 +8271,7 @@ const V$ = {
   scavenger: "coward",
   necromancer: "caster",
   mimic: "ambusher"
-}, kn = (e) => V$[e] ?? "mindless", nU = {
+}, kn = (e) => V$[e] ?? "mindless", sU = {
   defender: { label: "Defender", icon: "🛡️", reads: "Stands between you and whoever it is guarding.", beat: "Go round it, or kick it out of the way." },
   ambusher: { label: "Ambusher", icon: "🕸️", reads: "Lets you come to it.", beat: "Look before you step, and strike first." },
   pack: { label: "Pack hunter", icon: "🐾", reads: "Wants you in the open, and will not follow you into a passage while it is unhurt.", beat: "Hurt one from where you stand and they lose patience. Alone, they lose heart." },
@@ -8283,10 +8283,10 @@ const V$ = {
   shade: { label: "Creature of the dark", icon: "🌑", reads: "Bold when your light is low.", beat: "Keep your torch bright, or fight by a lit sconce." },
   opportunist: { label: "Opportunist", icon: "🗡️", reads: "Takes what it can and slips away. Loses heart alone.", beat: "Corner it." },
   mindless: { label: "Mindless", icon: "⚙️", reads: "Comes straight on, through anything.", beat: "Make it walk through something bad." }
-}, Cv = /* @__PURE__ */ new Set(["support", "caster", "shooter"]), K$ = /* @__PURE__ */ new Set(["pack", "coward", "opportunist", "support"]), X$ = /* @__PURE__ */ new Set(["gilded_chaplain", "cultist_acolyte", "clockwork_repairer"]), Z$ = 4, Q$ = 6, J$ = 5, eL = 5, tL = 6, nb = 5, nL = 3, Qf = ["rage", "quail", "screen", "trail", "hold", "press"], lu = (e, t, n) => {
+}, Cv = /* @__PURE__ */ new Set(["support", "caster", "shooter"]), K$ = /* @__PURE__ */ new Set(["pack", "coward", "opportunist", "support"]), X$ = /* @__PURE__ */ new Set(["gilded_chaplain", "cultist_acolyte", "clockwork_repairer"]), Z$ = 4, Q$ = 6, J$ = 5, eL = 5, tL = 6, nb = 5, nL = 3, Jf = ["rage", "quail", "screen", "trail", "hold", "press"], cu = (e, t, n) => {
   const s = E(e, t, n);
   return !!s && Se(s.type, !1) && s.type !== y.Lava && s.type !== y.Chasm && s.type !== y.TrapRevealed && s.fire <= 0;
-}, Pg = (e, t, n) => e.enemies.find((s) => s.hp > 0 && s.x === t && s.y === n), dm = (e, t, n) => Tt.reduce((s, a) => s + (lu(e, t + a.dx, n + a.dy) ? 1 : 0), 0), Gg = (e, t) => t.enemies.filter((n) => n.id !== e.id && n.hp > 0 && !n.isAlly && n.aiState !== "sleeping" && N(n.x, n.y, e.x, e.y) <= tL);
+}, Pg = (e, t, n) => e.enemies.find((s) => s.hp > 0 && s.x === t && s.y === n), hm = (e, t, n) => Tt.reduce((s, a) => s + (cu(e, t + a.dx, n + a.dy) ? 1 : 0), 0), Gg = (e, t) => t.enemies.filter((n) => n.id !== e.id && n.hp > 0 && !n.isAlly && n.aiState !== "sleeping" && N(n.x, n.y, e.x, e.y) <= tL);
 function sL(e, t, n) {
   const s = N(e.x, e.y, n.x, n.y);
   for (const a of Gg(e, t)) {
@@ -8294,7 +8294,7 @@ function sL(e, t, n) {
     const o = N(a.x, a.y, n.x, n.y);
     if (o < 3 || o > 7 || s > o + 1) continue;
     const i = a.x + Math.sign(n.x - a.x), r = a.y + Math.sign(n.y - a.y), l = Pg(t, i, r);
-    if (!lu(t, i, r) || l && l.id !== e.id) continue;
+    if (!cu(t, i, r) || l && l.id !== e.id) continue;
     const c = N(e.x, e.y, i, r);
     if (c > 4) continue;
     if (!t.enemies.some((h) => h.id !== e.id && h.hp > 0 && !h.isAlly && h.aiState === "hunting" && kn(h.kind) === "defender" && (N(h.x, h.y, i, r) < c || N(h.x, h.y, i, r) === c && h.id < e.id))) return { x: i, y: r, name: a.name };
@@ -8311,21 +8311,21 @@ function Av(e, t, n, s) {
   }
   if (X$.has(e.kind) && s >= 3 && s <= 4 && h.some((f) => !Cv.has(kn(f.kind)) && f.aiState === "hunting") && (i.trail = 55, r.trail = "others are fighting for it"), d && a === "pack" && t.depth >= Z$ && e.hp >= e.maxHp && s >= 2 && s <= 6 && (o.held ?? 0) < J$) {
     const f = h.filter((g) => kn(g.kind) === "pack" && g.aiState === "hunting"), m = t.enemies.some((g) => g.id !== e.id && g.hp > 0 && !g.isAlly && N(g.x, g.y, n.x, n.y) === 1);
-    f.length && !m && dm(t, n.x, n.y) <= 3 && dm(t, e.x, e.y) >= 5 && (i.hold = 58 - (o.held ?? 0) * 3, r.hold = "you are in a passage");
+    f.length && !m && hm(t, n.x, n.y) <= 3 && hm(t, e.x, e.y) >= 5 && (i.hold = 58 - (o.held ?? 0) * 3, r.hold = "you are in a passage");
   }
   let u = "press";
-  for (const f of Qf) ((i[f] ?? -1) > (i[u] ?? -1) || (i[f] ?? -1) === (i[u] ?? -1) && Qf.indexOf(f) < Qf.indexOf(u)) && (u = f);
+  for (const f of Jf) ((i[f] ?? -1) > (i[u] ?? -1) || (i[f] ?? -1) === (i[u] ?? -1) && Jf.indexOf(f) < Jf.indexOf(u)) && (u = f);
   return { act: u, why: r[u], scores: i, ...u === "screen" && l ? { to: l } : {} };
 }
 function aL(e, t, n) {
   const s = (i, r) => {
     const l = N(i, r, n.x, n.y), c = t.enemies.filter((d) => d.id !== e.id && d.hp > 0 && N(d.x, d.y, i, r) <= 1).length;
-    return (l < 2 ? 9 : l > 3 ? l - 3 : 0) + c * 0.6 + (dm(t, i, r) < 5 ? 3 : 0);
+    return (l < 2 ? 9 : l > 3 ? l - 3 : 0) + c * 0.6 + (hm(t, i, r) < 5 ? 3 : 0);
   };
   let a = null, o = s(e.x, e.y) - 0.5;
   for (const i of Tt) {
     const r = e.x + i.dx, l = e.y + i.dy;
-    if (!lu(t, r, l) || Pg(t, r, l) || r === n.x && l === n.y) continue;
+    if (!cu(t, r, l) || Pg(t, r, l) || r === n.x && l === n.y) continue;
     const c = s(r, l);
     c < o && (o = c, a = { x: r, y: l });
   }
@@ -8335,7 +8335,7 @@ function oL(e, t, n) {
   let s = null, a = N(e.x, e.y, n.x, n.y);
   for (const o of Tt) {
     const i = e.x + o.dx, r = e.y + o.dy;
-    if (!lu(t, i, r) || Pg(t, i, r)) continue;
+    if (!cu(t, i, r) || Pg(t, i, r)) continue;
     const l = N(i, r, n.x, n.y) + (st(t, i, r, n.x, n.y, 12) ? 0 : 20);
     l > a && (a = l, s = { x: i, y: r });
   }
@@ -8349,18 +8349,18 @@ function iL(e, t) {
   const n = Gg(e, t).length;
   n > (e.mind?.company ?? 0) && (e.mind = { ...e.mind, company: n });
 }
-const $v = /* @__PURE__ */ new WeakMap(), rL = (e, t) => void $v.set(e, t), sU = (e) => $v.get(e);
+const $v = /* @__PURE__ */ new WeakMap(), rL = (e, t) => void $v.set(e, t), aU = (e) => $v.get(e);
 function qn(e, t, n, s, a) {
   if (s === 0 || a === 0) return !1;
   const o = E(e, t + s, n), i = E(e, t, n + a);
   return !!(o && Ft(o.type) || i && Ft(i.type));
 }
 const Lv = 1.05, zi = Math.SQRT2 - 1;
-let sb = 0, Dv = new Float64Array(0), Ev = new Float64Array(0), Rv = new Int32Array(0), Nv = new Uint32Array(0), hm = new Uint32Array(0), jv = new Int32Array(0), Fv = new Int32Array(0), er = 1;
+let sb = 0, Dv = new Float64Array(0), Ev = new Float64Array(0), Rv = new Int32Array(0), Nv = new Uint32Array(0), um = new Uint32Array(0), jv = new Int32Array(0), Fv = new Int32Array(0), Ji = 1;
 function lL(e) {
   if (e <= sb) return;
   const t = Math.max(e, 4096);
-  Dv = new Float64Array(t), Ev = new Float64Array(t), Rv = new Int32Array(t), Nv = new Uint32Array(t), hm = new Uint32Array(t), jv = new Int32Array(t), Fv = new Int32Array(t), sb = t, er = 1;
+  Dv = new Float64Array(t), Ev = new Float64Array(t), Rv = new Int32Array(t), Nv = new Uint32Array(t), um = new Uint32Array(t), jv = new Int32Array(t), Fv = new Int32Array(t), sb = t, Ji = 1;
 }
 function Hv(e, t, n) {
   let s = 0;
@@ -8380,10 +8380,10 @@ function Et(e, t, n, s, a, o = {}) {
   if (!Se(M.type, d) && !u)
     return [];
   const v = h && !b ? yO(e) : null, T = i * r;
-  lL(T), er >= 4294967280 && (hm.fill(0), er = 1);
-  const A = er, $ = er + 1;
-  er += 2;
-  const H = Dv, j = Ev, F = Rv, O = Nv, U = hm, Y = jv, P = Fv;
+  lL(T), Ji >= 4294967280 && (um.fill(0), Ji = 1);
+  const A = Ji, $ = Ji + 1;
+  Ji += 2;
+  const H = Dv, j = Ev, F = Rv, O = Nv, U = um, Y = jv, P = Fv;
   let de = 1, X = 1;
   const fe = t >= s ? t - s : s - t, ae = n >= a ? n - a : a - n;
   H[l] = 0, j[l] = fe > ae ? fe + zi * ae : ae + zi * fe, F[l] = -1, O[l] = X++, U[l] = $, Y[0] = l, P[l] = 0;
@@ -8469,7 +8469,7 @@ function Et(e, t, n, s, a, o = {}) {
   return [];
 }
 const dL = 0.2, hL = 0.3, uL = 1;
-function Jl(e) {
+function Ql(e) {
   return te(e.statuses, "paralysis") || te(e.statuses, "rooted") || te(e.statuses, "crippled");
 }
 function Bv(e, t) {
@@ -8484,8 +8484,8 @@ function Bv(e, t) {
   }
   return n ? { dx: n.x - e.x, dy: n.y - e.y } : null;
 }
-const um = 4;
-function Jf(e, t, n = um) {
+const fm = 4;
+function ep(e, t, n = fm) {
   return e.hp <= 0 || e.isBoss || (e.staggerReadyAt ?? -1 / 0) > t ? !1 : (Q(e.statuses, "paralysis", uL, 1, "stagger"), e.staggerReadyAt = t + n, !0);
 }
 const fL = 0.7, pL = 0.5;
@@ -8527,7 +8527,7 @@ const ab = {
 function qg(e) {
   return e.isBoss || e.kind === "golem" || e.kind === "gaol_bulwark" || e.scale >= 1.2;
 }
-function wc(e, t, n, s, a, o = 0) {
+function yc(e, t, n, s, a, o = 0) {
   const i = (h, u = s.x, f = s.y) => ({ x: u, y: f, kind: h, label: ab[h] }), r = "isBoss" in s;
   if (r && qg(s)) return i("heavy");
   const l = s.x + Math.sign(s.x - t), c = s.y + Math.sign(s.y - n), d = l < 0 || c < 0 || l >= e.width || c >= e.height ? void 0 : e.tiles[c * e.width + l];
@@ -8543,10 +8543,10 @@ function wc(e, t, n, s, a, o = 0) {
   if (d.type === y.Basin) return i("basin", l, c);
   if (e.tiles[s.y * e.width + s.x]?.type === y.Ledge && d.type !== y.Ledge) return i("fall", l, c);
   if (d.type === y.Ice && o < Tv) {
-    const h = wc(e, s.x, s.y, { ...s, x: l, y: c }, a, o + 1);
+    const h = yc(e, s.x, s.y, { ...s, x: l, y: c }, a, o + 1);
     return h.kind === "open" ? { ...h, kind: "ice", label: ab.ice } : h;
   }
-  if (vu(e, l, c) && Oy(s)) {
+  if (_u(e, l, c) && Oy(s)) {
     const h = By(e, a?.heroes ?? [{ x: t, y: n }], l, c, Hy, !!a);
     if (a && !e.tiles[h.y * e.width + h.x]?.visible) return i("unknown");
     if (h.x !== l || h.y !== c) return i("current", h.x, h.y);
@@ -8561,7 +8561,7 @@ function Gv(e, t, n, s) {
       if (!i && !o) continue;
       const r = n.x + i, l = n.y + o, c = e.tiles[l * e.width + r], d = r === t.x && l === t.y;
       if (!c || r < 0 || r >= e.width || !d && (!c.visible || Ft(c.type) || c.type === y.Chasm || c.type === y.Lava || c.type === y.TrapRevealed || c.fire > 0 || e.enemies.some((m) => m.hp > 0 && m.x === r && m.y === l))) continue;
-      const h = wc(e, r, l, n, s);
+      const h = yc(e, r, l, n, s);
       if (!yL.has(h.kind) || !e.tiles[h.y * e.width + h.x]?.visible) continue;
       const f = Math.max(Math.abs(r - t.x), Math.abs(l - t.y));
       (!a || f < a.d) && (a = { x: r, y: l, now: d, out: h, d: f });
@@ -8601,7 +8601,7 @@ function Yg(e, t, n, s) {
     if (n.windup || (n.pumpedUp ?? 0) > 0)
       return { active: !0, reason: "Moment: catching a wind-up (180%)" };
     const i = N(t.x, t.y, n.x, n.y), r = Math.sign(n.x - t.x), l = Math.sign(n.y - t.y);
-    return (i === 2 ? e.enemies.find((h) => h.hp > 0 && !h.isAlly && h.x === t.x + r && h.y === t.y + l && h.id !== n.id) : void 0) ? { active: !0, reason: "Moment: 2 foes lined up (180%)" } : i === 2 && n.aiState === "hunting" && !Jl(n) ? { active: !0, reason: "Moment: meeting it as it comes (180%)" } : { active: !1, reason: "Moment: meet a foe two tiles off, winding up, or in line with another for 180%" };
+    return (i === 2 ? e.enemies.find((h) => h.hp > 0 && !h.isAlly && h.x === t.x + r && h.y === t.y + l && h.id !== n.id) : void 0) ? { active: !0, reason: "Moment: 2 foes lined up (180%)" } : i === 2 && n.aiState === "hunting" && !Ql(n) ? { active: !0, reason: "Moment: meeting it as it comes (180%)" } : { active: !1, reason: "Moment: meet a foe two tiles off, winding up, or in line with another for 180%" };
   }
   if (a === "axe")
     return te(n.statuses, "barkskin") || (n.shield ?? 0) > 0 || !!n.stageWard || !!n.adaptiveGuard || // a guard with somebody at its side to guard
@@ -8610,7 +8610,7 @@ function Yg(e, t, n, s) {
     const i = s?.surprise ?? (n.aiState === "sleeping" || !n.alerted || te(t.statuses, "invisibility")), r = Pv(e, n) || !!s?.allies?.some((l) => l.id !== t.id && l.hp > 0 && N(l.x, l.y, n.x, n.y) <= 1);
     return i || r ? { active: !0, reason: i ? "Moment: unseen ambush (180%)" : "Moment: flanked opening (180%)" } : { active: !1, reason: "Moment: ambush or flank your target for 180%" };
   }
-  return Jl(n) || (n.recoveryTurns ?? 0) > 0 || !!n.riposteReady ? { active: !0, reason: "Moment: crushing an off-balance foe (180%)" } : ML(e, t, n) ? { active: !0, reason: "Moment: it has nowhere to give (180%)" } : { active: !1, reason: "Moment: smash a foe that is off balance or backed against something for 180%" };
+  return Ql(n) || (n.recoveryTurns ?? 0) > 0 || !!n.riposteReady ? { active: !0, reason: "Moment: crushing an off-balance foe (180%)" } : ML(e, t, n) ? { active: !0, reason: "Moment: it has nowhere to give (180%)" } : { active: !1, reason: "Moment: smash a foe that is off balance or backed against something for 180%" };
 }
 function TL(e, t, n, s, a) {
   for (const o of s)
@@ -8635,7 +8635,7 @@ function AL(e) {
   }, n = e.eliteAffix ? t[e.eliteAffix] : void 0;
   return n || (e.adaptiveGuard ? "When hit twice from the same side: turns its guard there (-25%). A new angle breaks it (+15%)." : e.kind === "swarm" ? "When hit in melee: splits in two." : e.kind === "skeleton" ? "When it dies: bursts into bone shards." : null);
 }
-function aU(e, t, n, s, a) {
+function oU(e, t, n, s, a) {
   if (s.isAlly || qg(s)) return !1;
   const o = Math.sign(s.x - t), i = Math.sign(s.y - n);
   if (!o && !i) return !1;
@@ -8643,10 +8643,10 @@ function aU(e, t, n, s, a) {
   if (!c) return !1;
   if (c.type === y.Chasm || c.type === y.Lava || c.type === y.TrapRevealed || c.type === y.Basin || e.tiles[s.y * e.width + s.x]?.type === y.Ledge && c.type !== y.Ledge) return !0;
   if (c.type === y.Ice && !e.enemies.some((u) => u.hp > 0 && u.x === r && u.y === l)) {
-    const u = wc(e, t, n, s).kind;
-    return u === "chasm" || u === "lava" || u === "trap" || u === "basin" || (u === "wall" || u === "door" || u === "foe") && !Jl(s) && (s.staggerReadyAt ?? -1 / 0) <= a;
+    const u = yc(e, t, n, s).kind;
+    return u === "chasm" || u === "lava" || u === "trap" || u === "basin" || (u === "wall" || u === "door" || u === "foe") && !Ql(s) && (s.staggerReadyAt ?? -1 / 0) <= a;
   }
-  return (Ft(c.type) || c.type === y.DoorClosed || e.enemies.some((u) => u.hp > 0 && u.x === r && u.y === l)) && !Jl(s) && (s.staggerReadyAt ?? -1 / 0) <= a;
+  return (Ft(c.type) || c.type === y.DoorClosed || e.enemies.some((u) => u.hp > 0 && u.x === r && u.y === l)) && !Ql(s) && (s.staggerReadyAt ?? -1 / 0) <= a;
 }
 function $L(e, t, n) {
   if (!e.adaptiveGuard) return { multiplier: 1, state: "none" };
@@ -8686,7 +8686,7 @@ const EL = {
 }, NL = 9;
 function jL(e) {
   if (Zn(e)) return 6;
-  if (kt(e) <= lh) return 8;
+  if (kt(e) <= rh) return 8;
   const t = Ve(e);
   return t === "doused" ? 9 : t === "low" ? 11 : 16;
 }
@@ -8798,7 +8798,7 @@ const ob = 5, ib = 30, rb = 6, t3 = /* @__PURE__ */ new Set(["dark", "dim", "wea
 function Uv(e, t, n = []) {
   return !e.spectral?.length || Ve(t) !== "doused" ? !1 : t3.has(qs(e, t.x, t.y, { hero: t, allies: n }).band);
 }
-function oU(e, t, n = []) {
+function iU(e, t, n = []) {
   return Uv(e, t, n) ? e.spectral.filter((s) => !s.read && N(s.x, s.y, t.x, t.y) <= ob && st(e, t.x, t.y, s.x, s.y, ob + 2)) : [];
 }
 function n3(e, t, n, s, a) {
@@ -9251,14 +9251,14 @@ const He = (e, t = 1) => ({ near: e, d: t }), zg = [
     { region: "caves", line: 'Two bedrolls and one pair of boots. A pilgrim called Anwen signs the map, and someone called Soren has added "slower, please".' },
     { region: "halls", line: "Anwen's bedroll, one now, facing down the stairs. Her map has no way back marked on it." }
   ] }
-], o3 = 0.3, Ol = {
+], o3 = 0.3, Bl = {
   sewers: 'The artisan Wen is wiring drain brass into a small tree. "A commission. No, they are not alive. May I see your flame against it? ... Yes. That is the colour."',
   prison: 'Wen has hung the brass tree with filed-down keys for leaves. "They ring if you breathe on them. Would you breathe on them?"',
   caves: 'Wen has set crystal between the keys. "I asked the miners for something clear. They gave me what they had been digging round."',
   metropolis: 'Wen is gilding the trunk, very thinly. "Only where the wear will show. It should look as if it was held."',
   halls: "Wen's last camp. The tree is finished: brass, keys, crystal and a breath of gold, and it moves in the warm air like something growing."
-}, i3 = 0.3, r3 = 0.6, ec = (e, t) => `set_${e}_${t + 1}`, Kv = [
-  ...Ug.flatMap((e) => e.parts.map((t, n) => ({ id: ec(e.id, n), entry: ec(e.id, n), regions: [e.region], props: [{ k: e.prop, at: "wall", face: "in" }], line: e.line }))),
+}, i3 = 0.3, r3 = 0.6, Jl = (e, t) => `set_${e}_${t + 1}`, Kv = [
+  ...Ug.flatMap((e) => e.parts.map((t, n) => ({ id: Jl(e.id, n), entry: Jl(e.id, n), regions: [e.region], props: [{ k: e.prop, at: "wall", face: "in" }], line: e.line }))),
   ...Vg.flatMap((e) => e.camps.map((t, n) => ({
     id: `camp_${e.id}_${n + 1}`,
     entry: `camp_${e.id}_${n + 1}`,
@@ -9267,7 +9267,7 @@ const He = (e, t = 1) => ({ near: e, d: t }), zg = [
     line: `${t.line} The way down is marked on it.`,
     reward: { chance: 0.5, pool: ["oil_flask", "ration", "throwing_stone"], on: 2 }
   }))),
-  ...Object.keys(Ol).map((e) => ({
+  ...Object.keys(Bl).map((e) => ({
     id: `artisan_${e}`,
     entry: `artisan_${e}`,
     regions: [e],
@@ -9279,7 +9279,7 @@ function l3(e, t) {
   const n = (o) => e.points.map((i, r) => i.does === o ? r : -1).filter((i) => i >= 0), s = n("turn"), a = n("pick");
   return { read: [], answer: e.order ? [...e.order] : s.length ? t.shuffle([...s]) : a.length ? [t.pick(a)] : [], turned: 0, on: {} };
 }
-function fm(e) {
+function pm(e) {
   return zg.find((t) => t.id === e) ?? Kv.find((t) => t.id === e);
 }
 const Xv = [
@@ -9382,7 +9382,7 @@ function d3(e) {
 function h3(e) {
   return new De((e ^ 746527205) >>> 0);
 }
-const u3 = /* @__PURE__ */ new Set([y.Floor, y.Water, y.Grass, y.HighGrass, y.Embers]), dd = { X: y.Statue, G: y.IronBars, "*": y.Crystal, B: y.Bookshelf, C: y.Chasm }, cb = { "~": y.Water, '"': y.HighGrass, ",": y.Grass };
+const u3 = /* @__PURE__ */ new Set([y.Floor, y.Water, y.Grass, y.HighGrass, y.Embers]), cd = { X: y.Statue, G: y.IronBars, "*": y.Crystal, B: y.Bookshelf, C: y.Chasm }, cb = { "~": y.Water, '"': y.HighGrass, ",": y.Grass };
 function oo(e) {
   const t = e.width, n = /* @__PURE__ */ new Set(), s = (a, o) => n.add(o * t + a);
   s(e.entrance.x, e.entrance.y), s(e.exit.x, e.exit.y);
@@ -9475,7 +9475,7 @@ function g3(e, t, n, s, a, o) {
       const g = s + m, w = a + f, k = r(g, w);
       if (!k || k.roomId !== t.id || !u3.has(k.type)) return !1;
       const S = n[f][m];
-      if (S !== "." && o.has(w * i + g) || dd[S] !== void 0 && nt.some((b) => l.has((w + b.dy) * i + (g + b.dx))) || dd[S] !== void 0 && nt.some((b) => r(g + b.dx, w + b.dy)?.roomId !== t.id)) return !1;
+      if (S !== "." && o.has(w * i + g) || cd[S] !== void 0 && nt.some((b) => l.has((w + b.dy) * i + (g + b.dx))) || cd[S] !== void 0 && nt.some((b) => r(g + b.dx, w + b.dy)?.roomId !== t.id)) return !1;
     }
   const c = [], d = (f, m, g) => {
     c.push({ i: m * i + f, t: r(f, m).type }), r(f, m).type = g;
@@ -9484,12 +9484,12 @@ function g3(e, t, n, s, a, o) {
   }, u = {};
   n.forEach(
     (f, m) => [...f].forEach((g, w) => {
-      cb[g] !== void 0 ? d(s + w, a + m, cb[g]) : dd[g] !== void 0 && (u[g] ?? (u[g] = [])).push({ x: s + w, y: a + m });
+      cb[g] !== void 0 ? d(s + w, a + m, cb[g]) : cd[g] !== void 0 && (u[g] ?? (u[g] = [])).push({ x: s + w, y: a + m });
     })
   );
   for (const [f, m] of Object.entries(u)) {
     const g = m.map((w) => r(w.x, w.y).type);
-    if (!Hn(e, e.entrance.x, e.entrance.y, m, dd[f]))
+    if (!Hn(e, e.entrance.x, e.entrance.y, m, cd[f]))
       return h(), !1;
     m.forEach((w, k) => c.push({ i: w.y * i + w.x, t: g[k] }));
   }
@@ -9715,7 +9715,7 @@ function Jv(e, t, n, s, a, o, i) {
       (g) => !o.has(g.id) && g.w >= 4 && g.h >= 4 && !u.some((w) => w.id === g.id)
     ), m = [...s.shuffle(u), ...s.shuffle(f)];
     for (const g of m) {
-      const w = tc(e, g, h, a, s);
+      const w = ec(e, g, h, a, s);
       if (w) {
         if (o.add(g.id), g.story = h.id, h.reward && s.chance(h.reward.chance)) {
           const k = w.props[Math.min(h.reward.on, w.props.length - 1)], S = Math.round(k.x), b = Math.round(k.y), x = s.pick(h.reward.pool), I = J(x, i(), x === "gold" ? { quantity: s.int(30, 60) + e.depth * 3 } : {});
@@ -9741,7 +9741,7 @@ function x3(e, t, n) {
   e.landmark && i.add(e.landmark.roomId), e.guttering && i.add(e.guttering.roomId);
   const r = (u) => s.shuffle(so(e, !0).filter((f) => !i.has(f.id) && f.w >= u && f.h >= u)), l = (u, f) => {
     for (const m of r(f)) {
-      const g = tc(e, m, u, o, s);
+      const g = ec(e, m, u, o, s);
       if (g) {
         i.add(m.id), m.story = u.id;
         for (const w of Xg(g, e.width)) o.add(w);
@@ -9763,9 +9763,9 @@ function x3(e, t, n) {
       }
     }
   const c = [], d = Ug.find((u) => u.region === e.region);
-  d && s.chance(a3) && c.push(fm(ec(d.id, (e.depth + s.int(0, 1) * 2) % d.parts.length)));
+  d && s.chance(a3) && c.push(pm(Jl(d.id, (e.depth + s.int(0, 1) * 2) % d.parts.length)));
   const h = Vg.flatMap((u) => u.camps.map((f, m) => ({ id: `camp_${u.id}_${m + 1}`, region: f.region }))).filter((u) => u.region === e.region);
-  h.length && s.chance(o3) && c.push(fm(s.pick(h).id)), s.chance(i3) && c.push(Kv.find((u) => u.id === `artisan_${e.region}`));
+  h.length && s.chance(o3) && c.push(pm(s.pick(h).id)), s.chance(i3) && c.push(Kv.find((u) => u.id === `artisan_${e.region}`));
   for (const u of c) {
     const f = l(u, 3);
     if (f) {
@@ -9800,7 +9800,7 @@ function _3(e, t, n) {
   }
   return s;
 }
-function tc(e, t, n, s, a) {
+function ec(e, t, n, s, a) {
   const o = e.width, i = (x, I) => {
     const M = e.tiles[I * o + x];
     return !!M && M.roomId === t.id && (M.type === y.Floor || M.type === y.Grass || M.type === y.Embers) && !s.has(I * o + x);
@@ -9860,13 +9860,13 @@ function e_(e) {
   return Xv.find((t) => t.id === e);
 }
 function t_(e) {
-  return Zv.find((t) => t.id === e) ?? Qv.find((t) => t.id === e) ?? fm(e);
+  return Zv.find((t) => t.id === e) ?? Qv.find((t) => t.id === e) ?? pm(e);
 }
 function Xg(e, t) {
   const n = e.room?.awayProp ? [...e.props, e.room.awayProp] : e.props;
   return new Set(n.map((s) => Math.round(s.y) * t + Math.round(s.x)));
 }
-const S3 = 0.12, I3 = 0.18, ep = 60, M3 = 25;
+const S3 = 0.12, I3 = 0.18, tp = 60, M3 = 25;
 function T3(e, t) {
   const n = new De((t ^ 1049739479) >>> 0), s = e.sconces ?? [];
   if (e.depth >= 3 && n.chance(S3)) {
@@ -9902,17 +9902,17 @@ const n_ = [
   cold: "A mineral stain glitters and goes dull as your flame comes near. It would show better by a colder light.",
   dark: "The floor is rough under your boots, in rows, like lettering. Your eyes are no use to you here while anything is lit.",
   fray: "You are sure there was writing here a moment ago. It is only bare stone, and you are quite well."
-}, db = { min: 20, max: 60 }, kc = (e) => yt(e) >= db.min && yt(e) < db.max, hb = 2, sr = { flame: 0.7, fire: 0.3, cold: 0.15, drowned: 0.5 }, A3 = 15, a_ = /* @__PURE__ */ new Set(["wall_torch", "sconce", "hearth", "candle", "flare", "brazier", "fire", "burning"]), o_ = /* @__PURE__ */ new Set(["crystal", "fungus", "mirror", "pylon", "enchantment"]), ar = (e, t) => e.sources.reduce((n, s) => t.has(s.kind) ? Math.max(n, s.brightness) : n, 0), ub = /* @__PURE__ */ new Set(["torch", "ally_torch"]);
+}, db = { min: 20, max: 60 }, wc = (e) => yt(e) >= db.min && yt(e) < db.max, hb = 2, nr = { flame: 0.7, fire: 0.3, cold: 0.15, drowned: 0.5 }, A3 = 15, a_ = /* @__PURE__ */ new Set(["wall_torch", "sconce", "hearth", "candle", "flare", "brazier", "fire", "burning"]), o_ = /* @__PURE__ */ new Set(["crystal", "fungus", "mirror", "pylon", "enchantment"]), sr = (e, t) => e.sources.reduce((n, s) => t.has(s.kind) ? Math.max(n, s.brightness) : n, 0), ub = /* @__PURE__ */ new Set(["torch", "ally_torch"]);
 function $3(e, t, n, s, a, o) {
-  if (s === "fray") return kc(t);
+  if (s === "fray") return wc(t);
   const i = qs(e, a, o, { hero: t, allies: n });
   switch (s) {
     case "flame":
-      return ar(i, ub) >= sr.flame;
+      return sr(i, ub) >= nr.flame;
     case "fire":
-      return ar(i, a_) >= sr.fire;
+      return sr(i, a_) >= nr.fire;
     case "cold":
-      return t.lastHeroAction === "cast" || (t.oilTurns?.lumen ?? 0) > 0 ? !0 : ar(i, o_) >= sr.cold && ar(i, ub) < sr.drowned;
+      return t.lastHeroAction === "cast" || (t.oilTurns?.lumen ?? 0) > 0 ? !0 : sr(i, o_) >= nr.cold && sr(i, ub) < nr.drowned;
     case "dark":
       return Ve(t) === "doused" && (i.band === "dark" || i.band === "dim");
   }
@@ -9927,7 +9927,7 @@ function D3(e, t, n) {
 function E3(e, t, n) {
   n.read = n.hinted = !0, e.events.emit({ type: "sign_read", x: n.x, y: n.y, by: s_(n.id).by }), e.events.emit({ type: "discovery", entry: n.id, x: n.x, y: n.y }), e.log("✒️ The writing comes up out of the stone, all at once.", "info"), R3(e, t, n.gift, n, n.item), n.item = void 0, e.onDiscover?.(t);
 }
-const Pd = {
+const Wd = {
   sewers: "Further on, something drinks from the cisterns. Water carries a spark, and it is mostly water.",
   prison: "Further on, a Warden you cannot hold in your eye still walks his post. Where every sconce burns he has nowhere to stand.",
   caves: "Further on, a made thing guards a door. Its strength comes down the pylons. Turn its own weight against them.",
@@ -9948,7 +9948,7 @@ function R3(e, t, n, s, a) {
     }
   }
   if (n === "omen") {
-    e.log(`👁️ Below it, a warning: ${Pd[o.region]}`, "positive");
+    e.log(`👁️ Below it, a warning: ${Wd[o.region]}`, "positive");
     return;
   }
   const i = o.tiles[o.exit.y * o.width + o.exit.x];
@@ -9998,13 +9998,13 @@ function H3(e, t, n) {
     return n.filter((o) => a.some((i) => {
       const r = N(i.fx, i.fy, o.x, o.y);
       return r >= 1 && r <= 3 && st(e, i.fx, i.fy, o.x, o.y, 5);
-    })).slice(0, 24).find((o) => ar(s(o), a_) < sr.fire);
+    })).slice(0, 24).find((o) => sr(s(o), a_) < nr.fire);
   }
   if (t === "cold") {
     const a = [];
     return e.tiles.forEach((o, i) => {
       (o.type === y.Crystal || o.type === y.Fungus || o.type === y.Mirror) && a.push({ x: i % e.width, y: Math.floor(i / e.width) });
-    }), n.filter((o) => a.some((i) => N(i.x, i.y, o.x, o.y) <= 2)).slice(0, 24).find((o) => ar(s(o), o_) >= sr.cold);
+    }), n.filter((o) => a.some((i) => N(i.x, i.y, o.x, o.y) <= 2)).slice(0, 24).find((o) => sr(s(o), o_) >= nr.cold);
   }
   return n.slice(0, 40).find((a) => {
     const o = s(a).band;
@@ -10109,7 +10109,7 @@ function G3(e, t) {
   for (const s of n.echoes ?? []) {
     const a = r_(s.id);
     if (!a || s.seen && (s.deep || !a.deep) || E(n, t.x, t.y)?.roomId !== s.roomId || N(t.x, t.y, s.x, s.y) > O3 || n.enemies.some((r) => r.hp > 0 && !r.isAlly && r.aiState === "hunting" && N(r.x, r.y, t.x, t.y) <= W3) || !E(n, s.x, s.y)?.visible) continue;
-    const o = !!a.deep && kc(t);
+    const o = !!a.deep && wc(t);
     if (s.seen && !o) continue;
     const i = !s.seen;
     s.seen = !0, o && (s.deep = !0), e.events.emit({ type: "echo", echo: s.id, x: s.x, y: s.y, figures: P3(n, s, o) }), i && (e.log(`👣 ${a.line}`, "info"), e.events.emit({ type: "discovery", entry: s.id, x: s.x, y: s.y }), e.onDiscover?.(t)), o && (e.log(`👣 ${a.deep.line}`, "info"), e.events.emit({ type: "discovery", entry: a.deep.entry, x: s.x, y: s.y }));
@@ -10195,7 +10195,7 @@ const Y3 = { hearing: 1, darkSight: 2, tracking: "restless", patience: 6 }, z3 =
   brimstone_warden: { tracking: "dull", patience: 5 },
   mimic: { tracking: "dull", patience: 2 }
 }, fb = /* @__PURE__ */ new Map();
-function Hr(e) {
+function Fr(e) {
   let t = fb.get(e);
   return t || fb.set(e, t = { ...Y3, ...z3[e] }), t;
 }
@@ -10206,12 +10206,12 @@ const pb = {
   metropolis: { sure: 0.8, patience: 3, call: 8 },
   halls: { sure: 0.9, patience: 4, call: 9 }
 }, Zg = (e) => pb[e] ?? pb.sewers, U3 = 0.5;
-function or(e, t) {
+function ar(e, t) {
   return Ia(e, t.x, t.y) ? !0 : Ve(t) === "bright" ? !1 : te(t.statuses, "burning") ? !0 : qs(e, t.x, t.y).brightness >= U3;
 }
 function V3(e) {
-  const t = Hr(e), n = [];
-  return t.hearing === 0 ? n.push("deaf") : t.hearing >= 1.25 ? n.push("sharp ears") : t.hearing <= 0.5 && n.push("hard of hearing"), t.darkSight >= 4 && n.push("finds you in the dark"), Gs.has(e) && n.push("shuns light"), Kl.has(e) && n.push("drawn to light"), t.tracking === "scent" && n.push("follows your trail, but not through water"), t.tracking === "cunning" && n.push("searches the way you went"), n.join(", ");
+  const t = Fr(e), n = [];
+  return t.hearing === 0 ? n.push("deaf") : t.hearing >= 1.25 ? n.push("sharp ears") : t.hearing <= 0.5 && n.push("hard of hearing"), t.darkSight >= 4 && n.push("finds you in the dark"), Gs.has(e) && n.push("shuns light"), Vl.has(e) && n.push("drawn to light"), t.tracking === "scent" && n.push("follows your trail, but not through water"), t.tracking === "cunning" && n.push("searches the way you went"), n.join(", ");
 }
 function K3(e, t, n, s) {
   let a = null, o = s + 1;
@@ -10257,7 +10257,7 @@ function aD(e, t, n, s) {
     }
   return i;
 }
-const pm = /* @__PURE__ */ new WeakMap(), iU = (e) => pm.get(e) ?? [];
+const mm = /* @__PURE__ */ new WeakMap(), rU = (e) => mm.get(e) ?? [];
 function oD(e, t, n, s, a) {
   let o = s * 73856093 ^ a * 19349663;
   for (let c = 0; c < n.id.length; c++) o = Math.imul(o ^ n.id.charCodeAt(c), 16777619);
@@ -10269,8 +10269,8 @@ function d_(e, t, n) {
 }
 function Jt(e, t, n, s, a, o = {}) {
   if (s <= 0 || !Qn(e, t, n)) return 0;
-  s >= F$ && Ql(e, t, n, H$, "sound");
-  const { width: i } = e, r = e.plainSenses, l = r ? s : Math.ceil(s * 1.5), c = (w) => r ? s : s * Hr(w.kind).hearing;
+  s >= F$ && Zl(e, t, n, H$, "sound");
+  const { width: i } = e, r = e.plainSenses, l = r ? s : Math.ceil(s * 1.5), c = (w) => r ? s : s * Fr(w.kind).hearing;
   if (!e.enemies.some((w) => w.hp > 0 && !w.isAlly && !w.isBoss && Math.max(Math.abs(w.x - t), Math.abs(w.y - n)) <= c(w))) return 0;
   const d = aD(e, t, n, l);
   if (r) {
@@ -10299,13 +10299,13 @@ function Jt(e, t, n, s, a, o = {}) {
     const x = w.aiState === "sleeping", I = x || w.aiState === "wandering", M = b ? oD(e, d, w, t, n) : { x: t, y: n };
     d_(w, M.x, M.y), x && (w.alerted = !0), w.awareness = Math.max(w.awareness ?? 0, 50), I && a?.emit({ type: "enemy_alert", enemyId: w.id, state: "suspicious", x: w.x, y: w.y }), m.push(w.id), f--;
   }
-  const g = pm.get(e) ?? [];
-  return g.push({ x: t, y: n, radius: s, field: d, heard: m }), g.length > 4 && g.shift(), pm.set(e, g), u;
+  const g = mm.get(e) ?? [];
+  return g.push({ x: t, y: n, radius: s, field: d, heard: m }), g.length > 4 && g.shift(), mm.set(e, g), u;
 }
 function iD(e) {
   e.stir && (e.stir = e.stir > 0.25 ? e.stir - 0.25 : void 0);
 }
-let hd = new Float32Array(0);
+let dd = new Float32Array(0);
 function rD(e, t, n, s, a) {
   const { width: o, height: i, tiles: r } = e, l = r.length;
   U$(e, s);
@@ -10353,7 +10353,7 @@ function rD(e, t, n, s, a) {
       }
       const $ = A.toxicGas;
       if ($ > 0 && (u = !0, $ > 0.25)) {
-        h === null && (hd.length < l ? hd = new Float32Array(l) : hd.fill(0, 0, l), h = hd), h[T] += $ * w;
+        h === null && (dd.length < l ? dd = new Float32Array(l) : dd.fill(0, 0, l), h = dd), h[T] += $ * w;
         const H = $ * 0.35 * 0.25;
         for (let j = 0; j < 4; j++) {
           const F = nt[j], O = v + F.dx, U = I + F.dy;
@@ -10374,7 +10374,7 @@ function rD(e, t, n, s, a) {
   if (d !== null)
     for (let I = 0; I < d.length; I++) {
       const M = d[I], v = M % o, T = (M - v) / o;
-      yr(e, v, T, Hg);
+      gr(e, v, T, Hg);
     }
   let k = !1;
   if (h !== null)
@@ -10401,7 +10401,7 @@ function rD(e, t, n, s, a) {
   }
   const x = E(e, t.x, t.y);
   if (x) {
-    const I = t.equipment.armor?.glyph === "brimstone", M = Sr(t.equipment.armor) === "fireproof", v = te(t.statuses, "levitation");
+    const I = t.equipment.armor?.glyph === "brimstone", M = _r(t.equipment.armor) === "fireproof", v = te(t.statuses, "levitation");
     if ((x.oil ?? 0) > 0 && !v && !te(t.statuses, "slow") && (Q(t.statuses, "slow", 2, 1, "oil slick"), s.emit({ type: "status_applied", targetId: t.id, kind: "slow", x: t.x, y: t.y })), x.fire > 0 && (I ? t.shield = Math.min(Math.max(t.maxShield, 6), t.shield + 1) : !M && !te(t.statuses, "burning") && (Q(t.statuses, "burning", 4, 2, "fire"), s.emit({ type: "status_applied", targetId: t.id, kind: "burning", x: t.x, y: t.y }))), x.type === y.Lava && !v && !I) {
       const T = Math.max(3, Math.round(e.depth * 0.35));
       a.damageHero(M ? Math.ceil(T / 2) : T, "molten lava"), !M && !te(t.statuses, "burning") && Q(t.statuses, "burning", 4, 2, "lava");
@@ -10421,7 +10421,7 @@ function rD(e, t, n, s, a) {
   }
   return S;
 }
-function Gd(e, t, n, s, a, o, i, r) {
+function Pd(e, t, n, s, a, o, i, r) {
   const l = E(e, t, n);
   if (!l || !l.trap || l.trap.triggered) return;
   const c = l.trap.kind;
@@ -10442,13 +10442,13 @@ function Gd(e, t, n, s, a, o, i, r) {
   }
 }
 function En(e, t, n, s) {
-  Ql(e, t, n, s, "heat");
+  Zl(e, t, n, s, "heat");
   for (let a = -s; a <= s; a++)
     for (let o = -s; o <= s; o++) {
       const i = t + o, r = n + a, l = E(e, i, r);
       if (!(!l || l.type === y.Wall || l.type === y.Void)) {
         if (l.type === y.Water) {
-          yr(e, i, r, Hg);
+          gr(e, i, r, Hg);
           continue;
         }
         l.fire = Math.max(l.fire, 4), l.bonePile && (l.bonePile = void 0);
@@ -10462,8 +10462,8 @@ function So(e, t, n, s, a) {
       !r || Ft(r.type) || (r.toxicGas = Math.min(10, r.toxicGas + a));
     }
 }
-function nc(e, t, n, s, a, o, i = []) {
-  Ql(e, t, n, s, "cold");
+function tc(e, t, n, s, a, o, i = []) {
+  Zl(e, t, n, s, "cold");
   for (let r = -s; r <= s; r++)
     for (let l = -s; l <= s; l++) {
       const c = t + l, d = n + r, h = E(e, c, d);
@@ -10477,7 +10477,7 @@ function nc(e, t, n, s, a, o, i = []) {
     }
   Iv(e, t, n, s, [a, ...i], o), QL(e, t, n, s, o), vO(e, t, n, s, o), o.emit({ type: "explosion", x: t, y: n, radius: s, color: "#38bdf8" });
 }
-function cu(e, t, n, s) {
+function du(e, t, n, s) {
   JL(e, t, n, s);
   for (let a = -s; a <= s; a++)
     for (let o = -s; o <= s; o++) {
@@ -10493,7 +10493,7 @@ function sa(e, t, n, s) {
   }
   return null;
 }
-const h_ = ["common", "uncommon", "rare", "epic", "legendary", "mythic"], Mr = {
+const h_ = ["common", "uncommon", "rare", "epic", "legendary", "mythic"], Ir = {
   common: { id: "common", name: "Common", rank: 0, color: "#b8b2a7", glyph: "●", valueMult: 1, blurb: "Plain make. A smith can work a property of your choosing into it." },
   uncommon: { id: "uncommon", name: "Uncommon", rank: 1, color: "#5fd38a", glyph: "▲", valueMult: 1.4, blurb: "A small, always-on specialty." },
   rare: { id: "rare", name: "Rare", rank: 2, color: "#6aa9ff", glyph: "◆", valueMult: 2, blurb: "A property that rewards one way of playing." },
@@ -10502,11 +10502,11 @@ const h_ = ["common", "uncommon", "rare", "epic", "legendary", "mythic"], Mr = {
   mythic: { id: "mythic", name: "Mythic", rank: 5, color: "#ff7a59", glyph: "✺", valueMult: 6, blurb: "A signature power that awakens with each region boss you defeat." }
 };
 function ct(e) {
-  return Mr[e].rank;
+  return Ir[e].rank;
 }
-const u_ = 3, mm = 5;
+const u_ = 3, gm = 5;
 function f_(e = !1) {
-  return e ? mm : u_;
+  return e ? gm : u_;
 }
 const lD = ["Ember of the First Torch", "Heart of the Shattered Crown", "Dawnforged", "Worldroot", "Ashen Oath", "Lightbringer"], cD = ["the Wanderer", "the Deep King", "the Lantern Saint", "the Hollow Moon", "the Last Warden"];
 function dD(e, t) {
@@ -10519,7 +10519,7 @@ function eo(e) {
 function un(e) {
   return e.category === "weapon" || e.category === "armor" || e.category === "ring" || e.category === "wand" || yi(e) ? !0 : eo(e) || pa.has(e.templateId);
 }
-function du(e) {
+function hu(e) {
   return pa.has(e.templateId) || eo(e) ? null : e.category === "weapon" || e.category === "armor" ? "gear" : e.category === "ring" || e.category === "wand" ? "trinket" : yi(e) ? "worn" : null;
 }
 function gt(e) {
@@ -10568,74 +10568,74 @@ function pD(e, t, n, s = "mythic", a = !1) {
 function p_(e) {
   return e.category === "armor" ? "armor" : "weapon";
 }
-const tp = { theme: 1.5, worn: 0.25, seen: 0.25 };
-function hu(e, t, n = {}) {
+const np = { theme: 1.5, worn: 0.25, seen: 0.25 };
+function uu(e, t, n = {}) {
   const s = e.category === "ring" ? "ring" : yi(e) ? "worn" : p_(e);
   return Ig.filter(
     (a) => a.tier === t && (a.slot === s || a.slot === "any" && s !== "worn") && !e.affixes?.includes(a.id) && (a.id !== "featherweight" || !!e.strReq) && (!n.classic || a.classic)
   );
 }
 function Jg(e, t, n) {
-  const s = n.lean ? yc(n.lean) : [], a = n.lean ? en(n.lean).flatMap(pv) : [], o = e.map((r) => (a.includes(r.theme) ? tp.theme : 1) * (s.includes(r) ? tp.worn : 1) * (n.seen?.has(r.id) ? tp.seen : 1));
+  const s = n.lean ? gc(n.lean) : [], a = n.lean ? en(n.lean).flatMap(pv) : [], o = e.map((r) => (a.includes(r.theme) ? np.theme : 1) * (s.includes(r) ? np.worn : 1) * (n.seen?.has(r.id) ? np.seen : 1));
   let i = t.next() * o.reduce((r, l) => r + l, 0);
   for (let r = 0; r < e.length; r++)
     if (i -= o[r], i < 0) return e[r];
   return e[e.length - 1];
 }
-function fh(e, t) {
+function uh(e, t) {
   e.affixes = [...e.affixes ?? [], t.id], t.apply?.(e);
 }
 function m_(e, t) {
-  !e.cursed || di(e) || !(du(e) === "gear" || e.category === "ring") || fh(e, Jg(hu(e, "pact"), new De(ve(`${t}|pact|${e.id}`)), {}));
+  !e.cursed || di(e) || !(hu(e) === "gear" || e.category === "ring") || uh(e, Jg(uu(e, "pact"), new De(ve(`${t}|pact|${e.id}`)), {}));
 }
 function mb(e) {
   e.identified = !0, e.cursedKnown = !0, e.level += 1;
 }
 function g_(e) {
-  return du(e) !== "gear" && e.category !== "ring" ? "Only weapons, armor and rings take a property." : ct(gt(e)) > 1 ? "It is too fine a piece to be worked like that." : e.imbued ? "A property has been worked into it already." : null;
+  return hu(e) !== "gear" && e.category !== "ring" ? "Only weapons, armor and rings take a property." : ct(gt(e)) > 1 ? "It is too fine a piece to be worked like that." : e.imbued ? "A property has been worked into it already." : null;
 }
 function y_(e, t) {
-  const n = hu(e, e.category === "ring" ? "charm" : "notable").filter((s) => s.theme === t);
+  const n = uu(e, e.category === "ring" ? "charm" : "notable").filter((s) => s.theme === t);
   return n.length ? new De(ve(`${e.id}|imbue|${t}`)).pick(n) : void 0;
 }
 function mD(e, t) {
   const n = g_(e) ? void 0 : y_(e, t);
   if (n)
-    return fh(e, n), e.imbued = !0, n;
+    return uh(e, n), e.imbued = !0, n;
 }
-const uu = 2;
+const fu = 2;
 function ey(e) {
   const t = (e.affixes ?? []).map((n) => as.get(n)).filter((n) => !!n);
   return t.find((n) => n.tier === "notable" || n.tier === "charm") ?? t.find((n) => n.tier === "minor") ?? null;
 }
-function ty(e, t = uu) {
+function ty(e, t = fu) {
   return ey(e) ? (e.retunes ?? 0) >= t ? `It has been reworked ${t} times and will take no more.` : null : di(e) ? "A pact can not be reworked." : "It has no property to rework.";
 }
-function w_(e, t = uu) {
+function w_(e, t = fu) {
   const n = ey(e);
   if (!n || ty(e, t)) return null;
-  const s = hu(e, n.tier);
+  const s = uu(e, n.tier);
   if (!s.length) return null;
   const a = e.retunes ?? 0, o = Jg(s, new De(ve(`${e.id}|retune|${a}|${n.id}`)), {});
   return n.undo?.(e), e.affixes = e.affixes.map((i) => i === n.id ? o.id : i), o.apply?.(e), e.retunes = a + 1, { from: n, to: o };
 }
 const k_ = ["blazing", "chilling", "venomous", "shocking", "vampiric", "lucky"], ny = ["brimstone", "swiftness", "thorns", "viscosity", "camouflage"], gD = ["keen", "vicious", "sundering"], yD = ["warded", "swift", "tempered"];
-function sc(e, t, n, s = {}) {
+function nc(e, t, n, s = {}) {
   if (e.rarity) return e.rarity;
-  const a = du(e);
+  const a = hu(e);
   if (!a)
     return un(e) && (e.rarity = gt(e)), e.rarity ?? "common";
   const o = (l) => {
-    const c = hu(e, l, s);
+    const c = uu(e, l, s);
     if (!c.length) return;
     const d = Jg(c, n, s);
-    return fh(e, d), l !== "minor" && s.seen?.add(d.id), d;
+    return uh(e, d), l !== "minor" && s.seen?.add(d.id), d;
   };
   if (a === "worn")
-    return ct(t) > 3 && (t = "epic"), e.rarity = t, e.value = Math.round(e.value * Mr[t].valueMult), e.cursed = !1, (t === "uncommon" || t === "epic") && o("minor"), ct(t) >= 2 && o("notable"), t;
+    return ct(t) > 3 && (t = "epic"), e.rarity = t, e.value = Math.round(e.value * Ir[t].valueMult), e.cursed = !1, (t === "uncommon" || t === "epic") && o("minor"), ct(t) >= 2 && o("notable"), t;
   a === "trinket" && t === "mythic" && (t = "legendary"), e.rarity = t;
   const i = ct(t);
-  if (e.value = Math.round(e.value * Mr[t].valueMult), i >= 2 && (e.level < 0 && (e.level = 0), e.cursed && !s.classic && e.category !== "wand" ? mb(e) : (e.cursed = !1, e.cursedKnown = e.identified)), a === "trinket") {
+  if (e.value = Math.round(e.value * Ir[t].valueMult), i >= 2 && (e.level < 0 && (e.level = 0), e.cursed && !s.classic && e.category !== "wand" ? mb(e) : (e.cursed = !1, e.cursedKnown = e.identified)), a === "trinket") {
     const l = [0, 1, 1, 2, 3, 3][i];
     return (!e.cursed || i >= 2) && (e.level += l), e.category === "wand" && e.maxCharges && i >= 2 && (e.maxCharges += 1, e.charges = e.maxCharges), t === "legendary" && (e.title = `${e.name} of ${n.pick(cD)}`), e.category === "ring" && i >= 2 && !s.classic && o("charm"), e.category === "ring" && e.cursed && !s.classic && (i < 2 && mb(e), o("pact")), t;
   }
@@ -10651,14 +10651,14 @@ function sc(e, t, n, s = {}) {
     const l = o("signature");
     l && (e.title = i === 5 ? n.pick(lD) : n.pick(l.titles ?? [l.name]));
   }
-  return i === 5 && (o("notable"), fh(e, as.get("awakening")), e.level += 1), e.cursed && !s.classic && o("pact"), t;
+  return i === 5 && (o("notable"), uh(e, as.get("awakening")), e.level += 1), e.cursed && !s.classic && o("pact"), t;
 }
 function da(e, t, n, s, a = {}) {
-  if (e.rarity || !du(e))
+  if (e.rarity || !hu(e))
     return !e.rarity && un(e) && (e.rarity = gt(e)), e;
   const o = new De((ve(`${s}|${e.id}|loot`) ^ Math.imul(t + 1, 2654435761)) >>> 0);
   let i = pD(o, t, n, "mythic", a.classic);
-  return (e.enchant || e.glyph) && ct(i) < 2 && (i = "rare"), sc(e, i, o, a), e;
+  return (e.enchant || e.glyph) && ct(i) < 2 && (i = "rare"), nc(e, i, o, a), e;
 }
 function b_(e, t, n) {
   if (!n || !e.affixes?.length) return e.title && n ? e.title : t;
@@ -10767,12 +10767,12 @@ const _D = [
   { fromDepth: 6, hp: 1.55, dmg: 1.65 },
   { fromDepth: 4, hp: 1.25, dmg: 1.35 },
   { fromDepth: 1, hp: 1, dmg: 1 }
-], MD = /* @__PURE__ */ new Set(["mimic"]), v_ = (e) => !!e.isElite || MD.has(e.kind), ac = /* @__PURE__ */ new Set(["prison_guard", "gaol_bulwark"]), TD = 1.6;
+], MD = /* @__PURE__ */ new Set(["mimic"]), v_ = (e) => !!e.isElite || MD.has(e.kind), sc = /* @__PURE__ */ new Set(["prison_guard", "gaol_bulwark"]), TD = 1.6;
 function __(e) {
   return e.foeDepth ?? e.depth;
 }
 function S_(e, t) {
-  if (e >= 4 && e < 10 && t && ac.has(t.kind)) return SD.find((s) => e >= s.fromDepth);
+  if (e >= 4 && e < 10 && t && sc.has(t.kind)) return SD.find((s) => e >= s.fromDepth);
   if (e < 11 && t && v_(t)) return ID.find((s) => e >= s.fromDepth);
   const n = _D.find((s) => e >= s.fromDepth) ?? { hp: 1, dmg: 1 };
   return e < 16 || e > 20 ? n : { hp: 1 + (n.hp - 1) * ds("lateHealth"), dmg: 1 + (n.dmg - 1) * ds("lateDamage") };
@@ -10782,7 +10782,7 @@ const CD = [
   { fromDepth: 2, share: 0.6 }
 ];
 function AD(e, t) {
-  return ac.has(t.kind) || v_(t) ? 0 : CD.find((n) => e >= n.fromDepth)?.share ?? 0;
+  return sc.has(t.kind) || v_(t) ? 0 : CD.find((n) => e >= n.fromDepth)?.share ?? 0;
 }
 const I_ = (e) => e.rooms.some((t) => t.kind === "boss");
 function sy(e, t) {
@@ -10813,7 +10813,7 @@ const gb = /* @__PURE__ */ new Set([
   "elite_sanctum",
   "boss"
 ]), ED = /* @__PURE__ */ new Set(["spark_automaton"]);
-function ph(e, t, n, s, a = 3, o = !0) {
+function fh(e, t, n, s, a = 3, o = !0) {
   const { width: i, height: r, tiles: l } = e, c = s.some((h) => ED.has(h));
   let d = 1 / 0;
   for (let h = Math.max(0, n - a); h <= Math.min(r - 1, n + a); h++)
@@ -10825,16 +10825,16 @@ function ph(e, t, n, s, a = 3, o = !0) {
   if (s.some((h) => Gs.has(h))) for (const h of e.sconces ?? []) d = Math.min(d, N(t, n, h.fx, h.fy));
   return d <= a ? d : null;
 }
-const gm = 8;
+const ym = 8;
 function yb(e, t, n, s) {
   const a = [...new Set(e.filter((x) => x.weight > 0 && x.item !== "mimic" && x.item !== "hollow" && x.item !== "arcane_ward").map((x) => x.item))];
   if (a.length === 0) return { archetype: "pack", members: ["rat", "rat"] };
   const o = (x) => a.filter(x), i = (x) => {
     const I = e.filter((M) => x.includes(M.item) && M.weight > 0);
     return I.length ? s.weightedPick(I) : s.pick(x);
-  }, r = o((x) => !ac.has(x) && kn(x) !== "support"), l = (x) => {
+  }, r = o((x) => !sc.has(x) && kn(x) !== "support"), l = (x) => {
     let I = 0;
-    return t >= gm || !r.length ? x : x.map((M) => ac.has(M) && ++I > 1 ? i(r) : M);
+    return t >= ym || !r.length ? x : x.map((M) => sc.has(M) && ++I > 1 ? i(r) : M);
   }, c = o((x) => kn(x) === "defender"), d = o((x) => kn(x) === "shooter" || kn(x) === "caster"), h = o((x) => kn(x) === "pack"), u = o((x) => kn(x) === "berserker" || kn(x) === "defender"), f = o((x) => kn(x) === "support"), m = o((x) => kn(x) === "ambusher"), g = o((x) => kn(x) === "pack" || kn(x) === "opportunist" || kn(x) === "berserker"), w = [];
   for (let x = 0; x < a.length; x++)
     for (let I = x + 1; I < a.length; I++)
@@ -10889,7 +10889,7 @@ function yb(e, t, n, s) {
 function RD(e, t) {
   const n = (t.barrels ?? []).some((a) => a.intact && a.x >= e.x && a.x < e.x + e.w && a.y >= e.y && a.y < e.y + e.h);
   let s = 0;
-  for (let a = e.y; a < e.y + e.h; a++) for (let o = e.x; o < e.x + e.w; o++) ph(t, o, a, [], 2) !== null && s++;
+  for (let a = e.y; a < e.y + e.h; a++) for (let o = e.x; o < e.x + e.w; o++) fh(t, o, a, [], 2) !== null && s++;
   return (n ? 1 : 0) + s / Math.max(1, e.w * e.h);
 }
 function ND(e) {
@@ -10921,7 +10921,7 @@ function ND(e) {
   }, c = (k, S, b, x, I = !0) => {
     e.usedCoords.add(a(S.x, S.y));
     const M = St(k, e.allocId(), S.x, S.y, e.difficulty);
-    M.aiState = b, x && (M.companyId = x), e.scaleRoleVariant(M, e.depth), M.kind === "burning_fist" && e.makeStrayFist(M), e.depth >= 2 && !M.isBoss && I && t.chance(0.085) && es(M, t.pick(gc)), e.enemies.push(M);
+    M.aiState = b, x && (M.companyId = x), e.scaleRoleVariant(M, e.depth), M.kind === "burning_fist" && e.makeStrayFist(M), e.depth >= 2 && !M.isBoss && I && t.chance(0.085) && es(M, t.pick(mc)), e.enemies.push(M);
   }, d = [];
   let h = e.budget, u = 0;
   const f = i.filter((k) => !k.feature && Math.min(k.w, k.h) >= 5 && k.w * k.h >= 25), m = e.depth >= 2 && f.length >= 1 && i.length >= 2 ? f[f.length - 1].id : -1, g = e.lessons && e.depth <= 3 && h >= 2 ? jD(e, i.filter((k) => k.id !== m), l, c) : null;
@@ -10934,7 +10934,7 @@ function ND(e) {
     const b = Math.min(n, h, S.length), { archetype: x, members: I } = yb(e.table, e.depth, b, t);
     if (I.length < 2) continue;
     const M = k.x + (k.w - 1) / 2, v = k.y + (k.h - 1) / 2, T = new Map(S.map((F) => {
-      const O = ph(e, F.x, F.y, I);
+      const O = fh(e, F.x, F.y, I);
       return [F, Math.hypot(F.x - M, F.y - v) + (O === null ? 4 : O === 1 ? 1.5 : 0)];
     })), A = [...S].sort((F, O) => T.get(F) - T.get(O)), $ = [A[0]];
     for (let F = 1; F < I.length; F++) {
@@ -10955,8 +10955,8 @@ function ND(e) {
       w.add(k.id);
       continue;
     }
-    const b = k.members.filter((I) => kn(I) !== "support" && (e.depth >= gm || !ac.has(I)));
-    if (!b.length && e.depth < gm) {
+    const b = k.members.filter((I) => kn(I) !== "support" && (e.depth >= ym || !sc.has(I)));
+    if (!b.length && e.depth < ym) {
       w.add(k.id);
       continue;
     }
@@ -10989,7 +10989,7 @@ function ND(e) {
     }
   }
 }
-const mh = (e) => `lesson_${e}`;
+const ph = (e) => `lesson_${e}`;
 function jD(e, t, n, s) {
   const a = e.table.filter((g) => g.weight > 0).map((g) => g.item), o = (...g) => g.find((w) => a.includes(w));
   let i;
@@ -11026,7 +11026,7 @@ function jD(e, t, n, s) {
       return A >= I && A <= M;
     });
     if (v)
-      return s(r, x, "sleeping", mh(e.depth), !1), s(l, v, "sleeping", mh(e.depth), !1), g;
+      return s(r, x, "sleeping", ph(e.depth), !1), s(l, v, "sleeping", ph(e.depth), !1), g;
   }
   return null;
 }
@@ -11051,10 +11051,10 @@ function HD(e, t) {
     I !== void 0 && I >= 0 && l.add(I);
   }
   if (r.size === 0) return;
-  const c = (b) => b.map((x) => x.kind), d = (b) => b.some((x) => ph(e, x.x, x.y, c(b), 3, !1) !== null), h = new Set((e.encounters ?? []).map((b) => b.roomId)), u = (b) => o[b.y * s + b.x]?.roomId ?? -1, f = n.filter((b) => b.intact && (u(b) < 0 || !l.has(u(b)) && !h.has(u(b)))), m = n.filter((b) => {
+  const c = (b) => b.map((x) => x.kind), d = (b) => b.some((x) => fh(e, x.x, x.y, c(b), 3, !1) !== null), h = new Set((e.encounters ?? []).map((b) => b.roomId)), u = (b) => o[b.y * s + b.x]?.roomId ?? -1, f = n.filter((b) => b.intact && (u(b) < 0 || !l.has(u(b)) && !h.has(u(b)))), m = n.filter((b) => {
     if (!b.intact || !l.has(u(b)) || h.has(u(b))) return !1;
     const x = { ...e, barrels: n.filter((I) => I.id !== b.id) };
-    return [...r.values()].every((I) => !I.some((M) => N(M.x, M.y, b.x, b.y) <= 3) || I.some((M) => ph(x, M.x, M.y, c(I), 3, !1) !== null));
+    return [...r.values()].every((I) => !I.some((M) => N(M.x, M.y, b.x, b.y) <= 3) || I.some((M) => fh(x, M.x, M.y, c(I), 3, !1) !== null));
   }), g = [...i.shuffle(m), ...i.shuffle(f)];
   if (g.length === 0) return;
   const w = /* @__PURE__ */ new Set([
@@ -11075,7 +11075,7 @@ function HD(e, t) {
     if (!v) return !0;
     const T = v.type;
     return T === y.DoorClosed || T === y.DoorOpen || T === y.DoorLocked || T === y.DoorSecret || T === y.VaultGate || T === y.SealedDoor || T === y.Barricade || T === y.StairsUp || T === y.StairsDown || v.roomId !== I && T !== y.Wall && T !== y.Void;
-  }), S = mh(3);
+  }), S = ph(3);
   for (const [b, x] of [...r].sort((I, M) => +(M[0] === S) - +(I[0] === S))) {
     if (g.length === 0) break;
     if (b === S ? x.some((A) => n.some(($) => $.intact && N($.x, $.y, A.x, A.y) <= 2)) : d(x)) continue;
@@ -11232,7 +11232,7 @@ function UD(e, t) {
 function VD(e, t, n, s) {
   return e.abyssalCacheOffer?.includes(t) ? (e.abyssalCacheOffer = void 0, t === "cache_upgrade" ? n("scroll_upgrade", 2) : t === "cache_spark" ? (n("awakening_spark", 1), s(100)) : (e.hp = Math.min(e.maxHp, e.hp + Math.max(8, Math.round(e.maxHp * 0.6))), jt(e, 120), xn(e, 30)), zD[t]) : null;
 }
-function np(e, t, n, s = {}) {
+function sp(e, t, n, s = {}) {
   const a = Math.max(1, t - 25), o = new De((ve(e) ^ ve(`abyssal-${t}`)) >>> 0);
   if (t % 5 === 0)
     return {
@@ -11320,11 +11320,11 @@ function KD(e, t, n = {}) {
 function XD(e, t, n = !1, s, a = {}) {
   return e.status !== "active" ? e.status : e.kind === "boss_echo" ? s?.bossDefeated ? "done" : "active" : e.kind === "dark_pact" ? n && kt(t) > 0 ? "done" : "active" : e.kind === "unbroken_flame" ? yt(t) < 40 ? "failed" : n ? "done" : "active" : e.kind === "doused_delve" ? (a.darkKills ?? 0) - (e.startDarkKills ?? 0) >= (e.killTarget ?? 4) ? "done" : "active" : e.kind === "room_breaker" ? (a.envKills ?? 0) - (e.startEnvKills ?? 0) >= (e.killTarget ?? 2) ? "done" : "active" : t.kills - e.startKills >= (e.killTarget ?? 1) ? "done" : "active";
 }
-const ZD = { hp: 100, dmg: 15.5, acc: 28, def: 19, exp: 15 }, QD = { hp: 560, dmg: 38, acc: 35, def: 22, exp: 50 }, JD = 0.7, eE = 0.45, wl = (e, t) => e <= 0 ? 1 : Math.pow(t / e, e < t ? JD : eE);
+const ZD = { hp: 100, dmg: 15.5, acc: 28, def: 19, exp: 15 }, QD = { hp: 560, dmg: 38, acc: 35, def: 22, exp: 50 }, JD = 0.7, eE = 0.45, yl = (e, t) => e <= 0 ? 1 : Math.pow(t / e, e < t ? JD : eE);
 function tE(e, t) {
   if (t <= 25 || e.isAlly) return;
-  const n = e.isBoss ? QD : ZD, s = ay(t), a = wl((e.minDmg + e.maxDmg) / 2, n.dmg) * s.dmgMult;
-  e.maxHp = Math.max(1, Math.round(e.maxHp * wl(e.maxHp, n.hp) * s.hpMult)), e.hp = e.maxHp, e.minDmg = Math.round(e.minDmg * a), e.maxDmg = Math.round(e.maxDmg * a), e.attackSkill = Math.round(e.attackSkill * wl(e.attackSkill, n.acc) * s.accMult), e.defenseSkill = Math.round(e.defenseSkill * wl(e.defenseSkill, n.def)), e.exp = Math.round(e.exp * wl(e.exp, n.exp)), e.maxLvl = Math.max(e.maxLvl, t + (e.isBoss ? 8 : 6));
+  const n = e.isBoss ? QD : ZD, s = ay(t), a = yl((e.minDmg + e.maxDmg) / 2, n.dmg) * s.dmgMult;
+  e.maxHp = Math.max(1, Math.round(e.maxHp * yl(e.maxHp, n.hp) * s.hpMult)), e.hp = e.maxHp, e.minDmg = Math.round(e.minDmg * a), e.maxDmg = Math.round(e.maxDmg * a), e.attackSkill = Math.round(e.attackSkill * yl(e.attackSkill, n.acc) * s.accMult), e.defenseSkill = Math.round(e.defenseSkill * yl(e.defenseSkill, n.def)), e.exp = Math.round(e.exp * yl(e.exp, n.exp)), e.maxLvl = Math.max(e.maxLvl, t + (e.isBoss ? 8 : 6));
 }
 function nE(e, t) {
   if (e.depth <= 25) return;
@@ -11336,7 +11336,7 @@ function nE(e, t) {
     s.isElite || s.isAlly || (es(s, t.pick(["vampiric", "explosive", "swift", "shielded"])), n--);
   }
 }
-const ym = {
+const wm = {
   // the cistern: cover off the middle, since the ring is what has to be walked out of
   5: [
     [[9, 11], [17, 11], [9, 17], [17, 17], [13, 14]],
@@ -11369,15 +11369,15 @@ const ym = {
   ]
 };
 function $_(e, t) {
-  const n = e > 25 ? (e - 1) % 25 + 1 : e, s = ym[n] ?? ym[5];
+  const n = e > 25 ? (e - 1) % 25 + 1 : e, s = wm[n] ?? wm[5];
   return s[ve(`arena:${e}:${t}`) % s.length];
 }
 const L_ = 30;
-let sp = new Int32Array(4096);
+let ap = new Int32Array(4096);
 function D_(e) {
   const { width: t, height: n, tiles: s } = e, a = t * n;
-  sp.length < a && (sp = new Int32Array(a));
-  const o = sp, i = new Int32Array(a).fill(-1), r = e.entrance.y * t + e.entrance.x;
+  ap.length < a && (ap = new Int32Array(a));
+  const o = ap, i = new Int32Array(a).fill(-1), r = e.entrance.y * t + e.entrance.x;
   i[r] = 0, o[0] = r;
   let l = 0, c = 1;
   for (; l < c; ) {
@@ -11479,7 +11479,7 @@ function wb(e) {
     (e.sconces ?? (e.sconces = [])).push({ id: `sconce_${l}_${c}`, x: l, y: c, fx: d, fy: h, lit: !1, roomId: o[h * s + d].roomId });
   }
 }
-const wm = {
+const km = {
   oil_seep: {
     name: "Oil Seep",
     icon: "🛢️",
@@ -11515,11 +11515,11 @@ const wm = {
     regions: ["sewers", "caves"],
     offer: "Coins glint in a flooded niche. Reach in for them? Something in the water might reach back."
   }
-}, sE = 0.5, ap = 60;
+}, sE = 0.5, op = 60;
 function aE(e, t, n, s) {
   const a = new De((t ^ 981357001) >>> 0);
   if (!a.chance(sE)) return null;
-  const o = vn(e.depth), i = Object.keys(wm).filter((d) => wm[d].regions.includes(o));
+  const o = vn(e.depth), i = Object.keys(km).filter((d) => km[d].regions.includes(o));
   if (!i.length) return null;
   const r = a.pick(i), l = e.tiles[e.entrance.y * e.width + e.entrance.x]?.roomId, c = a.shuffle(e.rooms.filter((d) => d.kind === "standard" && d.id !== l && !d.landmark && !d.story && !d.template));
   for (const d of c) {
@@ -11539,7 +11539,7 @@ function aE(e, t, n, s) {
   return null;
 }
 function oE(e, t, n, s) {
-  const a = wm[t.kind];
+  const a = km[t.kind];
   if (t.used)
     return e.log(`${a.icon} The ${a.name.toLowerCase()} has nothing more to give.`, "info"), !0;
   const o = t.asked ?? [];
@@ -11557,13 +11557,13 @@ function oE(e, t, n, s) {
     }
     case "whisper_crack": {
       const r = typeof n.torchFuel == "number" ? n.torchFuel : hn;
-      if (r < ap + 20)
+      if (r < op + 20)
         return e.log("👂 Your flame is too low to lean into the draught. Feed the torch first.", "info"), !0;
-      n.torchFuel = r - ap;
+      n.torchFuel = r - op;
       let l = 0;
       for (const c of e.floor.tiles)
         c.type === y.Wall && c.roomId === -1 || (c.explored = !0, c.type === y.DoorSecret && (c.type = y.DoorClosed, l++));
-      e.log(`👂 The whispers name every passage on this floor${l ? `, and ${l} hidden ${l === 1 ? "door" : "doors"}` : ""}. Your torch gutters (−${ap} oil).`, "positive");
+      e.log(`👂 The whispers name every passage on this floor${l ? `, and ${l} hidden ${l === 1 ? "door" : "doors"}` : ""}. Your torch gutters (−${op} oil).`, "positive");
       break;
     }
     case "blood_niche": {
@@ -11746,7 +11746,7 @@ const kb = { uncommon: 62, rare: 28, storied: 10 }, Dt = (e, t = 1) => ({ near: 
     offer: "Wind it, and everything you have spent comes back: wands, staff and weapon art, all full. It will also strike, and the whole floor will hear. Wind it?",
     spent: "It is ticking. You find you would rather not look at the hour."
   }
-], oy = (e) => R_.find((t) => t.id === e), iy = { sewers: "silt_lurker", prison: "skeleton", caves: "skeleton", metropolis: "dwarf_ghoul", halls: "shade_duelist" }, iE = 0.4, rE = 18, lE = 60, cE = 90, op = 35, ud = 12;
+], oy = (e) => R_.find((t) => t.id === e), iy = { sewers: "silt_lurker", prison: "skeleton", caves: "skeleton", metropolis: "dwarf_ghoul", halls: "shade_duelist" }, iE = 0.4, rE = 18, lE = 60, cE = 90, ip = 35, hd = 12;
 function dE(e, t) {
   const n = e.modifier === "swarm" || e.enemies.filter((i) => !i.isAlly).length >= rE, s = R_.filter((i) => i.regions.includes(e.region) && e.depth >= i.minDepth && !(i.fight && n)), a = Object.keys(kb).filter((i) => s.some((r) => r.tier === i));
   if (!a.length) return [];
@@ -11770,7 +11770,7 @@ function hE(e, t, n) {
       e.stories = u?.filter((k) => k.roomId !== h.id);
       const f = hs(e);
       e.stories = u;
-      const m = tc(e, h, d, f, s);
+      const m = ec(e, h, d, f, s);
       if (!(!m || ki(e, h).some((k) => Math.max(Math.abs(k.x - m.x), Math.abs(k.y - m.y)) <= 1) || e.tiles[m.y * o + m.x].type !== y.Floor || !Hn(e, e.entrance.x, e.entrance.y, [{ x: m.x, y: m.y }], y.Statue))) {
         h.story = c.id, u && (e.stories = u.filter((k) => k.roomId !== h.id)), e.strange = { id: c.id, roomId: h.id, x: m.x, y: m.y, props: m.props.slice(1), ...pE(c.id, e, t, s, n) }, c.id === "eternal_flame" && (e.campfires ?? (e.campfires = [])).push({ id: `kept_${m.x}_${m.y}`, x: m.x, y: m.y, roomId: h.id });
         return;
@@ -11849,7 +11849,7 @@ function SE(e, t, n = 25) {
     if ((c -= h) < 0) return d;
   return r[0][0];
 }
-const gs = (e, t, n) => t >= 0 && n >= 0 && t < e.width && n < e.height ? e.tiles[n * e.width + t] : void 0, fd = (e, t, n) => {
+const gs = (e, t, n) => t >= 0 && n >= 0 && t < e.width && n < e.height ? e.tiles[n * e.width + t] : void 0, ud = (e, t, n) => {
   const s = gs(e, t, n);
   return !!(s && s.type === y.Wall && s.roomId === -1);
 };
@@ -11867,7 +11867,7 @@ function ry(e, t, n, s = !1) {
           const h = { x: l.x + d.dx, y: l.y + d.dy }, u = { x: l.x + d.dx * 2, y: l.y + d.dy * 2 };
           if (!gs(e, h.x, h.y) || gs(e, h.x, h.y).type !== y.Wall || n.has(h.y * e.width + h.x)) continue;
           const f = d.dy !== 0 ? 1 : 0, m = d.dx !== 0 ? 1 : 0;
-          if (!(!fd(e, u.x, u.y) || !fd(e, u.x + f, u.y + m) || !fd(e, u.x - f, u.y - m)))
+          if (!(!ud(e, u.x, u.y) || !ud(e, u.x + f, u.y + m) || !ud(e, u.x - f, u.y - m)))
             for (const g of [2, 1]) {
               const k = [];
               for (let v = 0; v < 3; v++) for (let T = -g; T <= g; T++) k.push({ x: u.x + d.dx * (v + 1) + f * T, y: u.y + d.dy * (v + 1) + m * T });
@@ -11875,7 +11875,7 @@ function ry(e, t, n, s = !1) {
               for (const v of k) {
                 for (let T = -1; T <= 1 && S; T++) for (let A = -1; A <= 1 && S; A++) {
                   const $ = { x: v.x + A, y: v.y + T };
-                  $.x === u.x && $.y === u.y || fd(e, $.x, $.y) || (S = !1);
+                  $.x === u.x && $.y === u.y || ud(e, $.x, $.y) || (S = !1);
                 }
                 if (!S) break;
               }
@@ -12045,11 +12045,11 @@ const CE = ["sewers", "prison", "caves", "metropolis", "halls"], j_ = [
     opens: "The whole wall rings, like a struck bowl, and comes down in one sheet.",
     caption: "Your footsteps, a moment late"
   }
-], Br = (e) => j_.find((t) => t.id === e), AE = 0.7, $E = 0.45, LE = 12, DE = 9, F_ = 4, EE = 3, RE = 3, NE = 0.15, jE = 10, FE = 8, ip = { plain: 2, frayed: 4, keen: 7 }, xb = (e) => (e.oilTurns?.brimstone ?? 0) > 0 || yc(e).some((t) => t.id === "charm_delver");
+], Hr = (e) => j_.find((t) => t.id === e), AE = 0.7, $E = 0.45, LE = 12, DE = 9, F_ = 4, EE = 3, RE = 3, NE = 0.15, jE = 10, FE = 8, rp = { plain: 2, frayed: 4, keen: 7 }, xb = (e) => (e.oilTurns?.brimstone ?? 0) > 0 || gc(e).some((t) => t.id === "charm_delver");
 function H_(e) {
   return [e.chamber, e.strange, e.veiled, e.wayside, e.guttering, e.landmark, e.breathing, e.power].filter(Boolean).length;
 }
-function km(e, t, n) {
+function bm(e, t, n) {
   const { width: s, height: a, tiles: o } = e, i = new Int32Array(s * a).fill(-1);
   i[n * s + t] = 0;
   const r = [n * s + t];
@@ -12065,7 +12065,7 @@ function km(e, t, n) {
   return i;
 }
 function HE(e, t, n) {
-  const s = e.width, a = (f) => f.x > 0 && f.y > 0 && f.x < s - 1 && f.y < e.height - 1 ? e.tiles[f.y * s + f.x] : void 0, o = km(e, e.entrance.x, e.entrance.y), i = a(e.entrance)?.roomId, r = new Set(e.rooms.filter((f) => f.kind === "standard" && !f.template).map((f) => f.id)), l = (f) => {
+  const s = e.width, a = (f) => f.x > 0 && f.y > 0 && f.x < s - 1 && f.y < e.height - 1 ? e.tiles[f.y * s + f.x] : void 0, o = bm(e, e.entrance.x, e.entrance.y), i = a(e.entrance)?.roomId, r = new Set(e.rooms.filter((f) => f.kind === "standard" && !f.template).map((f) => f.id)), l = (f) => {
     const m = a(f);
     return !!m && m.type === y.Floor && r.has(m.roomId) && o[f.y * s + f.x] >= 0;
   }, c = new Set(e.rooms.filter((f) => !r.has(f.id)).map((f) => f.id)), d = (f) => {
@@ -12094,7 +12094,7 @@ function HE(e, t, n) {
     }
     if (!w) continue;
     if (u++ > 12) return null;
-    if (!(km(e, f.x, f.y)[w.y * s + w.x] - g.length - 1 < LE))
+    if (!(bm(e, f.x, f.y)[w.y * s + w.x] - g.length - 1 < LE))
       return { door: g[0], front: f, end: w, cells: g.slice(1) };
   }
   return null;
@@ -12107,7 +12107,7 @@ function OE(e, t) {
   if (!s.length) return;
   const a = n.weightedPick(s.map((u) => ({ item: u, weight: u.weight }))), o = hs(e);
   for (const u of [...e.sconces ?? [], ...e.torches, ...e.weakWalls ?? []]) o.add(u.y * e.width + u.x);
-  km(e, e.entrance.x, e.entrance.y).forEach((u, f) => {
+  bm(e, e.entrance.x, e.entrance.y).forEach((u, f) => {
     u < 0 && Se(e.tiles[f].type, !1) && o.add(f);
   });
   const i = (e.veiled?.cells ?? []).map((u) => e.tiles[u.y * e.width + u.x]);
@@ -12143,8 +12143,8 @@ function OE(e, t) {
   e.ways = [{ id: a.id, answers: a.answers, leads: c.leads, x: d.x, y: d.y, fx: h.x, fy: h.y, roomId: e.tiles[h.y * e.width + h.x].roomId, ..."end" in c ? { ex: c.end.x, ey: c.end.y } : {}, cells: c.cells, finds: c.finds }];
 }
 const B_ = "Something about this wall";
-function qd(e, t) {
-  const n = Br(t.id);
+function Gd(e, t) {
+  const n = Hr(t.id);
   if (!n || t.seen || t.open) return;
   t.seen = !0;
   const { floor: s } = e, a = E(s, t.x, t.y);
@@ -12153,11 +12153,11 @@ function qd(e, t) {
 function WE(e, t, n) {
   const { floor: s } = e;
   for (const a of s.ways ?? []) {
-    if (a.open || !Br(a.id)) continue;
+    if (a.open || !Hr(a.id)) continue;
     const i = N(t.x, t.y, a.fx, a.fy);
     if (!a.seen) {
-      const l = xb(t) ? ip.keen : kc(t) ? ip.frayed : ip.plain;
-      i <= l && (xb(t) || st(s, t.x, t.y, a.fx, a.fy, l + 1)) && qd(e, a);
+      const l = xb(t) ? rp.keen : wc(t) ? rp.frayed : rp.plain;
+      i <= l && (xb(t) || st(s, t.x, t.y, a.fx, a.fy, l + 1)) && Gd(e, a);
     }
     const r = [-1, 0, 1].flatMap((l) => [-1, 0, 1].map((c) => E(s, a.fx + c, a.fy + l)));
     if (a.answers === "heat")
@@ -12175,7 +12175,7 @@ function _b(e, t, n, s) {
   t.worked = (t.worked ?? 0) + 1, t.worked >= n ? t.answered = !0 : t.worked === 1 && e.log(`🧱 ${s}`, "info");
 }
 function O_(e, t, n) {
-  const s = Br(t.id), { floor: a } = e, o = (l) => a.tiles[l.y * a.width + l.x];
+  const s = Hr(t.id), { floor: a } = e, o = (l) => a.tiles[l.y * a.width + l.x];
   if (!s || t.open) return !1;
   t.open = t.seen = !0, a.mapNotes = (a.mapNotes ?? []).filter((l) => l.x !== t.fx || l.y !== t.fy || l.label !== B_);
   const i = t.finds ?? [], r = t.cells ?? [];
@@ -12186,7 +12186,7 @@ function O_(e, t, n) {
   return a.groundItems.push(...i.filter((l) => !(t.forced && l.fragile)).map(({ x: l, y: c, item: d }) => ({ x: l, y: c, item: d }))), e.log(`🧱 ${t.forced && s.forced ? s.forced : s.opens}${t.leads === "passage" ? " A passage runs on into the dark, and there is moving air at the far end." : ""}`, "positive"), e.events.emit({ type: "way_opened", x: t.x, y: t.y, seal: t.id, forced: !!t.forced }), (!t.forced || !s.forced) && e.events.emit({ type: "discovery", entry: s.entry, x: t.x, y: t.y }), e.onDiscover?.(n), !0;
 }
 function PE(e, t, n, s, a) {
-  const o = e.floor.ways?.find((l) => l.x === t && l.y === n && l.seen && !l.open), i = o && Br(o.id);
+  const o = e.floor.ways?.find((l) => l.x === t && l.y === n && l.seen && !l.open), i = o && Hr(o.id);
   if (!o || !i) return !1;
   const { floor: r } = e;
   if (!i.force)
@@ -12202,7 +12202,7 @@ function PE(e, t, n, s, a) {
   return Jt(r, o.fx, o.fy, i.force === "knock" ? FE : jE, e.events), i.force !== "knock" && (o.forced = !0), O_(e, o, s), !0;
 }
 function GE(e, t, n) {
-  const s = e.ways?.find((o) => o.seen && !o.open && o.x === t && o.y === n), a = s && Br(s.id);
+  const s = e.ways?.find((o) => o.seen && !o.open && o.x === t && o.y === n), a = s && Hr(s.id);
   return a ? { title: `🧱 ${a.name}`, detail: a.look } : null;
 }
 const ly = {
@@ -12227,14 +12227,14 @@ const ly = {
     offer: "“I’ll take a light, if you’ve one spare. Oil or candle. I’ve {item} here and no use for it.” Trade?",
     spent: "The alcove is empty, and smells of candle smoke."
   }
-}, Sb = 3, rp = 20, qE = 0.34, YE = ["vigil_candle", "oil_flask", "oil_flask_large"], zE = "There is a draught from this wall, and no crack in it. You feel foolish for looking. A wearier mind might not.";
+}, Sb = 3, lp = 20, qE = 0.34, YE = ["vigil_candle", "oil_flask", "oil_flask_large"], zE = "There is a draught from this wall, and no crack in it. You feel foolish for looking. A wearier mind might not.";
 function UE(e, t, n) {
   const s = new De(ve(`${t}:veiled`));
   if (e.depth < 4 || !s.chance(qE)) return;
   const a = hs(e);
   for (const c of [...e.sconces ?? [], ...e.torches]) a.add(c.y * e.width + c.x);
   for (const c of e.weakWalls ?? []) a.add(c.y * e.width + c.x);
-  const o = rm(e, e.entrance.x, e.entrance.y);
+  const o = lm(e, e.entrance.x, e.entrance.y);
   e.plan && e.tiles.forEach((c, d) => {
     !o[d] && c.type === y.Floor && a.add(d);
   });
@@ -12540,7 +12540,7 @@ const oR = /* @__PURE__ */ new Set(["rat", "albino_rat", "gnoll", "fetid_rat", "
     foes: 0,
     rewards: ["potion_purification", "scroll_enchantment", "potion_healing"]
   }
-], lR = 0.45, bm = /* @__PURE__ */ new Set(["standard", "garden", "statue"]), cR = /* @__PURE__ */ new Set([y.Floor, y.Grass, y.HighGrass, y.Embers, y.Water]);
+], lR = 0.45, xm = /* @__PURE__ */ new Set(["standard", "garden", "statue"]), cR = /* @__PURE__ */ new Set([y.Floor, y.Grass, y.HighGrass, y.Embers, y.Water]);
 function P_(e) {
   return !e.companyId?.startsWith("lesson_") && !e.isBoss && !e.isElite && !e.isAlly && !e.patrol?.length && !e.wardId && !e.encounterId && e.ambushRoom === void 0 && e.guardX === void 0 && !e.anchored && !e.summonerId && !e.carriedItems?.length && e.kind !== "mimic" && e.kind !== "hollow";
 }
@@ -12621,7 +12621,7 @@ function hR(e, t, n) {
   for (const l of [e.landmark, e.guttering, e.wayside, e.strange]) l && o.add(l.roomId);
   for (const l of [...e.vignettes ?? [], ...e.encounters ?? [], ...e.ambushes ?? [], ...e.rituals ?? []]) o.add(l.roomId);
   for (const l of [e.entrance, e.exit]) o.add(e.tiles[l.y * e.width + l.x].roomId ?? -1);
-  const i = s.shuffle(e.rooms.filter((l) => bm.has(l.kind) && !l.template && !l.landmark && l.feature !== "ritual" && !o.has(l.id) && Math.min(l.w, l.h) >= 4 && l.w * l.h >= 24));
+  const i = s.shuffle(e.rooms.filter((l) => xm.has(l.kind) && !l.template && !l.landmark && l.feature !== "ritual" && !o.has(l.id) && Math.min(l.w, l.h) >= 4 && l.w * l.h >= 24));
   if (!i.length) return;
   const r = e.width;
   for (const l of a)
@@ -12692,7 +12692,7 @@ function _R(e, t, n) {
   for (const m of [...e.vignettes ?? [], ...e.encounters ?? [], ...e.ambushes ?? [], ...e.rituals ?? [], ...e.seeps ?? []]) i.add(m.roomId);
   for (const m of [e.entrance, e.exit]) i.add(o(m).roomId ?? -1);
   for (const m of e.sconces ?? []) (m.vigil || e.questNpc?.kindleIds?.includes(m.id)) && i.add(m.roomId ?? -1);
-  const r = e.rooms.filter((m) => bm.has(m.kind) && !m.template && !m.landmark && !m.feature && !i.has(m.id)), l = new Set(e.rooms.filter((m) => !m.template && !m.landmark && !i.has(m.id) && bm.has(m.kind) && (!m.feature || yR.has(m.feature))).map((m) => m.id)), c = hs({ ...e, groundItems: [], enemies: [] }), d = vR(e, l, c).sort((m, g) => ct(gt(g.item)) - ct(gt(m.item)) || m.item.id.localeCompare(g.item.id)), h = /* @__PURE__ */ new Set([...i, ...e.rooms.filter((m) => m.feature === "nest").map((m) => m.id)]), u = e.enemies.filter((m) => m.hp > 0 && P_(m) && !h.has(o(m).roomId ?? -1));
+  const r = e.rooms.filter((m) => xm.has(m.kind) && !m.template && !m.landmark && !m.feature && !i.has(m.id)), l = new Set(e.rooms.filter((m) => !m.template && !m.landmark && !i.has(m.id) && xm.has(m.kind) && (!m.feature || yR.has(m.feature))).map((m) => m.id)), c = hs({ ...e, groundItems: [], enemies: [] }), d = vR(e, l, c).sort((m, g) => ct(gt(g.item)) - ct(gt(m.item)) || m.item.id.localeCompare(g.item.id)), h = /* @__PURE__ */ new Set([...i, ...e.rooms.filter((m) => m.feature === "nest").map((m) => m.id)]), u = e.enemies.filter((m) => m.hp > 0 && P_(m) && !h.has(o(m).roomId ?? -1));
   if (u.length < 2) return;
   const f = (m, g, w) => {
     for (const k of s.shuffle(r.filter((S) => Math.min(S.w, S.h) >= m && S.w * S.h >= g))) {
@@ -12748,12 +12748,12 @@ function SR(e, t, n, s, a, o, i) {
   }
   return f(), !1;
 }
-const Yd = 4, IR = 22, Cn = (e, t, n) => n * e.width + t;
-let wr = new Int32Array(4096), xm = new Int32Array(4096), zd = new Uint32Array(4096), Ll = 1;
+const qd = 4, IR = 22, Cn = (e, t, n) => n * e.width + t;
+let yr = new Int32Array(4096), vm = new Int32Array(4096), Yd = new Uint32Array(4096), $l = 1;
 function cy(e, t, n) {
   const s = e.width, a = e.tiles, o = a.length, i = new Int32Array(o).fill(-1);
-  wr.length < o && (wr = new Int32Array(o), xm = new Int32Array(o), zd = new Uint32Array(o), Ll = 1);
-  const r = wr, l = n * s + t;
+  yr.length < o && (yr = new Int32Array(o), vm = new Int32Array(o), Yd = new Uint32Array(o), $l = 1);
+  const r = yr, l = n * s + t;
   i[l] = 0, r[0] = l;
   let c = 0, d = 1;
   for (; c < d; ) {
@@ -12770,8 +12770,8 @@ function cy(e, t, n) {
 function MR(e, t, n) {
   if (t === n) return 0;
   const s = e.width, a = e.tiles, o = a.length;
-  wr.length < o && (wr = new Int32Array(o), xm = new Int32Array(o), zd = new Uint32Array(o), Ll = 1), Ll >= 4294967280 && (zd.fill(0), Ll = 1);
-  const i = Ll++, r = wr, l = xm, c = zd;
+  yr.length < o && (yr = new Int32Array(o), vm = new Int32Array(o), Yd = new Uint32Array(o), $l = 1), $l >= 4294967280 && (Yd.fill(0), $l = 1);
+  const i = $l++, r = yr, l = vm, c = Yd;
   c[t] = i, l[t] = 0, r[0] = t;
   let d = 0, h = 1;
   for (; d < h; ) {
@@ -12889,8 +12889,8 @@ function $R(e, t, n, s) {
   }
 }
 function LR(e) {
-  const t = Math.floor(e.beat / Yd) % e.stops.length;
-  return { now: e.stops[t], next: e.stops[(t + 1) % e.stops.length], inTurns: Yd - e.beat % Yd };
+  const t = Math.floor(e.beat / qd) % e.stops.length;
+  return { now: e.stops[t], next: e.stops[(t + 1) % e.stops.length], inTurns: qd - e.beat % qd };
 }
 function Y_(e, t, n, s) {
   const a = e.shortcut;
@@ -12909,7 +12909,7 @@ function DR(e, t, n, s = () => {
       const u = e.tiles[Cn(e, h, d)];
       u.roomId !== i.id || !Se(u.type) || (u.toxicGas = Math.max(Math.abs(h - c.x), Math.abs(d - c.y)) <= 1 ? 0 : 2);
     }
-    !o.seen && E(e, c.x, c.y)?.visible && (o.seen = !0, n(`Spores choke this room, all but one clear patch. It moves every ${Yd} turns, to the ring already marked.`, "danger"));
+    !o.seen && E(e, c.x, c.y)?.visible && (o.seen = !0, n(`Spores choke this room, all but one clear patch. It moves every ${qd} turns, to the ring already marked.`, "danger"));
   }
   const r = e.explorer;
   r?.turnsLeft !== void 0 && r.state === "waiting" && (r.turnsLeft--, r.turnsLeft === 30 && n(`${r.name}'s calls are growing weak: about 30 turns left.`, "danger"), r.turnsLeft <= 0 && (e.groundItems.push({ x: r.x, y: r.y, item: r.reward }), e.explorer = void 0, s(e), n(`The calling has stopped. ${r.name} is gone.`, "danger")));
@@ -12923,7 +12923,7 @@ function ER(e, t) {
   const l = Et(e, t.x, t.y, n.x, n.y, { allowGoalOccupied: !0, occupied: r }), c = o(i), d = i.length ? c === 0 ? ` About ${i.length} steps, and nothing stirs on the way.` : l.length > i.length ? ` The direct way is about ${i.length} steps, past ${c} ${c === 1 ? "foe" : "foes"}; ${l.length} going round them.` : ` About ${i.length} steps, past ${c} ${c === 1 ? "foe" : "foes"}.` : "";
   return `${n.name} is calling from the ${Ca(n.x - t.x, n.y - t.y)}, bleeding: ${n.turnsLeft} turns left. Bring food, oil or a healing draught.${d}`;
 }
-const RR = 3, lp = {
+const RR = 3, cp = {
   lights: { cost: 1, name: "lamp socket", does: "lights every sconce on this floor" },
   exit: { cost: 1, name: "gate socket", does: "marks the way down and lifts any loose bars" },
   chest: { cost: 2, name: "strongbox socket", does: "opens the strongbox beside it" }
@@ -12947,13 +12947,13 @@ function NR(e, t, n) {
 function jR(e, t, n, s) {
   const { floor: a, log: o } = e, i = a.power, r = i?.sockets.find((d) => d.x === n && d.y === s);
   if (!i || !r) return !1;
-  const l = lp[r.kind];
+  const l = cp[r.kind];
   if (r.on)
     return o(`The ${l.name} is already lit.`, "info"), !0;
   const c = `${t.id}:${r.kind}`;
   if (!i.asked.includes(c)) {
     i.asked.push(c);
-    const d = i.sockets.filter((h) => !h.on && h !== r).map((h) => `${lp[h.kind].name} ${lp[h.kind].cost}`).join(", ");
+    const d = i.sockets.filter((h) => !h.on && h !== r).map((h) => `${cp[h.kind].name} ${cp[h.kind].cost}`).join(", ");
     return o(`A ${l.name}: ${l.cost} power ${l.does}. The room has ${i.left} left.${d ? ` (Also here: ${d}.)` : ""} Bump again to spend it.`, "info"), !0;
   }
   if (i.left < l.cost)
@@ -12991,7 +12991,7 @@ function HR(e) {
   return `You land somewhere in the middle of the floor, not at its stairs, so the way back must be found.${a.length ? ` You would leave behind ${a.join(" and ")}.` : " You have seen this floor through."}`;
 }
 const BR = 3;
-function rU(e, t, n) {
+function lU(e, t, n) {
   return (e ?? []).filter((s) => {
     const a = t[s.from], o = t[s.to];
     return a && o && !a.dead && !o.dead && !a.downed && !o.downed && n - s.turnId <= BR && N(a.x, a.y, o.x, o.y) <= 1;
@@ -13836,29 +13836,29 @@ const PR = [
     text: "Told Auric that the Crown was a heart and that it was dying of him. Struck from the guest list. Paid double for a crossing, and did not say why.",
     links: ["room_court_petitions", "room_ferry_landing", "boss_sovereign_auric"]
   },
-  ...Ug.flatMap((e) => e.parts.map((t, n) => ({ id: ec(e.id, n), kind: "record", region: e.region, sigil: Tb[e.region], title: `${e.title}, ${n + 1} of ${e.parts.length}`, text: t, links: e.parts.map((s, a) => ec(e.id, a)).filter((s, a) => a !== n) }))),
+  ...Ug.flatMap((e) => e.parts.map((t, n) => ({ id: Jl(e.id, n), kind: "record", region: e.region, sigil: Tb[e.region], title: `${e.title}, ${n + 1} of ${e.parts.length}`, text: t, links: e.parts.map((s, a) => Jl(e.id, a)).filter((s, a) => a !== n) }))),
   ...Vg.flatMap((e) => e.camps.map((t, n) => ({ id: `camp_${e.id}_${n + 1}`, kind: "person", region: t.region, sigil: "nine", title: n === 0 ? `${e.name}'s Camp` : `${e.name}, Farther Down`, text: t.line, links: e.camps.map((s, a) => `camp_${e.id}_${a + 1}`).filter((s, a) => a !== n) }))),
-  ...Object.keys(Ol).map((e) => ({ id: `artisan_${e}`, kind: "person", region: e, sigil: "nine", title: e === "halls" ? "Wen's Finished Tree" : "The Unfinished Commission", text: Ol[e], links: Object.keys(Ol).filter((t) => t !== e).map((t) => `artisan_${t}`) })),
+  ...Object.keys(Bl).map((e) => ({ id: `artisan_${e}`, kind: "person", region: e, sigil: "nine", title: e === "halls" ? "Wen's Finished Tree" : "The Unfinished Commission", text: Bl[e], links: Object.keys(Bl).filter((t) => t !== e).map((t) => `artisan_${t}`) })),
   ...Xh.filter((e) => e.category === "food").map((e) => ({ id: U_(e.id), kind: "record", region: e.region, sigil: Tb[e.region], title: `Recipe: ${e.name}`, text: `${e.use} ${e.description} It can be cooked at any alchemy pot.` }))
 ];
 function U_(e) {
   return `recipe_${e.replace("food_", "")}`;
 }
-const lU = {
+const cU = {
   wick: { id: "wick", name: "The Ringed Flame", meaning: "The Wick, keepers of the lamps that ran down the shafts." },
   gaol: { id: "gaol", name: "Key and Chain", meaning: "The Wardens of the Iron Gaol, sworn on the flame." },
   court: { id: "court", name: "The Open Hand", meaning: "The Gilded Court of Sovereign Auric, who would not die." },
   choir: { id: "choir", name: "The Broken Circle", meaning: "The Ember Choir, who went down singing." },
   nine: { id: "nine", name: "Nine Notches", meaning: "The descents before yours. None came back." },
   deep: { id: "deep", name: "The Coil", meaning: "What waits where the warmth comes from." }
-}, cU = [
+}, dU = [
   { id: "history", label: "History", blurb: "What this place was, and the night it changed." },
   { id: "expeditions", label: "Expeditions", blurb: "Those who came down before you." },
   { id: "entities", label: "Entities", blurb: "What lives here, or does something like it." },
   { id: "factions", label: "Factions", blurb: "The Wick, the Wardens, the Court and the Choir." },
   { id: "rituals", label: "Rituals and artifacts", blurb: "Oaths, flames, crowns and circles." }
 ], qR = /* @__PURE__ */ new Set(["event_vigil_lamp", "wax_laboratory", "gilded_oath", "choir_marks", "relief_court", "plaque_court", "chamber_reliquary", "the_physician"]);
-function dU(e) {
+function hU(e) {
   return e.topic ? e.topic : qR.has(e.id) ? "rituals" : e.sigil === "nine" ? "expeditions" : e.id.startsWith("boss_") || e.id.startsWith("mb_") || e.sigil === "deep" ? "entities" : e.kind === "place" || e.kind === "event" ? "history" : "factions";
 }
 const dy = [
@@ -14494,7 +14494,7 @@ const dy = [
     text: "One of the Nine, gone strange in the heat. Refuses to surrender the last accurate map of the descent, because it shows where the light went.",
     links: ["lm_heart_gate", "foe:shade_duelist"]
   }
-], hU = [
+], uU = [
   {
     id: "who_snuffed",
     question: "Who let the lamps die?",
@@ -14570,7 +14570,7 @@ const dy = [
     clues: ["sign_tenth", "room_tenth_camp", "room_singing_stone", "plaque_halls", "veiled_door", "sign_ash_names", "person_cartographer"],
     answer: "Some say each descent is the same one, forgotten at the bottom and begun again at the top. Some say the deep only shows you what you bring. The camp was laid for you by someone. Nobody has written down who."
   }
-], uU = {
+], fU = {
   sewers: "Where the city's water goes to be forgotten.",
   prison: "Every lock down here was turned from the outside.",
   caves: "The lamp-chain ran out of hooks long before the rock ran out.",
@@ -14619,11 +14619,11 @@ const dy = [
 function V_(e) {
   return YR.find((t) => t.id === e);
 }
-function fU(e, t) {
+function pU(e, t) {
   const n = e.clues.filter((s) => t.has(s)).length;
   return { have: n, solved: n >= e.need || !!e.solvedBy && t.has(e.solvedBy) };
 }
-const cp = {
+const dp = {
   sewers: "Where the lamps first failed",
   prison: "The wardens’ silent watch",
   caves: "Living stone and deep crystal",
@@ -14640,7 +14640,7 @@ const cp = {
 function JR(e, t) {
   return t < 20 ? null : QR[e] ?? null;
 }
-function bc(e) {
+function kc(e) {
   return dy.find((t) => t.id === e.entry);
 }
 function e4(e, t) {
@@ -14678,14 +14678,14 @@ function e4(e, t) {
 function K_(e, t) {
   if (E(e, t.doorX, t.doorY)?.type !== y.DoorSecret) return "The hidden doorway has already been found.";
   const n = t.searchX - t.fx, s = t.searchY - t.fy;
-  return `From the ${bc(t).form}, go ${Math.abs(n) + Math.abs(s)} steps ${Ca(n, s)} and Search.`;
+  return `From the ${kc(t).form}, go ${Math.abs(n) + Math.abs(s)} steps ${Ca(n, s)} and Search.`;
 }
 function X_(e) {
-  return bc(e).form === "relief" ? "Stone relief" : "Ruined plaque";
+  return kc(e).form === "relief" ? "Stone relief" : "Ruined plaque";
 }
 function t4(e, t, n) {
   const s = e.inscription;
-  return !s?.seen || t !== s.x || n !== s.y ? null : s.read ? { title: bc(s).title, detail: K_(e, s) } : { title: X_(s), detail: "Approach the carved face and press toward the wall to read it." };
+  return !s?.seen || t !== s.x || n !== s.y ? null : s.read ? { title: kc(s).title, detail: K_(e, s) } : { title: X_(s), detail: "Approach the carved face and press toward the wall to read it." };
 }
 function n4({ floor: e, log: t }) {
   const n = e.inscription;
@@ -14699,7 +14699,7 @@ function s4({ floor: e, log: t, events: n }, s, a, o) {
   const i = Z_(e, s, a, o);
   if (!i || i.read) return !1;
   i.read = i.seen = !0;
-  const r = bc(i);
+  const r = kc(i);
   return t(`${r.title} · ${r.text}`, "info"), n.emit({ type: "discovery", entry: i.entry, x: a, y: o, readerId: s.id }), t(K_(e, i), "positive"), !0;
 }
 const a4 = [
@@ -14987,20 +14987,20 @@ const Q_ = { weapon: 0.45, armor: 0.42, ring: 0.3, wand: 0.2, thrown: 0.35, seed
   seed: /* @__PURE__ */ new Set(["seed_earthroot", "seed_firebloom", "seed_icecap", "seed_dreamleaf", "seed_swiftthistle", "seed_sorrowmoss"]),
   fuel: /* @__PURE__ */ new Set(["oil_brimstone", "oil_lumen"]),
   artifact: /* @__PURE__ */ new Set(["artifact_chains", "artifact_hourglass", "artifact_chalice", "artifact_horn", "artifact_bell", "artifact_lantern", "artifact_censer"])
-}, fu = (e) => (e.id && Zh.has(e.id) ? e.id : e.templateId ?? "").startsWith("artifact_") ? "artifact" : e.category in Q_ || e.category === "potion" || e.category === "scroll" ? e.category : null;
-function vm(e, t, n) {
-  return wi.filter((s) => s.regions.includes(e) && fu(s) === t && (t !== "weapon" && t !== "armor" ? !0 : s.tier === n));
+}, pu = (e) => (e.id && Zh.has(e.id) ? e.id : e.templateId ?? "").startsWith("artifact_") ? "artifact" : e.category in Q_ || e.category === "potion" || e.category === "scroll" ? e.category : null;
+function _m(e, t, n) {
+  return wi.filter((s) => s.regions.includes(e) && pu(s) === t && (t !== "weapon" && t !== "armor" ? !0 : s.tier === n));
 }
-function dp(e, t, n) {
-  const s = fu(e);
+function hp(e, t, n) {
+  const s = pu(e);
   if (!s || e.questId || e.enchant || e.glyph || e.rarity || Zh.has(e.templateId)) return e;
   if (s === "potion" || s === "scroll") {
-    const l = vm(t, s).find((c) => d4[c.id] === e.templateId);
+    const l = _m(t, s).find((c) => d4[c.id] === e.templateId);
     return l ? J(l.id, e.id, { quantity: e.quantity }) : e;
   }
   const a = s === "weapon" || s === "armor";
   if (a ? Qt[e.templateId]?.alwaysIdentified : !h4[s]?.has(e.templateId)) return e;
-  const o = vm(t, s, e.tier);
+  const o = _m(t, s, e.tier);
   if (!o.length || !n.chance(Q_[s])) return e;
   const i = n.pick(o), r = a || s === "ring";
   return J(i.id, e.id, {
@@ -15014,9 +15014,9 @@ function dp(e, t, n) {
 function u4(e, t) {
   if (e.depth < 2) return;
   const n = new De(ve(`${t}|echoes`));
-  for (const s of e.groundItems) s.item = dp(s.item, e.region, n);
-  for (const s of e.chests) s.items = s.items.map((a) => dp(a, e.region, n));
-  for (const s of e.enemies) s.carriedItems && (s.carriedItems = s.carriedItems.map((a) => dp(a, e.region, n)));
+  for (const s of e.groundItems) s.item = hp(s.item, e.region, n);
+  for (const s of e.chests) s.items = s.items.map((a) => hp(a, e.region, n));
+  for (const s of e.enemies) s.carriedItems && (s.carriedItems = s.carriedItems.map((a) => hp(a, e.region, n)));
 }
 const f4 = /* @__PURE__ */ new Set([
   "scroll_upgrade",
@@ -15033,7 +15033,7 @@ const f4 = /* @__PURE__ */ new Set([
 ]), p4 = [0.8, 0.45];
 function m4(e, t) {
   const n = Math.max(2, Math.min(5, Math.ceil(t / 5) + 1));
-  return wi.filter((s) => s.sold.includes(e) && fu(s) !== "artifact" && (!s.tier || s.category === "thrown" || s.tier <= n && s.tier >= n - 1));
+  return wi.filter((s) => s.sold.includes(e) && pu(s) !== "artifact" && (!s.tier || s.category === "thrown" || s.tier <= n && s.tier >= n - 1));
 }
 function g4(e, t, n, s) {
   const a = [...e], o = m4(t, n);
@@ -15046,7 +15046,7 @@ function g4(e, t, n, s) {
   return a;
 }
 function y4(e, t) {
-  const n = wi.filter((s) => s.sold.includes(e) && fu(s) === "artifact");
+  const n = wi.filter((s) => s.sold.includes(e) && pu(s) === "artifact");
   return n.length && t.chance(0.4) ? t.pick(n).id : void 0;
 }
 const $b = {
@@ -15060,7 +15060,7 @@ const $b = {
   wand: { worn: 0.1, gone: 0.25 }
 }, w4 = 0.18, k4 = 0.12, b4 = /* @__PURE__ */ new Set(["scroll_magic_mapping", "scroll_identify", "scroll_remove_curse"]);
 function x4(e, t) {
-  return gg.filter((n) => n.regions.includes(e) && n.category === "misc" === t).map((n) => n.id);
+  return yg.filter((n) => n.regions.includes(e) && n.category === "misc" === t).map((n) => n.id);
 }
 function v4(e, t, n) {
   if (e.depth < 2) return;
@@ -15406,12 +15406,12 @@ const H4 = [
   "ring_haste",
   "ring_furor",
   "wand_fireblast"
-], B4 = /skeleton|ghoul|shade|necromancer|razor_phantom|hollow/, uy = (e) => B4.test(e.kind), gh = (e, t, n, s) => e.enemies.filter((a) => a.hp > 0 && !a.isAlly && N(a.x, a.y, t, n) <= s), Tr = (e) => `${e} ${e === 1 ? "foe" : "foes"}`;
+], B4 = /skeleton|ghoul|shade|necromancer|razor_phantom|hollow/, uy = (e) => B4.test(e.kind), mh = (e, t, n, s) => e.enemies.filter((a) => a.hp > 0 && !a.isAlly && N(a.x, a.y, t, n) <= s), Mr = (e) => `${e} ${e === 1 ? "foe" : "foes"}`;
 function fy(e) {
   return e.isBoss || !e.windup && !(e.pumpedUp > 0) ? !1 : (e.windup = void 0, e.pumpedUp = 0, !0);
 }
 const O4 = /* @__PURE__ */ new Set([y.Floor, y.Grass, y.HighGrass, y.Embers]);
-function pu(e, t, n, s, a = AT) {
+function mu(e, t, n, s, a = AT) {
   let o = 0;
   for (let i = n - s; i <= n + s; i++)
     for (let r = t - s; r <= t + s; r++) {
@@ -15439,12 +15439,12 @@ function P4(e, t) {
   switch (t.templateId) {
     case "potion_undertow":
       for (const a of ["burning", "poison", "corrosion"]) Mt(n.statuses, a);
-      return cu(s, n.x, n.y, 1), pu(s, n.x, n.y, 1), e.log("🌊 Cold water goes through you and out over the floor.", "positive"), !0;
+      return du(s, n.x, n.y, 1), mu(s, n.x, n.y, 1), e.log("🌊 Cold water goes through you and out over the floor.", "positive"), !0;
   }
   return !1;
 }
 function G4(e, t, n, s, a, o) {
-  return t !== "potion_undertow" ? !1 : (cu(e, n, s, 1), pu(e, n, s, 1), a.emit({ type: "explosion", x: n, y: s, radius: 1, color: "#3f8fb0" }), o("🌊 The Bottled Undertow bursts, and water covers the floor.", "combat"), !0);
+  return t !== "potion_undertow" ? !1 : (du(e, n, s, 1), mu(e, n, s, 1), a.emit({ type: "explosion", x: n, y: s, radius: 1, color: "#3f8fb0" }), o("🌊 The Bottled Undertow bursts, and water covers the floor.", "combat"), !0);
 }
 function q4(e, t) {
   const { hero: n, floor: s } = e;
@@ -15454,7 +15454,7 @@ function q4(e, t) {
       let o = 0;
       for (const i of a)
         fy(i) && o++, Q(i.statuses, "slow", 3, 1, "stillness");
-      return e.log(a.length ? `🤫 The page goes white, and so does the room: ${Tr(a.length)} slowed${o ? `, ${o} cut off in mid-move` : ""}.` : "🤫 The room is stiller than it was. Nobody is here to notice.", "positive"), !0;
+      return e.log(a.length ? `🤫 The page goes white, and so does the room: ${Mr(a.length)} slowed${o ? `, ${o} cut off in mid-move` : ""}.` : "🤫 The room is stiller than it was. Nobody is here to notice.", "positive"), !0;
     }
     case "scroll_rekindling": {
       const a = Object.keys(n.gear?.rest ?? {}).length;
@@ -15471,7 +15471,7 @@ function Y4(e, t) {
   (e.oilTurns ?? (e.oilTurns = {})).lumen = Math.max(e.oilTurns.lumen ?? 0, t);
 }
 function z4(e, t, n, s, a, o, i) {
-  const r = gh(e, n, s, 1), l = (c = 1) => a.emit({ type: "explosion", x: n, y: s, radius: c, color: t.color });
+  const r = mh(e, n, s, 1), l = (c = 1) => a.emit({ type: "explosion", x: n, y: s, radius: c, color: t.color });
   switch (t.templateId) {
     case "grave_salt_pouch": {
       l();
@@ -15481,7 +15481,7 @@ function z4(e, t, n, s, a, o, i) {
         ((u.shield ?? 0) > 0 || te(u.statuses, "barkskin")) && d++, u.shield && (u.shield = 0), Mt(u.statuses, "barkskin");
       const h = r.filter(uy);
       for (const u of h) i(u, c);
-      return o(`🧂 Salt everywhere${h.length ? `: it burns ${Tr(h.length)} for ${c}` : ""}${d ? `${h.length ? "," : ":"} ${d} stripped of cover` : ""}.`, "combat"), r;
+      return o(`🧂 Salt everywhere${h.length ? `: it burns ${Mr(h.length)} for ${c}` : ""}${d ? `${h.length ? "," : ":"} ${d} stripped of cover` : ""}.`, "combat"), r;
     }
   }
   return null;
@@ -15504,7 +15504,7 @@ function V4(e, t, n) {
   return !1;
 }
 function K4(e, t, n, s, a, o) {
-  const i = gh(e, n, s, 1);
+  const i = mh(e, n, s, 1);
   switch (t) {
     case "seed_lanternmoss": {
       const { revealed: r } = fi(e, n, s, 15, a);
@@ -15512,14 +15512,14 @@ function K4(e, t, n, s, a, o) {
     }
     case "seed_gritwort":
       for (const r of i) Q(r.statuses, "sundered", 3, 1, "gritwort");
-      return a.emit({ type: "explosion", x: n, y: s, radius: 1, color: "#b9a58c" }), o(`🌰 Gritwort burrs work in under the plates${i.length ? ` of ${Tr(i.length)}` : " of nobody at all"}.`, "combat"), i;
+      return a.emit({ type: "explosion", x: n, y: s, radius: 1, color: "#b9a58c" }), o(`🌰 Gritwort burrs work in under the plates${i.length ? ` of ${Mr(i.length)}` : " of nobody at all"}.`, "combat"), i;
     case "seed_hushbell":
       for (const r of i) Q(r.statuses, "weakness", 5, Ly, "hushbell");
-      return a.emit({ type: "explosion", x: n, y: s, radius: 1, color: "#b7a6dc" }), o(`🔔 The Hushbell opens${i.length ? `, and the strength goes out of ${Tr(i.length)}` : " to an empty room"}.`, "combat"), i;
+      return a.emit({ type: "explosion", x: n, y: s, radius: 1, color: "#b7a6dc" }), o(`🔔 The Hushbell opens${i.length ? `, and the strength goes out of ${Mr(i.length)}` : " to an empty room"}.`, "combat"), i;
   }
   return null;
 }
-const pd = {
+const fd = {
   wand_tides: { color: "#3aa6c9", style: "frost" },
   wand_briars: { color: "#6b8f3a", style: "poison" },
   wand_dawn: { color: "#ffe08a", style: "holy" },
@@ -15527,7 +15527,7 @@ const pd = {
 };
 function X4(e, t, n, s, a, o) {
   if (t === "wand_tides")
-    pu(e, n, s, 1);
+    mu(e, n, s, 1);
   else if (t === "wand_dawn") {
     const { revealed: i } = fi(e, n, s, 10, a);
     i && o(`The light picks out ${i} hidden thing${i === 1 ? "" : "s"}.`, "positive");
@@ -15555,10 +15555,10 @@ function Q4(e, t, n, s, a) {
     return a(`${n.name} is spent: wait for it to gather.`, "info"), "empty";
   switch (n.templateId) {
     case "artifact_tidestone": {
-      pu(e, t.x, t.y, 1);
-      const o = gh(e, t.x, t.y, 1);
+      mu(e, t.x, t.y, 1);
+      const o = mh(e, t.x, t.y, 1);
       for (const i of o) Q(i.statuses, "crippled", 3, 1, "tidestone");
-      s.emit({ type: "explosion", x: t.x, y: t.y, radius: 1, color: n.color }), a(`🌊 Water comes up between the stones${o.length ? `: ${Tr(o.length)} lose their footing` : ""}.`, "positive");
+      s.emit({ type: "explosion", x: t.x, y: t.y, radius: 1, color: n.color }), a(`🌊 Water comes up between the stones${o.length ? `: ${Mr(o.length)} lose their footing` : ""}.`, "positive");
       break;
     }
     case "artifact_dusk_mirror": {
@@ -15570,14 +15570,14 @@ function Q4(e, t, n, s, a) {
       break;
     }
     case "artifact_votive": {
-      if (t.singleLight || kt(t) < od)
-        return a(`The votive wants ${od} oil, and your torch has none to spare.`, "info"), "empty";
-      jt(t, -od);
+      if (t.singleLight || kt(t) < ad)
+        return a(`The votive wants ${ad} oil, and your torch has none to spare.`, "info"), "empty";
+      jt(t, -ad);
       const o = 8 + t.level;
       t.shield = Math.max(t.shield, o);
-      const i = gh(e, t.x, t.y, 1).filter((r) => !r.isBoss);
+      const i = mh(e, t.x, t.y, 1).filter((r) => !r.isBoss);
       for (const r of i) Q(r.statuses, "terror", 2, 1, "votive");
-      s.emit({ type: "explosion", x: t.x, y: t.y, radius: 1, color: n.color }), a(`🕯️ The votive drinks ${od} oil and flares: a shield of ${o}${i.length ? `, and ${Tr(i.length)} shy away` : ""}.`, "positive");
+      s.emit({ type: "explosion", x: t.x, y: t.y, radius: 1, color: n.color }), a(`🕯️ The votive drinks ${ad} oil and flares: a shield of ${o}${i.length ? `, and ${Mr(i.length)} shy away` : ""}.`, "positive");
       break;
     }
   }
@@ -15623,7 +15623,7 @@ function oN(e, t) {
         Q(n.statuses, "haste", 20, 1, "potion"), e.log("Time seems to slow as your feet blur with haste!", "positive");
         break;
       case "potion_purification":
-        cu(s, n.x, n.y, 2), Q(n.statuses, "magic_immunity", 20, 1, "potion"), e.log("Clean air surrounds you, granting immunity to toxic gases.", "positive");
+        du(s, n.x, n.y, 2), Q(n.statuses, "magic_immunity", 20, 1, "potion"), e.log("Clean air surrounds you, granting immunity to toxic gases.", "positive");
         break;
       case "potion_liquid_flame":
         En(s, n.x, n.y, 1), Q(n.statuses, "burning", 4, 2, "potion"), e.log("Ouch! Liquid Flame bursts into fire!", "danger");
@@ -15632,7 +15632,7 @@ function oN(e, t) {
         So(s, n.x, n.y, 1, 7), e.log("Choking green vapors pour from the flask!", "danger");
         break;
       case "potion_frost":
-        nc(s, n.x, n.y, 1, n, e.events, e.frostTargets), e.log("Bitter frost chills everything nearby!", "info");
+        tc(s, n.x, n.y, 1, n, e.events, e.frostTargets), e.log("Bitter frost chills everything nearby!", "info");
         break;
       case "potion_shielding": {
         const a = 12 + n.level * 3;
@@ -15734,7 +15734,7 @@ function iN(e, t, n) {
         e.events.emit({ type: "explosion", x: s.x, y: s.y, radius: 3, color: "#a8a29e" }), a.plainSenses || Jt(a, s.x, s.y, Bn.collapse, e.events);
         let o = 0;
         for (const i of a.weakWalls ?? [])
-          !i.breached && Math.max(Math.abs(i.x - s.x), Math.abs(i.y - s.y)) <= 3 && kr(a, i.x, i.y, e.events, e.log) && o++;
+          !i.breached && Math.max(Math.abs(i.x - s.x), Math.abs(i.y - s.y)) <= 3 && wr(a, i.x, i.y, e.events, e.log) && o++;
         for (const i of a.enemies)
           i.hp > 0 && !i.isAlly && Math.max(Math.abs(i.x - s.x), Math.abs(i.y - s.y)) <= 2 && Q(i.statuses, "paralysis", 2, 1, "Earth-Shatter");
         o === 0 && e.log("🪨 A seismic tremor shakes the stone around you!", "combat");
@@ -15767,12 +15767,12 @@ function vi(e) {
   }
   return t;
 }
-function mu(e, t) {
+function gu(e, t) {
   return !(t.kind !== "standard" || t.template || t.landmark || t.story || t.feature === "nest" || t.feature === "ritual" || t.feature === "crypt" || t.feature === "sanctuary" || e.landmark?.roomId === t.id || e.stories?.some((n) => n.roomId === t.id) || Vt(t, e.entrance.x, e.entrance.y) || Vt(t, e.exit.x, e.exit.y) || e.perilousStairs && Vt(t, e.perilousStairs.x, e.perilousStairs.y) || e.branchStairs && Vt(t, e.branchStairs.x, e.branchStairs.y) || e.explorer && Vt(t, e.explorer.x, e.explorer.y) || e.questNpc && (Vt(t, e.questNpc.x, e.questNpc.y) || e.questNpc.prisonerX !== void 0 && e.questNpc.prisonerY !== void 0 && Vt(t, e.questNpc.prisonerX, e.questNpc.prisonerY)) || e.wayside && Vt(t, e.wayside.x, e.wayside.y) || e.inscription && (Vt(t, e.inscription.x, e.inscription.y) || Vt(t, e.inscription.fx, e.inscription.fy) || Vt(t, e.inscription.searchX, e.inscription.searchY)) || e.chests.some((n) => Vt(t, n.x, n.y)) || e.puzzles?.some(
     (n) => n.roomId === t.id || Vt(t, n.gateX, n.gateY) || n.leverX !== void 0 && n.leverY !== void 0 && Vt(t, n.leverX, n.leverY) || n.plateX !== void 0 && n.plateY !== void 0 && Vt(t, n.plateX, n.plateY)
   ) || e.shrines?.some((n) => Vt(t, n.x, n.y)) || e.sconces?.some((n) => n.roomId === t.id) || e.rituals?.some((n) => n.roomId === t.id) || e.ambushes?.some((n) => n.roomId === t.id) || e.encounters?.some((n) => n.roomId === t.id) || e.vignettes?.some((n) => n.roomId === t.id) || e.guttering?.roomId === t.id);
 }
-function xc(e, t, n, s) {
+function bc(e, t, n, s) {
   const a = [];
   for (let o = t.y; o < t.y + t.h; o++)
     for (let i = t.x; i < t.x + t.w; i++) {
@@ -15796,7 +15796,7 @@ function Lb(e, t) {
 }
 function cN(e, t, n, s, a) {
   if (e.depth < 2 || !t.chance(0.45)) return;
-  const o = vi(e), i = e.rooms.filter((r) => !mu(e, r) || e.groundItems.some(
+  const o = vi(e), i = e.rooms.filter((r) => !gu(e, r) || e.groundItems.some(
     (c) => Vt(r, c.x, c.y) && ["iron_key", "potion_liquid_flame", "potion_levitation", "scroll_upgrade", "boss_key"].includes(c.item.templateId)
   ) || e.enemies.some(
     (c) => Vt(r, c.x, c.y) && (c.isBoss || c.patrol && c.patrol.length > 0)
@@ -15818,14 +15818,14 @@ function cN(e, t, n, s, a) {
       const M = [];
       for (const Y of e.rooms)
         if (!(Y.id === r.id || Y.kind === "entrance" || Y.kind === "shop"))
-          for (const P of xc(e, Y, o, w))
+          for (const P of bc(e, Y, o, w))
             Math.max(Math.abs(P.x - e.entrance.x), Math.abs(P.y - e.entrance.y)) > 5 && M.push(P);
       if (M.length === 0) {
         c.type = m, r.kind = g;
         continue;
       }
       const v = vn(e.depth), T = t.pick(rN[v]), A = t.pick(M), $ = St(T, n(), A.x, A.y, s);
-      es($, t.pick(gc)), $.name = `Vault-Keeper ${$.name}`;
+      es($, t.pick(mc)), $.name = `Vault-Keeper ${$.name}`;
       const H = J("crystal_key", n(), { keyDepth: e.depth });
       $.carriedItems = [...$.carriedItems ?? [], H], e.enemies.push($);
       const j = ["sword", "plate_armor", "scale_armor", "ring_might", "ring_furor", "wand_lightning", "wand_fireblast"], F = t.pick(j), O = da(
@@ -15893,9 +15893,9 @@ function dN(e, t, n) {
 }
 function hN(e, t, n, s = io(e), a = vi(e)) {
   if (!t.chance(0.4)) return;
-  const o = e.rooms.filter((h) => mu(e, h));
+  const o = e.rooms.filter((h) => gu(e, h));
   if (o.length === 0) return;
-  const i = t.pick(o), r = xc(e, i, a, s);
+  const i = t.pick(o), r = bc(e, i, a, s);
   if (r.length === 0) return;
   const l = r[Math.floor(r.length / 2)], c = t.pick(["anvil", "brazier", "distillation"]), d = {
     id: n(),
@@ -15927,11 +15927,11 @@ function uN(e, t) {
 function fN(e, t, n, s = io(e), a = vi(e)) {
   if (!t.chance(0.35)) return;
   const o = e.rooms.filter(
-    (w) => mu(e, w) && !e.stations?.some((k) => k.roomId === w.id) && // never a room with a chest's guard or a foe that carries something: clearing it took the treasury's only key away
+    (w) => gu(e, w) && !e.stations?.some((k) => k.roomId === w.id) && // never a room with a chest's guard or a foe that carries something: clearing it took the treasury's only key away
     !e.enemies.some((k) => Vt(w, k.x, k.y) && (k.isBoss || !!k.carriedItems?.length || e.chests.some((S) => S.guardId === k.id)))
   );
   if (o.length === 0) return;
-  const i = t.pick(o), r = xc(e, i, a, s);
+  const i = t.pick(o), r = bc(e, i, a, s);
   if (r.length === 0) return;
   const l = new Set(e.chests.map((w) => w.guardId).filter((w) => !!w));
   e.enemies = e.enemies.filter((w) => w.isBoss || l.has(w.id) || !Vt(i, w.x, w.y));
@@ -15959,7 +15959,7 @@ function fN(e, t, n, s = io(e), a = vi(e)) {
 function pN(e, t, n, s = io(e), a = vi(e)) {
   if (!t.chance(0.35)) return;
   const o = e.rooms.find(
-    (c) => mu(e, c) && !e.stations?.some((d) => d.roomId === c.id) && !e.campfires?.some((d) => d.roomId === c.id)
+    (c) => gu(e, c) && !e.stations?.some((d) => d.roomId === c.id) && !e.campfires?.some((d) => d.roomId === c.id)
   );
   if (!o) return;
   const i = [];
@@ -15967,7 +15967,7 @@ function pN(e, t, n, s = io(e), a = vi(e)) {
     for (let d = o.x; d < o.x + o.w; d++)
       E(e, d, c)?.type === y.TrapHidden && i.push({ x: d, y: c });
   if (i.length === 0) {
-    const c = xc(e, o, a, s);
+    const c = bc(e, o, a, s);
     if (c.length === 0) return;
     const d = t.pick(c), h = E(e, d.x, d.y);
     if (!h) return;
@@ -15989,7 +15989,7 @@ function mN(e, t) {
   );
   if (o.length !== 0)
     for (const i of o) {
-      const r = xc(e, i, a, s);
+      const r = bc(e, i, a, s);
       if (r.length === 0) continue;
       const l = r[0], c = E(e, l.x, l.y);
       if (c) {
@@ -16009,7 +16009,7 @@ function gN(e, t, n, s, a, o, i, r = !0) {
   const c = io(e), d = vi(e);
   hN(e, l, n, c, d), uN(e, l), fN(e, l, n, c, d), pN(e, l, o, c, d);
 }
-function kr(e, t, n, s, a) {
+function wr(e, t, n, s, a) {
   const o = e.weakWalls?.find((r) => !r.breached && r.x === t && r.y === n);
   if (!o) return !1;
   const i = E(e, t, n);
@@ -16035,7 +16035,7 @@ function yN(e, t, n) {
     ...t < s.price ? { short: "Not enough gold" } : {}
   };
 }
-function hp(e, t, n) {
+function up(e, t, n) {
   return e.enemies.some((s) => s.hp > 0 && s.x === t && s.y === n) ? null : e.stations?.find((s) => !s.used && s.x === t && s.y === n) ?? e.campfires?.find((s) => s.npc && !s.npc.traded && s.x === t && s.y === n) ?? null;
 }
 function wN(e, t, n) {
@@ -16182,7 +16182,7 @@ function Rt(e) {
     y: Math.floor(e.y + e.h / 2)
   };
 }
-function up(e, t, n = 1) {
+function fp(e, t, n = 1) {
   return !(e.x + e.w + n <= t.x || t.x + t.w + n <= e.x || e.y + e.h + n <= t.y || t.y + t.h + n <= e.y);
 }
 function us(e, t = 25) {
@@ -16285,8 +16285,8 @@ function IN(e, t) {
 function qa(e, t, n, s, a = 25, o = !1, i = 1, r = [], l = {}) {
   const c = us(e, a);
   for (let h = 0; h < 12; h++) {
-    const u = new De(t + h * 7919 >>> 0), f = c ? jb(e, u, n, s, a, t) : jN(e, u, n, s, o, i, t + h * 7919 >>> 0, Sm(t, e, o || e > 25) ?? null, r, l.chambers !== !1 && l.plans !== !1, l.cast, l.lessons !== !1);
-    if (tr(f, a).valid) {
+    const u = new De(t + h * 7919 >>> 0), f = c ? jb(e, u, n, s, a, t) : jN(e, u, n, s, o, i, t + h * 7919 >>> 0, Im(t, e, o || e > 25) ?? null, r, l.chambers !== !1 && l.plans !== !1, l.cast, l.lessons !== !1);
+    if (er(f, a).valid) {
       if (f.seed = t, n === "hard" && (f.hard = !0), c && l.chambers !== !1 && e < a && !us(e + 1, a)) {
         const g = { x: f.exit.x + 2, y: f.exit.y };
         f.tiles[g.y * f.width + g.x]?.type === y.Floor && (f.tiles[g.y * f.width + g.x].type = y.StairsDown, f.perilousStairs = g, f.regionExit = !0);
@@ -16295,12 +16295,12 @@ function qa(e, t, n, s, a = 25, o = !1, i = 1, r = [], l = {}) {
         if (KN(f, t, a), HN(f, t, s, n, a, l.chambers !== !1), xN(f, t), l.chambers !== !1) {
           SN(f, t);
           const g = IN(f, t);
-          tr(f, a).valid || g(), Dl(f, a, () => HD(f, t));
+          er(f, a).valid || g(), Ll(f, a, () => HD(f, t));
         }
-        if (!tr(f, a).valid) continue;
+        if (!er(f, a).valid) continue;
       }
       if (Rb(f, e, t, a, l.chambers !== !1), !c && l.chambers !== !1) {
-        if (XN(f), gN(f, t, s, n, a, void 0, (g) => tr(g, a).valid, l.sideStairs !== !1), ON(f, t, s, a, i), GN(f, t, i), s3(f, t, s), wb(f), KE(f, t, s, (g) => tr(g, a).valid), Dl(f, a, () => _R(f, t, s)), Dl(f, a, () => hR(f, t, s), Mb), l.plans !== !1 && Dl(f, a, () => $O(f, t), (g) => BN(g) && Mb(g)), wb(f), D_(f).steps > L_) continue;
+        if (XN(f), gN(f, t, s, n, a, void 0, (g) => er(g, a).valid, l.sideStairs !== !1), ON(f, t, s, a, i), GN(f, t, i), s3(f, t, s), wb(f), KE(f, t, s, (g) => er(g, a).valid), Ll(f, a, () => _R(f, t, s)), Ll(f, a, () => hR(f, t, s), Mb), l.plans !== !1 && Ll(f, a, () => $O(f, t), (g) => BN(g) && Mb(g)), wb(f), D_(f).steps > L_) continue;
         if (f.plan) {
           if (!nR(f)) continue;
           for (const g of f.enemies) !g.isBoss && !g.isAlly && g.aiState === "wandering" && Math.max(Math.abs(g.x - f.entrance.x), Math.abs(g.y - f.entrance.y)) <= 5 && (g.aiState = "sleeping");
@@ -16334,7 +16334,7 @@ function Eb(e, t, n, s, a, o, i, r = 25) {
     const u = d.pick(h), f = u.x + Math.floor(u.w / 2), m = u.y + Math.floor(u.h / 2), g = c.tiles[m * c.width + f];
     if (g && Se(g.type) && !c.enemies.some((w) => w.x === f && w.y === m)) {
       const w = vn(l), k = w === "sewers" ? ["gnoll", "crab"] : w === "prison" ? ["skeleton", "prison_guard"] : w === "caves" ? ["brute", "shaman"] : ["dwarf_ghoul", "dwarf_warlock"], S = St(d.pick(k), i(), f, m, o);
-      es(S, d.pick(gc)), S.name = `Undercroft ${S.name}`, c.enemies.push(S);
+      es(S, d.pick(mc)), S.name = `Undercroft ${S.name}`, c.enemies.push(S);
     }
   }
   if (t === 2) {
@@ -16379,7 +16379,7 @@ function Rb(e, t, n, s = 25, a = !0) {
   if (t >= c.fromDepth)
     for (const d of e.groundItems) {
       const h = d.item.category;
-      h !== "weapon" && h !== "armor" || d.item.questId || !a && !o.has(d) || d.item.rarity !== "common" || _m(e, d)?.feature === "armory" || !i.chance(c.toGold) || di(d.item) || (d.item = J("gold", d.item.id, { quantity: Math.max(15, e2({ ...d.item, identified: !0 })) }));
+      h !== "weapon" && h !== "armor" || d.item.questId || !a && !o.has(d) || d.item.rarity !== "common" || Sm(e, d)?.feature === "armory" || !i.chance(c.toGold) || di(d.item) || (d.item = J("gold", d.item.id, { quantity: Math.max(15, e2({ ...d.item, identified: !0 })) }));
     }
   if (t >= Pe.looseUpgrades.fromDepth)
     for (const d of e.groundItems)
@@ -16399,11 +16399,11 @@ function AN(e, t) {
       s.templateId === "gold" && (s.quantity = Math.max(5, Math.round(s.quantity * n.gold)));
   if (!(e.depth < n.fromDepth)) {
     for (const s of e.groundItems)
-      s.item.category !== "weapon" || !s.item.enchant || s.item.questId || eo(s.item) || _m(e, s)?.kind === "statue" && !t.chance(n.statue) && (s.item = J(t.pick(Nb), s.item.id));
+      s.item.category !== "weapon" || !s.item.enchant || s.item.questId || eo(s.item) || Sm(e, s)?.kind === "statue" && !t.chance(n.statue) && (s.item = J(t.pick(Nb), s.item.id));
     if (e.depth >= Pe.darkCache.fromDepth)
       for (const s of e.groundItems) {
         const a = s.item.category;
-        s.item.questId || !_m(e, s)?.dark || a !== "ring" && a !== "wand" && !eo(s.item) || !t.chance(Pe.darkCache.supplies) || (s.item = J(t.pick($N), s.item.id));
+        s.item.questId || !Sm(e, s)?.dark || a !== "ring" && a !== "wand" && !eo(s.item) || !t.chance(Pe.darkCache.supplies) || (s.item = J(t.pick($N), s.item.id));
       }
     for (const s of e.chests)
       if (!(s.locked || s.cursed))
@@ -16415,16 +16415,16 @@ function AN(e, t) {
         }
   }
 }
-const $N = ["oil_flask", "vigil_candle", "smoke_bomb", "seed_sungrass", "scroll_identify"], _m = (e, t) => e.rooms.find((n) => t.x >= n.x && t.x < n.x + n.w && t.y >= n.y && t.y < n.y + n.h), Nb = ["oil_flask", "ration", "potion_healing", "vigil_candle", "scroll_identify", "smoke_bomb", "seed_sungrass"];
+const $N = ["oil_flask", "vigil_candle", "smoke_bomb", "seed_sungrass", "scroll_identify"], Sm = (e, t) => e.rooms.find((n) => t.x >= n.x && t.x < n.x + n.w && t.y >= n.y && t.y < n.y + n.h), Nb = ["oil_flask", "ration", "potion_healing", "vigil_candle", "scroll_identify", "smoke_bomb", "seed_sungrass"];
 function LN(e, t, n, s) {
   let a = e.rooms.find((x) => x.kind === "shop");
   const o = c2(e.depth, t, n, s);
   if (a) {
-    Mm(e, a, t, o?.kind ?? "quartermaster", !1);
+    Tm(e, a, t, o?.kind ?? "quartermaster", !1);
     return;
   }
   if (!o || us(e.depth, n)) return;
-  const i = oo(e), r = new Set(aa(e.tiles, e.width, e.height, e.entrance.x, e.entrance.y).map((x) => x.y * e.width + x.x)), l = (x, I) => I.x >= x.x && I.y >= x.y && I.x < x.x + x.w && I.y < x.y + x.h, c = new Set([...e.ambushes ?? [], ...e.rituals ?? [], ...e.encounters ?? [], ...e.vignettes ?? [], ...e.guttering ? [e.guttering] : []].map((x) => x.roomId)), d = [e.entrance, e.exit], h = [...e.questNpc ? [e.questNpc] : [], ...e.explorer ? [e.explorer] : [], ...e.shrines ?? []], u = new Set([...e.tiles.keys()].filter((x) => i.has(x) || !r.has(x))), f = (x) => e.enemies.filter((I) => l(x, I)), m = e.rooms.filter((x) => x.kind === "standard" && x.feature !== "nest" && !x.template && !x.landmark && !x.story && !c.has(x.id) && !d.some((I) => l(x, I))).map((x) => ({ r: x, spots: wh(e, x, u, !0).length, foes: f(x), bare: !x.feature && !h.some((I) => l(x, I)) })).filter((x) => x.spots >= 4 && !x.foes.some((I) => I.isBoss || I.isElite || I.carriedItems?.length)), g = m.filter((x) => x.spots >= 8), w = [
+  const i = oo(e), r = new Set(aa(e.tiles, e.width, e.height, e.entrance.x, e.entrance.y).map((x) => x.y * e.width + x.x)), l = (x, I) => I.x >= x.x && I.y >= x.y && I.x < x.x + x.w && I.y < x.y + x.h, c = new Set([...e.ambushes ?? [], ...e.rituals ?? [], ...e.encounters ?? [], ...e.vignettes ?? [], ...e.guttering ? [e.guttering] : []].map((x) => x.roomId)), d = [e.entrance, e.exit], h = [...e.questNpc ? [e.questNpc] : [], ...e.explorer ? [e.explorer] : [], ...e.shrines ?? []], u = new Set([...e.tiles.keys()].filter((x) => i.has(x) || !r.has(x))), f = (x) => e.enemies.filter((I) => l(x, I)), m = e.rooms.filter((x) => x.kind === "standard" && x.feature !== "nest" && !x.template && !x.landmark && !x.story && !c.has(x.id) && !d.some((I) => l(x, I))).map((x) => ({ r: x, spots: yh(e, x, u, !0).length, foes: f(x), bare: !x.feature && !h.some((I) => l(x, I)) })).filter((x) => x.spots >= 4 && !x.foes.some((I) => I.isBoss || I.isElite || I.carriedItems?.length)), g = m.filter((x) => x.spots >= 8), w = [
     g.filter((x) => x.bare && !x.foes.length),
     g.filter((x) => x.bare),
     g.filter((x) => !x.foes.length),
@@ -16439,11 +16439,11 @@ function LN(e, t, n, s) {
   if (S.foes.length) {
     for (const x of e.rooms)
       if (!(x === a || x.kind !== "standard" && x.kind !== "exit"))
-        for (const I of wh(e, x, u, !0)) Math.abs(I.x - e.entrance.x) + Math.abs(I.y - e.entrance.y) > 10 && b.push(I);
+        for (const I of yh(e, x, u, !0)) Math.abs(I.x - e.entrance.x) + Math.abs(I.y - e.entrance.y) > 10 && b.push(I);
     if (b.length < S.foes.length) return;
     k.shuffle(b), S.foes.forEach((x, I) => Object.assign(x, b[I]));
   }
-  a.kind = "shop", Mm(e, a, t, o.kind, o.wandering, u, !0);
+  a.kind = "shop", Tm(e, a, t, o.kind, o.wandering, u, !0);
 }
 function DN(e, t, n, s) {
   const a = vn(e), o = 32, i = 16, r = py(o, i, t), l = [], c = [
@@ -16652,13 +16652,13 @@ function jN(e, t, n, s, a = !1, o = 1, i = 0, r, l = [], c = !1, d, h = !0) {
       h: G,
       kind: "standard"
     };
-    if (T.every((re) => !up(re, oe, 2)) && (T.length > 0 || !$ || $.rooms.every((re) => !up(re.rect, oe, 2)))) {
+    if (T.every((re) => !fp(re, oe, 2)) && (T.length > 0 || !$ || $.rooms.every((re) => !fp(re.rect, oe, 2)))) {
       if (T.push(oe), T.length === 1 && $)
         for (const re of $.rooms)
           re.rect.id = T.length, T.push(re.rect);
       else if (T.length === 1 && O) {
         const re = { id: 1, ...O, kind: "standard", feature: "grand_hall" };
-        up(T[0], re, 2) || T.push(re);
+        fp(T[0], re, 2) || T.push(re);
       }
     }
   }
@@ -17157,20 +17157,20 @@ function jN(e, t, n, s, a = !1, o = 1, i = 0, r, l = [], c = !1, d, h = !0) {
       scatter: !0
     });
   }
-  const ma = d === void 0 ? void 0 : PD(d, u, [1, 2, 3, 4, 5].map((C) => Im(u, C))), Ra = e > 25 ? Math.min(5, 3 + f % 3) : f, Ls = Im(u, Ra).filter((C) => !ma?.has(C.item)), he = e > 25 ? t6(Ls, u) : Ls, lo = f === 1 && e > 1, ze = Math.round((Math.min(18, 6 + Math.floor(e * 0.45) + f) - (e <= 2 ? 1 : 0) - (lo ? 2 : 0)) * ds("foeCount")), jc = e <= 2 ? 0.65 : lo ? 0.6 : 0.45, Us = /* @__PURE__ */ new Set([0]), Yr = T.filter((C) => C.id !== 0 && C.kind === "standard" && C.feature !== "nest").map((C) => C.id);
-  t.shuffle(Yr);
-  const Fc = c ? lo ? 4 : 3 : lo ? 3 : 2;
-  for (let C = 0; C < Math.min(Fc, Yr.length); C++)
-    Us.add(Yr[C]);
+  const ma = d === void 0 ? void 0 : PD(d, u, [1, 2, 3, 4, 5].map((C) => Mm(u, C))), Ra = e > 25 ? Math.min(5, 3 + f % 3) : f, Ls = Mm(u, Ra).filter((C) => !ma?.has(C.item)), he = e > 25 ? t6(Ls, u) : Ls, lo = f === 1 && e > 1, ze = Math.round((Math.min(18, 6 + Math.floor(e * 0.45) + f) - (e <= 2 ? 1 : 0) - (lo ? 2 : 0)) * ds("foeCount")), Nc = e <= 2 ? 0.65 : lo ? 0.6 : 0.45, Us = /* @__PURE__ */ new Set([0]), qr = T.filter((C) => C.id !== 0 && C.kind === "standard" && C.feature !== "nest").map((C) => C.id);
+  t.shuffle(qr);
+  const jc = c ? lo ? 4 : 3 : lo ? 3 : 2;
+  for (let C = 0; C < Math.min(jc, qr.length); C++)
+    Us.add(qr[C]);
   for (const C of T) C.feature === "sanctuary" && Us.add(C.id);
-  const Pt = [], Ot = /* @__PURE__ */ new Set([`${K.x},${K.y}`]), Vs = c ? Math.max(3, Math.round(ze * 0.8)) : ze, ga = c ? Math.max(1, Math.min(2, Math.round(Vs * 0.15))) : ze, Na = c ? new De(ve(`${i}|scouts|${e}`)) : t, zr = () => Oe.length === 0 ? { x: K.x, y: K.y } : Na.pick(Oe);
+  const Pt = [], Ot = /* @__PURE__ */ new Set([`${K.x},${K.y}`]), Vs = c ? Math.max(3, Math.round(ze * 0.8)) : ze, ga = c ? Math.max(1, Math.min(2, Math.round(Vs * 0.15))) : ze, Na = c ? new De(ve(`${i}|scouts|${e}`)) : t, Yr = () => Oe.length === 0 ? { x: K.x, y: K.y } : Na.pick(Oe);
   for (let C = 0; C < ga; C++)
     for (let B = 0; B < 24; B++) {
-      const G = zr(), ce = `${G.x},${G.y}`;
+      const G = Yr(), ce = `${G.x},${G.y}`;
       if (Ot.has(ce) || Us.has(v[G.y * I + G.x].roomId) || T[v[G.y * I + G.x].roomId]?.feature === "nest") continue;
       Ot.add(ce);
       const ne = Na.weightedPick(he), oe = St(ne, s(), G.x, G.y, n);
-      oe.aiState = Na.chance(jc) ? "sleeping" : "wandering", Hb(oe, e), oe.kind === "burning_fist" && kl(oe), e >= 2 && !oe.isBoss && Na.chance(0.085) && es(oe, Na.pick(gc)), Pt.push(oe);
+      oe.aiState = Na.chance(Nc) ? "sleeping" : "wandering", Hb(oe, e), oe.kind === "burning_fist" && wl(oe), e >= 2 && !oe.isBoss && Na.chance(0.085) && es(oe, Na.pick(mc)), Pt.push(oe);
       break;
     }
   let fn;
@@ -17268,9 +17268,9 @@ function jN(e, t, n, s, a = !1, o = 1, i = 0, r, l = [], c = !1, d, h = !0) {
       r2: ["artifact_hourglass", "artifact_chalice", "artifact_horn"],
       lvl: 2
     }
-  }[e], Hc = /* @__PURE__ */ new Set(["barricade_vault", "chasm_vault", "treasure"]), Ur = Oe.filter((C) => !Ot.has(`${C.x},${C.y}`)), Bc = Ur.filter((C) => !Hc.has(T[v[C.y * I + C.x].roomId]?.kind)), Vr = Bc.length ? Bc : Ur;
-  if (nn && Vr.length > 0) {
-    const C = t.pick(Vr);
+  }[e], Fc = /* @__PURE__ */ new Set(["barricade_vault", "chasm_vault", "treasure"]), zr = Oe.filter((C) => !Ot.has(`${C.x},${C.y}`)), Hc = zr.filter((C) => !Fc.has(T[v[C.y * I + C.x].roomId]?.kind)), Ur = Hc.length ? Hc : zr;
+  if (nn && Ur.length > 0) {
+    const C = t.pick(Ur);
     if (!Ot.has(`${C.x},${C.y}`)) {
       Ot.add(`${C.x},${C.y}`);
       const B = s(), G = {
@@ -17359,7 +17359,7 @@ function jN(e, t, n, s, a = !1, o = 1, i = 0, r, l = [], c = !1, d, h = !0) {
         break;
       }
     }
-  let Ds, Kr = 0;
+  let Ds, Vr = 0;
   if ((a || e >= 2 && t.chance(0.45)) && t.pick(["flooded", "darkness", "swarm", "treasure", "haunted"]), Ds = r === void 0 ? void 0 : r ?? void 0, Ds) {
     if (Ds === "flooded") {
       for (let B = 0; B < v.length; B++)
@@ -17381,13 +17381,13 @@ function jN(e, t, n, s, a = !1, o = 1, i = 0, r, l = [], c = !1, d, h = !0) {
       });
     } else if (Ds === "swarm") {
       const C = Math.max(2, Math.round(ze * 0.35));
-      if (c) Kr = C;
+      if (c) Vr = C;
       else for (let G = 0; G < C; G++) {
         const ce = Yt();
         if (Ot.has(`${ce.x},${ce.y}`) || Us.has(v[ce.y * I + ce.x].roomId) || T[v[ce.y * I + ce.x].roomId]?.feature === "nest") continue;
         Ot.add(`${ce.x},${ce.y}`);
         const ne = St(t.weightedPick(he), s(), ce.x, ce.y, n);
-        ne.kind === "burning_fist" && kl(ne), ne.aiState = "wandering", Pt.push(ne);
+        ne.kind === "burning_fist" && wl(ne), ne.aiState = "wandering", Pt.push(ne);
       }
       const B = Te();
       Ye.push({
@@ -17419,7 +17419,7 @@ function jN(e, t, n, s, a = !1, o = 1, i = 0, r, l = [], c = !1, d, h = !0) {
         if (Ot.has(`${ce.x},${ce.y}`) || T[v[ce.y * I + ce.x].roomId]?.feature === "nest") continue;
         Ot.add(`${ce.x},${ce.y}`);
         const ne = St(t.weightedPick(he), s(), ce.x, ce.y, n);
-        ne.kind === "burning_fist" && kl(ne), es(ne, t.pick(["vampiric", "explosive", "swift", "shielded"])), Pt.push(ne);
+        ne.kind === "burning_fist" && wl(ne), es(ne, t.pick(["vampiric", "explosive", "swift", "shielded"])), Pt.push(ne);
       }
       const C = Te(), B = J(t.pick(["sword", "dirk", "hand_axe", "longsword", "mace"]), s(), { level: 1 });
       B.enchant = t.pick(["blazing", "chilling", "venomous", "shocking", "vampiric"]), Ye.push({ x: C.x, y: C.y, item: B });
@@ -17451,7 +17451,7 @@ function jN(e, t, n, s, a = !1, o = 1, i = 0, r, l = [], c = !1, d, h = !0) {
     away: ma
   });
   if (c) {
-    const C = pn.encounters.length > 0 ? 2 : 0, B = Math.max(0, Vs + Kr - ga - C);
+    const C = pn.encounters.length > 0 ? 2 : 0, B = Math.max(0, Vs + Vr - ga - C);
     ND({
       tiles: v,
       width: I,
@@ -17478,7 +17478,7 @@ function jN(e, t, n, s, a = !1, o = 1, i = 0, r, l = [], c = !1, d, h = !0) {
       patrolIds: pn.patrolIds,
       allocId: s,
       scaleRoleVariant: Hb,
-      makeStrayFist: kl
+      makeStrayFist: wl
     });
     for (const G of Pt)
       !G.isBoss && !G.isAlly && (G.exp = Math.max(1, Math.round(G.exp * 1.25)));
@@ -17510,7 +17510,7 @@ function jN(e, t, n, s, a = !1, o = 1, i = 0, r, l = [], c = !1, d, h = !0) {
     else if (C.kind === "elite_sanctum") {
       qe(v, I, B.x, B.y, y.Pedestal, C.id);
       const G = St(t.weightedPick(he), s(), B.x, B.y, n);
-      G.kind === "burning_fist" && kl(G), es(G, t.pick(["vampiric", "explosive", "swift", "shielded"])), G.name = `Champion ${G.name}`, G.aiState = "sleeping", Pt.push(G), co.push({
+      G.kind === "burning_fist" && wl(G), es(G, t.pick(["vampiric", "explosive", "swift", "shielded"])), G.name = `Champion ${G.name}`, G.aiState = "sleeping", Pt.push(G), co.push({
         id: s(),
         roomId: C.id,
         kind: "elite_sanctum",
@@ -17678,7 +17678,7 @@ function jN(e, t, n, s, a = !1, o = 1, i = 0, r, l = [], c = !1, d, h = !0) {
   const Do = [...ue, ...Nn];
   if (fn && (Do.push({ x: fn.x, y: fn.y }), fn.prisonerX !== void 0 && fn.prisonerY !== void 0 && Do.push({ x: fn.prisonerX, y: fn.prisonerY })), c) for (const C of pn.sconces ?? []) Do.push({ x: C.fx, y: C.fy });
   pn.explorer && Do.push({ x: pn.explorer.x, y: pn.explorer.y });
-  const Xr = l4({ late: c, tiles: v, width: I, height: M, floorSeed: i, region: u, rooms: T, entrance: K, exit: ye, enemies: Pt, groundItems: Ye, chests: $e, shrines: ja, allocId: s, reserved: Do }), Mi = [];
+  const Kr = l4({ late: c, tiles: v, width: I, height: M, floorSeed: i, region: u, rooms: T, entrance: K, exit: ye, enemies: Pt, groundItems: Ye, chests: $e, shrines: ja, allocId: s, reserved: Do }), Mi = [];
   if (e >= 3 && t.chance(Ds === "treasure" ? 0.35 : 0.18)) {
     const C = [];
     for (let B = 0; B < v.length; B++)
@@ -17717,7 +17717,7 @@ function jN(e, t, n, s, a = !1, o = 1, i = 0, r, l = [], c = !1, d, h = !0) {
     ambushes: pn.ambushes,
     encounters: pn.encounters,
     rituals: pn.rituals,
-    vignettes: Xr ? [Xr] : [],
+    vignettes: Kr ? [Kr] : [],
     ...$ ? { plan: { id: $.id, flow: $.flow, gates: $.gates } } : {},
     mimicDisguises: Mi,
     seed: 0
@@ -17767,7 +17767,7 @@ function BN(e) {
   const t = e.situation?.id === "choked_cellar" && e.rooms.find((n) => n.id === e.situation.roomId);
   return !t || G_(e, t);
 }
-function Dl(e, t, n, s) {
+function Ll(e, t, n, s) {
   const a = e, o = Object.keys(a), i = {};
   for (let r = 0; r < o.length; r++) {
     const l = o[r], c = a[l];
@@ -17784,13 +17784,13 @@ function Dl(e, t, n, s) {
       i[l] = d;
     } else c && typeof c == "object" ? i[l] = { ...c } : i[l] = c;
   }
-  if (n(), !(tr(e, t).valid && (!s || s(e)))) {
+  if (n(), !(er(e, t).valid && (!s || s(e)))) {
     for (const r of Object.keys(a)) delete a[r];
     Object.assign(e, i);
   }
 }
 function ON(e, t, n, s, a) {
-  const o = (i) => Dl(e, s, i);
+  const o = (i) => Ll(e, s, i);
   o(() => TR(e, t, n, hs(e))), o(() => {
     const i = x3(e, t, n);
     i.length && (e.stories = [...e.stories ?? [], ...i]);
@@ -17808,20 +17808,20 @@ function GN(e, t, n) {
       a % 1e3 / 1e3 >= PN / Math.max(1, n) || (s.item = J(Fb[(a >>> 10) % Fb.length], s.item.id));
     }
 }
-const fp = ["flooded", "darkness", "swarm", "treasure", "haunted"], qN = 3, YN = 1 / 12;
-function Sm(e, t, n) {
-  const s = new De((e ^ 133472541) >>> 0), a = s.next(), o = t >= 2 && a < 0.45 ? fp[s.int(0, fp.length - 1)] : void 0;
+const pp = ["flooded", "darkness", "swarm", "treasure", "haunted"], qN = 3, YN = 1 / 12;
+function Im(e, t, n) {
+  const s = new De((e ^ 133472541) >>> 0), a = s.next(), o = t >= 2 && a < 0.45 ? pp[s.int(0, pp.length - 1)] : void 0;
   if (!n)
     return !o && t >= qN && s.next() < YN ? "blackout" : o;
-  const i = fp.filter((r) => r !== o);
+  const i = pp.filter((r) => r !== o);
   return i[s.int(0, i.length - 1)];
 }
 function zN(e, t, n = 25) {
   if (e.depth >= n) return [];
   const s = e.depth + 1, a = us(s, n), o = [
-    { x: e.exit.x, y: e.exit.y, perilous: !1, boss: a, modifier: a ? void 0 : Sm(t, s, !1) }
+    { x: e.exit.x, y: e.exit.y, perilous: !1, boss: a, modifier: a ? void 0 : Im(t, s, !1) }
   ];
-  return e.regionExit && (o[0].regionExit = !0), e.perilousStairs && o.push({ x: e.perilousStairs.x, y: e.perilousStairs.y, perilous: !0, boss: !1, modifier: Sm(t, s, !0), ...e.regionExit ? { regionExit: !0 } : {} }), o;
+  return e.regionExit && (o[0].regionExit = !0), e.perilousStairs && o.push({ x: e.perilousStairs.x, y: e.perilousStairs.y, perilous: !0, boss: !1, modifier: Im(t, s, !0), ...e.regionExit ? { regionExit: !0 } : {} }), o;
 }
 function UN(e) {
   if (e.length < 2) return null;
@@ -17916,7 +17916,7 @@ function ZN(e, t, n, s) {
   for (const x of a)
     x.roomId === l.id && x.type === y.Floor && (x.type = y.Water, x.waterDepth = 2);
 }
-const oc = new Uint8Array(64), yh = new Uint8Array(64), o2 = new Uint8Array(64), i2 = new Uint8Array(64), r2 = new Uint8Array(64);
+const ac = new Uint8Array(64), gh = new Uint8Array(64), o2 = new Uint8Array(64), i2 = new Uint8Array(64), r2 = new Uint8Array(64);
 {
   const e = /* @__PURE__ */ new Set([
     y.Void,
@@ -17932,14 +17932,14 @@ const oc = new Uint8Array(64), yh = new Uint8Array(64), o2 = new Uint8Array(64),
   ]), t = /* @__PURE__ */ new Set([y.DoorLocked, y.DoorSecret, y.BossExitLocked]), n = /* @__PURE__ */ new Set([y.PushBlock, y.VaultGate, y.SealedDoor]);
   for (let s = 0; s < 64; s++) {
     const a = s;
-    e.has(a) || (yh[s] = 1, n.has(a) || (i2[s] = 1), t.has(a) || (oc[s] = 1, Se(a, !1) && (r2[s] = 1, a !== y.Lava && (o2[s] = 1))));
+    e.has(a) || (gh[s] = 1, n.has(a) || (i2[s] = 1), t.has(a) || (ac[s] = 1, Se(a, !1) && (r2[s] = 1, a !== y.Lava && (o2[s] = 1))));
   }
 }
-let br = new Int32Array(4096);
+let kr = new Int32Array(4096);
 function Va(e, t, n, s, a, o, i, r = -1) {
   const l = t * n, c = new Uint8Array(l);
-  br.length < l && (br = new Int32Array(l));
-  const d = br, h = a * t + s;
+  kr.length < l && (kr = new Int32Array(l));
+  const d = kr, h = a * t + s;
   c[h] = 1, d[0] = h;
   let u = 0, f = 1;
   if (i === void 0 && r < 0)
@@ -17986,8 +17986,8 @@ function Va(e, t, n, s, a, o, i, r = -1) {
 }
 function aa(e, t, n, s, a, o, i) {
   const r = t * n, l = new Uint8Array(r);
-  br.length < r && (br = new Int32Array(r));
-  const c = br, d = oc, h = a * t + s;
+  kr.length < r && (kr = new Int32Array(r));
+  const c = kr, d = ac, h = a * t + s;
   l[h] = 1, c[0] = h;
   const u = [];
   let f = 0, m = 1;
@@ -18012,7 +18012,7 @@ function QN(e, t, n) {
       (w === y.DoorClosed || w === y.DoorOpen || w === y.Floor || w === y.Grass) && i.push(m * a + g);
     }
   if (i.length === 0) return !1;
-  const r = new Set(i), l = (m, g) => m >= t.x && m < t.x + t.w && g >= t.y && g < t.y + t.h, c = Va(s, a, o, n.entrance.x, n.entrance.y, oc), d = Va(s, a, o, n.entrance.x, n.entrance.y, oc, r), h = Va(s, a, o, n.entrance.x, n.entrance.y, yh), u = Va(s, a, o, n.entrance.x, n.entrance.y, yh, r), f = (m, g) => {
+  const r = new Set(i), l = (m, g) => m >= t.x && m < t.x + t.w && g >= t.y && g < t.y + t.h, c = Va(s, a, o, n.entrance.x, n.entrance.y, ac), d = Va(s, a, o, n.entrance.x, n.entrance.y, ac, r), h = Va(s, a, o, n.entrance.x, n.entrance.y, gh), u = Va(s, a, o, n.entrance.x, n.entrance.y, gh, r), f = (m, g) => {
     const w = g * a + m;
     return l(m, g) || r.has(w) ? !1 : c[w] === 1 && !d[w] || h[w] === 1 && !u[w];
   };
@@ -18027,7 +18027,7 @@ function QN(e, t, n) {
   for (const m of i) s[m].type = y.SealedDoor;
   return !0;
 }
-const pp = /* @__PURE__ */ new Set([
+const mp = /* @__PURE__ */ new Set([
   "barricade_vault",
   "chasm_vault",
   "cursed_vault",
@@ -18036,11 +18036,11 @@ const pp = /* @__PURE__ */ new Set([
   "puzzle_vault",
   "treasure"
 ]);
-function tr(e, t = 25) {
-  const { width: n, height: s, tiles: a, entrance: o, exit: i, depth: r } = e, l = Va(a, n, s, o.x, o.y, oc);
+function er(e, t = 25) {
+  const { width: n, height: s, tiles: a, entrance: o, exit: i, depth: r } = e, l = Va(a, n, s, o.x, o.y, ac);
   if (us(r, t)) {
     const f = e.enemies.find((g) => g.isBoss);
-    return f ? l[f.y * n + f.x] ? Va(a, n, s, o.x, o.y, yh)[i.y * n + i.x] ? { valid: !0 } : { valid: !1, reason: `Boss exit not reachable on Floor ${r}` } : { valid: !1, reason: `Boss is not reachable from entrance on Floor ${r}` } : { valid: !1, reason: `Missing boss on Floor ${r}` };
+    return f ? l[f.y * n + f.x] ? Va(a, n, s, o.x, o.y, gh)[i.y * n + i.x] ? { valid: !0 } : { valid: !1, reason: `Boss exit not reachable on Floor ${r}` } : { valid: !1, reason: `Boss is not reachable from entrance on Floor ${r}` } : { valid: !1, reason: `Missing boss on Floor ${r}` };
   }
   const c = i.y * n + i.x;
   if (!l[c])
@@ -18063,7 +18063,7 @@ function tr(e, t = 25) {
   {
     const f = Va(a, n, s, o.x, o.y, i2);
     for (const m of e.rooms) {
-      if (pp.has(m.kind)) continue;
+      if (mp.has(m.kind)) continue;
       let g = 0, w = 0;
       for (let k = m.y; k < m.y + m.h; k++) for (let S = m.x; S < m.x + m.w; S++) {
         const b = k * n + S, x = a[b];
@@ -18083,11 +18083,11 @@ function tr(e, t = 25) {
       if (!f[m.y * n + m.x]) return { valid: !1, reason: "Ritual altar unreachable" };
     for (const m of e.groundItems) {
       const g = m.y * n + m.x, w = e.rooms[a[g].roomId];
-      if ((!w || !pp.has(w.kind)) && !f[g]) return { valid: !1, reason: `Item at ${m.x},${m.y} unreachable` };
+      if ((!w || !mp.has(w.kind)) && !f[g]) return { valid: !1, reason: `Item at ${m.x},${m.y} unreachable` };
     }
     for (const m of e.enemies) {
       const g = m.y * n + m.x, w = e.rooms[a[g].roomId];
-      if ((!w || !pp.has(w.kind)) && !f[g]) return { valid: !1, reason: `Enemy at ${m.x},${m.y} unreachable` };
+      if ((!w || !mp.has(w.kind)) && !f[g]) return { valid: !1, reason: `Enemy at ${m.x},${m.y} unreachable` };
     }
     for (const m of e.chests) {
       const g = a[m.y * n + m.x].roomId, w = g >= 0 ? e.rooms[g]?.kind : "standard";
@@ -18136,7 +18136,7 @@ function n6(e, t, n) {
   const o = s.pick([...a]);
   if (e.secondaryModifier = o, o === "haunted") {
     const i = e.enemies.find((r) => !r.isBoss && !r.isAlly && !r.isElite);
-    i && es(i, s.pick(gc));
+    i && es(i, s.pick(mc));
   } else if (o === "treasure") {
     const i = e.tiles.findIndex((r, l) => r.type === y.Floor && l !== e.entrance.y * e.width + e.entrance.x);
     i >= 0 && e.groundItems.push({
@@ -18146,10 +18146,10 @@ function n6(e, t, n) {
     });
   }
 }
-function kl(e) {
+function wl(e) {
   e.name = `Stray ${e.name}`, e.maxHp = e.hp = Math.round(e.maxHp * 0.45), e.minDmg = Math.round(e.minDmg * 0.5), e.maxDmg = Math.round(e.maxDmg * 0.5), e.exp = Math.round(e.exp * 0.8);
 }
-function Im(e, t) {
+function Mm(e, t) {
   return ha[e].foes(t);
 }
 const Ws = {
@@ -18210,25 +18210,25 @@ function i6(e, t) {
   const s = t.toLowerCase();
   return n === "ember" && (s.includes("fire") || s.includes("burn") || s.includes("flame") || s.includes("lava") || s.includes("explos") || s.includes("blazing")) || n === "frost" && (s.includes("frost") || s.includes("chill") || s.includes("ice") || s.includes("cold")) || n === "venom" && (s.includes("poison") || s.includes("venom") || s.includes("toxic") || s.includes("caustic") || s.includes("ooze") || s.includes("acid")) || n === "storm" && (s.includes("shock") || s.includes("lightning") || s.includes("spark") || s.includes("arc") || s.includes("thunder")) ? 0.5 : 1;
 }
-function Cr(e, t) {
+function Tr(e, t) {
   return new De(ve(`${e}|merchant|${t}`));
 }
-function Ud(e, t) {
+function zd(e, t) {
   return e.weightedPick(Object.entries(t).map(([n, s]) => ({ item: n, weight: s })));
 }
 function c2(e, t, n = 25, s = !0) {
-  const a = Cr(t, "who");
+  const a = Tr(t, "who");
   if (n === 10) {
     const l = Pe.shortRunShops[e];
-    return l ? { kind: Ud(a, l), wandering: !1 } : null;
+    return l ? { kind: zd(a, l), wandering: !1 } : null;
   }
   const o = Pe.shops[e];
-  if (o) return { kind: Ud(a, o), wandering: !1 };
+  if (o) return { kind: zd(a, o), wandering: !1 };
   const i = Pe.wandering;
   if (!s) return null;
-  if (a.chance(i.floors[e] ?? 0)) return { kind: Ud(a, i.kinds), wandering: !0 };
+  if (a.chance(i.floors[e] ?? 0)) return { kind: zd(a, i.kinds), wandering: !0 };
   const r = Pe.lampless;
-  return e >= r.from && Cr(t, "lampless").chance(r.chance) ? { kind: "lampless", wandering: !0 } : null;
+  return e >= r.from && Tr(t, "lampless").chance(r.chance) ? { kind: "lampless", wandering: !0 } : null;
 }
 function my(e, t) {
   const n = e.merchant;
@@ -18284,44 +18284,44 @@ function h2(e, t, n) {
   }
   return e === "arcanist" && s.push({ tpl: "keepers_charm" }), n.chance(Pe.strapChance[e]) && s.push({ tpl: "pack_strap" }), (e === "arcanist" || e === "curio") && n.chance(0.6) && s.push({ tpl: "stillglass_ward" }), (e === "arcanist" || e === "curio" || e === "peddler") && n.chance(0.5) && s.push({ tpl: "lampblack_salt" }), (e === "quartermaster" || e === "peddler") && s.push({ tpl: "vigil_candle" }), (e === "alchemist" || e === "peddler") && s.push({ tpl: "wick_cordial" }), s;
 }
-let bl = null;
-function pU() {
-  if (bl) return bl;
-  bl = {};
+let kl = null;
+function mU() {
+  if (kl) return kl;
+  kl = {};
   for (const e of Object.keys(Aa)) {
     const t = /* @__PURE__ */ new Set();
     for (let n = 2; n <= 24; n += 2) {
       for (const s of d2(e, n)) t.add(s.tpl);
       for (let s = 0; s < 40; s++) for (const a of h2(e, n, new De(n * 1e3 + s))) t.add(a.tpl);
     }
-    bl[e] = t;
+    kl[e] = t;
   }
-  return bl;
+  return kl;
 }
 function u6(e, t, n) {
   if (!n.chance(Pe.showpiece.chance[e])) return null;
-  const s = [...Pe.showpiece.tiers].reverse().find((i) => t >= i.from) ?? Pe.showpiece.tiers[0], a = Ud(n, s.weights);
+  const s = [...Pe.showpiece.tiers].reverse().find((i) => t >= i.from) ?? Pe.showpiece.tiers[0], a = zd(n, s.weights);
   return e === "quartermaster" || e === "alchemist" || e === "archivist" || (e === "curio" || e === "peddler" || e === "lampless") && n.chance(0.5) ? { tpl: n.pick(r6), showpiece: "epic" } : e === "arcanist" ? { tpl: n.pick([...Xn, ...Mn]), showpiece: a } : { tpl: n.pick(Xo(n.chance(0.5) ? "weapon" : "armor", t)), showpiece: a };
 }
-function ic(e = 0) {
+function oc(e = 0) {
   return Math.min(0.25, Math.max(0, e) * 0.04);
 }
-function vc(e, t) {
+function xc(e, t) {
   const n = e.shopHaggled, s = e.merchant?.reputation ?? 0;
-  return (e.merchant?.markup ?? 1) * (n === "success" ? Pe.buy.haggleWin : n === "fail" ? Pe.buy.haggleLose : 1) * (1 - ic(s));
+  return (e.merchant?.markup ?? 1) * (n === "success" ? Pe.buy.haggleWin : n === "fail" ? Pe.buy.haggleLose : 1) * (1 - oc(s));
 }
 function f6(e, t, n, s, a) {
   const o = J(e.tpl, t, { identified: !0, quantity: e.quantity ?? 1, level: e.pact ? 2 : 0, cursed: e.pact });
-  return e.showpiece ? sc(o, e.showpiece, a, { classic: n.classicGear }) : e.pact ? (o.rarity = "uncommon", o.value = Math.round(o.value * Mr.uncommon.valueMult), o.cursedKnown = !0, n.classicGear || m_(o, String(s))) : da(o, n.depth, "shop", s, { classic: n.classicGear }), e.pact || (o.cursed = !1), { item: o, ask: S4(o, { showpiece: !!e.showpiece, pact: e.pact }) * Math.max(1, e.quantity ?? 1) };
+  return e.showpiece ? nc(o, e.showpiece, a, { classic: n.classicGear }) : e.pact ? (o.rarity = "uncommon", o.value = Math.round(o.value * Ir.uncommon.valueMult), o.cursedKnown = !0, n.classicGear || m_(o, String(s))) : da(o, n.depth, "shop", s, { classic: n.classicGear }), e.pact || (o.cursed = !1), { item: o, ask: S4(o, { showpiece: !!e.showpiece, pact: e.pact }) * Math.max(1, e.quantity ?? 1) };
 }
 function u2(e, t, n) {
-  const s = e.merchant, a = Cr(t, `stock|${s.restocks}`), o = e.classicGear ? null : Cr(t, `echoes|${s.restocks}`), i = h2(s.kind, e.depth, a), r = o ? g4(i, s.kind, e.depth, o) : i, l = u6(s.kind, e.depth, a);
+  const s = e.merchant, a = Tr(t, `stock|${s.restocks}`), o = e.classicGear ? null : Tr(t, `echoes|${s.restocks}`), i = h2(s.kind, e.depth, a), r = o ? g4(i, s.kind, e.depth, o) : i, l = u6(s.kind, e.depth, a);
   o && l?.tpl.startsWith("artifact_") && (l.tpl = y4(s.kind, o) ?? l.tpl);
   const c = [
     ...n ? d2(s.kind, e.depth).map((g) => ({ ...g, staple: !0 })) : [],
     ...l ? [l] : [],
     ...r
-  ], d = s.slots.filter((g) => !e.shopItems.some((w) => w.x === g.x && w.y === g.y)), h = c.slice(0, Math.min(d.length, s.wandering ? Pe.wandering.wares : c.length)), u = h.map((g, w) => ({ w: g, i: w })).filter(({ w: g }) => !g.staple && !g.showpiece && !g.pact && g.tpl !== "pack_strap"), f = u.length ? a.pick(u).i : -1, m = vc(e);
+  ], d = s.slots.filter((g) => !e.shopItems.some((w) => w.x === g.x && w.y === g.y)), h = c.slice(0, Math.min(d.length, s.wandering ? Pe.wandering.wares : c.length)), u = h.map((g, w) => ({ w: g, i: w })).filter(({ w: g }) => !g.staple && !g.showpiece && !g.pact && g.tpl !== "pack_strap"), f = u.length ? a.pick(u).i : -1, m = xc(e);
   h.forEach((g, w) => {
     const { item: k, ask: S } = f6(g, `m${e.depth}r${s.restocks}_${w}_${(t >>> 0).toString(36)}`, e, t, a), b = Wt(S * m), x = { x: d[w].x, y: d[w].y, item: k, price: w === f ? Wt(S * m * Pe.buy.deal) : b };
     w === f && (x.isDeal = !0, x.originalPrice = b), g.staple && (x.staple = !0), g.showpiece && (x.showpiece = !0), e.shopItems.push(x);
@@ -18329,18 +18329,18 @@ function u2(e, t, n) {
 }
 function f2(e, t) {
   if (!Aa[e].services.includes("enchant")) return [];
-  const n = Cr(t, "enchants");
+  const n = Tr(t, "enchants");
   return [...n.shuffle([...k_]).slice(0, 3), ...n.shuffle([...ny]).slice(0, 2)];
 }
 function p2(e, t) {
   if (Aa[e].services.includes("attune"))
-    return Cr(t, "runes").shuffle(Object.keys(Ws)).slice(0, 2);
+    return Tr(t, "runes").shuffle(Object.keys(Ws)).slice(0, 2);
 }
 function m2(e) {
   const t = fs(e);
   return t.runes ?? (t.runes = p2(t.kind, e.seed)) ?? [];
 }
-function wh(e, t, n, s = !1) {
+function yh(e, t, n, s = !1) {
   const a = [], o = s ? 0 : 1, i = (c, d) => c >= t.x && d >= t.y && c < t.x + t.w && d < t.y + t.h, r = (c, d) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([h, u]) => {
     if (i(c + h, d + u)) return !1;
     const f = e.tiles[(d + u) * e.width + c + h]?.type;
@@ -18377,15 +18377,15 @@ function m6(e, t) {
   return a;
 }
 const g6 = 12;
-function Mm(e, t, n, s, a, o, i = !1) {
-  const r = wh(e, t, o, i).slice(0, a ? Pe.wandering.wares : g6);
+function Tm(e, t, n, s, a, o, i = !1) {
+  const r = yh(e, t, o, i).slice(0, a ? Pe.wandering.wares : g6);
   return e.merchant = { kind: s, slots: r, restocks: 0, tempers: 0, enchants: f2(s, n) }, a && (e.merchant.wandering = !0), e.merchant.runes = p2(s, n), e.shopItems = [], u2(e, n, !0), e.merchant;
 }
 function fs(e) {
   if (e.merchant) return e.merchant;
   const t = Pe.shops[e.depth] ? c2(e.depth, e.seed).kind : "quartermaster", n = e.rooms.find((a) => a.kind === "shop"), s = e.shopItems.map((a) => ({ x: a.x, y: a.y }));
   if (n)
-    for (const a of wh(e, n)) s.length < 9 && !s.some((o) => o.x === a.x && o.y === a.y) && s.push(a);
+    for (const a of yh(e, n)) s.length < 9 && !s.some((o) => o.x === a.x && o.y === a.y) && s.push(a);
   for (const a of e.shopItems) ["potion_healing", "oil_flask", "ration"].includes(a.item.templateId) && (a.staple = !0);
   return e.merchant = { kind: t, slots: s, restocks: 0, tempers: 0, enchants: f2(t, e.seed) };
 }
@@ -18393,7 +18393,7 @@ function y6(e) {
   const t = fs(e);
   t.restocks++, e.shopItems = e.shopItems.filter((n) => n.staple || n.held), u2(e, e.seed, !1);
 }
-function Tm(e, t) {
+function Cm(e, t) {
   if (e.merchant) {
     e.merchant.markup = t;
     for (const n of e.shopItems)
@@ -18405,7 +18405,7 @@ function Ob(e, t) {
   const n = e.merchant.reputation ?? 0;
   if (n === t) return;
   e.merchant.reputation = t;
-  const s = 1 - ic(n), a = 1 - ic(t);
+  const s = 1 - oc(n), a = 1 - oc(t);
   if (s <= 0) return;
   const o = a / s;
   for (const i of e.shopItems)
@@ -18423,7 +18423,7 @@ function k6(e) {
     line: `${t.icon} ${t.name}: ${t.greeting}${s ? ` On the centre table lies ${s}.` : ""}`
   };
 }
-const Wb = () => ({ met: [], marks: [], due: [] }), Pa = ["sewers", "prison", "caves", "metropolis", "halls"], gy = 40, yy = 60, wy = 30, ky = 18, by = 12, xy = 0.2, g2 = 160, vy = 90, _y = (e) => 20 + e * 4, Sy = (e) => 40 + e * 6, kh = (e) => 20 + e * 5, y2 = (e) => 70 + e * 12, w2 = [
+const Wb = () => ({ met: [], marks: [], due: [] }), Pa = ["sewers", "prison", "caves", "metropolis", "halls"], gy = 40, yy = 60, wy = 30, ky = 18, by = 12, xy = 0.2, g2 = 160, vy = 90, _y = (e) => 20 + e * 4, Sy = (e) => 40 + e * 6, wh = (e) => 20 + e * 5, y2 = (e) => 70 + e * 12, w2 = [
   {
     id: "chained_man",
     name: "The Chained Man",
@@ -18708,7 +18708,7 @@ const Wb = () => ({ met: [], marks: [], due: [] }), Pa = ["sewers", "prison", "c
       { id: "deeper", label: "Go on", costs: "What it costs you grows, and nobody will come to end it.", gives: "What it gives you grows." }
     ]
   }
-], Or = (e) => w2.find((t) => t.id === e), b6 = {
+], Br = (e) => w2.find((t) => t.id === e), b6 = {
   "chained_man:free": { mark: "freed", id: "freed_man" },
   "chained_man:rob": { mark: "robbed", id: "collector" },
   "cold_camp:bury": { mark: "buried" },
@@ -18730,12 +18730,12 @@ function _6(e) {
 }
 function S6(e, t) {
   const n = _6(t);
-  !n || !e.merchant || e.merchant.word || (e.merchant.word = n, Tm(e, v6[n]));
+  !n || !e.merchant || e.merchant.word || (e.merchant.word = n, Cm(e, v6[n]));
 }
 const I6 = 0.36;
 function M6(e, t, n, s) {
   if (e.meeting || e.depth < 2 || us(e.depth, s)) return;
-  const a = new De(ve(`${n}:meeting:${e.depth}`)), o = a.chance(I6), i = t.due.filter((f) => f.from <= e.depth).map((f) => Or(f.id)).filter(Boolean);
+  const a = new De(ve(`${n}:meeting:${e.depth}`)), o = a.chance(I6), i = t.due.filter((f) => f.from <= e.depth).map((f) => Br(f.id)).filter(Boolean);
   let r = i;
   if (!i.length) {
     if (!o || t.last === e.depth - 1 || H_(e) > F_) return;
@@ -18757,7 +18757,7 @@ function M6(e, t, n, s) {
     e.stories = g?.filter((b) => b.roomId !== m.id);
     const w = hs(e);
     e.stories = g;
-    const k = (b) => ({ id: f.id, entry: f.entry, regions: [...f.regions], line: f.line, props: [{ k: "focal", at: "center" }, ...b] }), S = tc(e, m, k(f.props), w, a) ?? tc(e, m, k([]), w, a);
+    const k = (b) => ({ id: f.id, entry: f.entry, regions: [...f.regions], line: f.line, props: [{ k: "focal", at: "center" }, ...b] }), S = ec(e, m, k(f.props), w, a) ?? ec(e, m, k([]), w, a);
     if (!(!S || ki(e, m).some((b) => Math.max(Math.abs(b.x - S.x), Math.abs(b.y - S.y)) <= 1)) && !(e.tiles[S.y * l + S.x].type !== y.Floor || e.enemies.some((b) => b.x === S.x && b.y === S.y)) && Hn(e, e.entrance.x, e.entrance.y, [{ x: S.x, y: S.y }], y.Statue)) {
       m.story = f.id, g && (e.stories = g.filter((b) => b.roomId !== m.id)), e.meeting = { id: f.id, x: S.x, y: S.y, roomId: m.id, props: S.props.slice(1), ...f.falseText && a.chance(0.35) ? { false: !0 } : {} }, t.met.push(f.id), t.due = t.due.filter((b) => b.id !== f.id), t.last = e.depth;
       return;
@@ -18797,10 +18797,10 @@ function A6(e, t, n) {
   const s = C6(e, t, n);
   return s ? s.length : 1 / 0;
 }
-const $6 = 1, mp = ["Ansel", "Berit", "Cael", "Dorrin", "Edda", "Fenn", "Gisla", "Hale", "Isolt", "Joren", "Kestrel", "Liesel", "Maren", "Nils", "Orla", "Perrin", "Quill", "Runa", "Sabe", "Tove", "Ulric", "Vesna", "Wren", "Yorick", "Zofia", "Aldous", "Brida", "Corvin", "Dagny", "Emeric"], Gb = ["Ashdown", "Bellwether", "Candlish", "Dray", "Emberley", "Farrow", "Greaves", "Hollin", "Ironmonger", "Kettering", "Lampwright", "Marrow", "Nightingale", "Oakes", "Pike", "Quarry", "Rushlight", "Sallow", "Tallowby", "Underhill", "Vane", "Wickham", "Yarrow", "Cinderford", "Thorne"];
+const $6 = 1, gp = ["Ansel", "Berit", "Cael", "Dorrin", "Edda", "Fenn", "Gisla", "Hale", "Isolt", "Joren", "Kestrel", "Liesel", "Maren", "Nils", "Orla", "Perrin", "Quill", "Runa", "Sabe", "Tove", "Ulric", "Vesna", "Wren", "Yorick", "Zofia", "Aldous", "Brida", "Corvin", "Dagny", "Emeric"], Gb = ["Ashdown", "Bellwether", "Candlish", "Dray", "Emberley", "Farrow", "Greaves", "Hollin", "Ironmonger", "Kettering", "Lampwright", "Marrow", "Nightingale", "Oakes", "Pike", "Quarry", "Rushlight", "Sallow", "Tallowby", "Underhill", "Vane", "Wickham", "Yarrow", "Cinderford", "Thorne"];
 function k2(e) {
   const t = ve(`name:${e}`) >>> 0;
-  return `${mp[t % mp.length]} ${Gb[Math.floor(t / mp.length) % Gb.length]}`;
+  return `${gp[t % gp.length]} ${Gb[Math.floor(t / gp.length) % Gb.length]}`;
 }
 function b2(e) {
   return {
@@ -18822,7 +18822,7 @@ function b2(e) {
     finds: []
   };
 }
-const Vo = (e) => typeof e == "number" && Number.isFinite(e) && e > 0 ? Math.floor(e) : 0, gp = (e, t) => Array.isArray(e) ? e.filter((n) => typeof n == "string").slice(0, t) : [], qb = (e) => e && typeof e == "object" && !Array.isArray(e) ? Object.fromEntries(Object.entries(e).map(([t, n]) => [t, Vo(n)]).filter(([, t]) => t > 0)) : {};
+const Vo = (e) => typeof e == "number" && Number.isFinite(e) && e > 0 ? Math.floor(e) : 0, yp = (e, t) => Array.isArray(e) ? e.filter((n) => typeof n == "string").slice(0, t) : [], qb = (e) => e && typeof e == "object" && !Array.isArray(e) ? Object.fromEntries(Object.entries(e).map(([t, n]) => [t, Vo(n)]).filter(([, t]) => t > 0)) : {};
 function L6(e, t) {
   const n = b2(t);
   if (!e || typeof e != "object") return n;
@@ -18833,8 +18833,8 @@ function L6(e, t) {
     deeds: qb(s.deeds),
     firsts: (Array.isArray(s.firsts) ? s.firsts : []).filter((a) => a && typeof a.id == "string" && Number.isFinite(a.depth) && Number.isFinite(a.turn)).slice(0, 40),
     kills: qb(s.kills),
-    dodged: gp(s.dodged, 80),
-    gear: gp(s.gear, 80),
+    dodged: yp(s.dodged, 80),
+    gear: yp(s.gear, 80),
     goldSpent: Vo(s.goldSpent),
     frayed: Vo(s.frayed),
     fractured: Vo(s.fractured),
@@ -18843,7 +18843,7 @@ function L6(e, t) {
     guttered: Vo(s.guttered),
     sanityLow: typeof s.sanityLow == "number" ? Math.max(0, Math.min(100, s.sanityLow)) : 100,
     sanityByFloor: (Array.isArray(s.sanityByFloor) ? s.sanityByFloor : []).filter((a) => Array.isArray(a) && a.length === 2 && a.every(Number.isFinite)).slice(-30),
-    finds: gp(s.finds, 10)
+    finds: yp(s.finds, 10)
   };
 }
 function Ya(e, t, n) {
@@ -18917,7 +18917,7 @@ function j6(e, t, n) {
   a && a[0] === n.depth ? a[1] = Math.min(a[1], s) : (e.sanityByFloor.push([n.depth, s]), e.sanityByFloor.length > 30 && e.sanityByFloor.shift());
 }
 const F6 = 60;
-function Wr(e) {
+function Or(e) {
   const t = e.chronicle, n = { ...t?.deeds ?? {} }, s = (i, r) => {
     n[i] = (n[i] ?? 0) + r;
   }, a = (i, r) => {
@@ -18932,7 +18932,7 @@ function H6(e) {
   return {
     torch: Zn(e) ? "out" : t === "doused" ? "doused" : t === "low" ? "low" : "burning",
     sanity: Math.round(yt(e)),
-    hungry: ou(e) === "starving",
+    hungry: iu(e) === "starving",
     healing: e.inventory.filter((n) => n.templateId === "potion_healing" && n.identified)
   };
 }
@@ -18966,28 +18966,28 @@ const x2 = {
 }, B6 = 5, O6 = 4, W6 = 3;
 function P6(e) {
   const t = { flame: 0, dark: 0, rest: 0 };
-  for (const [n, s] of Object.entries(Wr(e))) {
+  for (const [n, s] of Object.entries(Or(e))) {
     const a = x2[n];
     a && (t[a.way] += Math.min(a.cap, s * a.each));
   }
   return t;
 }
-function gu(e) {
+function yu(e) {
   const t = P6(e);
   if (Math.min(t.flame, t.dark) >= O6 && Math.abs(t.flame - t.dark) <= W6 && t.flame + t.dark > t.rest * 1.5) return "balance";
   const s = Math.max(t.flame, t.dark, t.rest);
   return s < B6 ? null : t.rest === s ? "rest" : t.dark === s ? "dark" : "flame";
 }
 const G6 = { flame: "rekindled", dark: "long_dark", rest: "last_verse", balance: "tenth_watch" };
-function bh(e) {
+function kh(e) {
   return e >= 25;
 }
 function q6(e, t, n) {
   if (e.ascending) return "homecoming";
-  const s = n === "return" && bh(t) ? gu(e) : null;
+  const s = n === "return" && kh(t) ? yu(e) : null;
   return s ? G6[s] : "daylight";
 }
-const xh = {
+const bh = {
   rekindled: {
     id: "rekindled",
     title: "The Lamps Relit",
@@ -19072,7 +19072,7 @@ const xh = {
     ],
     memory: "You came out alive with the Crown under your arm. What it was cut from is still down there."
   }
-}, mU = Object.keys(xh), _c = (e) => typeof e == "string" && e in xh, Y6 = {
+}, gU = Object.keys(bh), vc = (e) => typeof e == "string" && e in bh, Y6 = {
   title: "A Shorter Road",
   epigraph: "The stair went on. You did not.",
   scene: [
@@ -19083,7 +19083,7 @@ const xh = {
   memory: "You came home early with a crown to show for it. The stair went on without you."
 };
 function z6(e, t) {
-  return e === "daylight" && !bh(t) ? { ...xh.daylight, ...Y6 } : xh[e];
+  return e === "daylight" && !kh(t) ? { ...bh.daylight, ...Y6 } : bh[e];
 }
 const U6 = {
   flame: "There is a hollow in the rock the size of the Crown. Every lamp you lit on the way down seems to be waiting on what you do next.",
@@ -19097,7 +19097,7 @@ const U6 = {
   balance: ["Your shadow and your light seem to have come to an arrangement.", "The flame burns low and does not mind. Neither do you.", "You catch yourself walking along the exact edge of the torchlight."]
 };
 function X6(e, t) {
-  const n = gu(e);
+  const n = yu(e);
   if (!n) return null;
   const s = K6[n];
   return s[Math.max(0, t - 1) % s.length];
@@ -19112,7 +19112,7 @@ function Z6(e, t) {
     }
   }
 }
-const Q6 = 2400, J6 = 3, ej = (e, t) => e.floors.filter((n) => n.region === t).reduce((n, s) => n + (s.questNpc?.rewardClaimed ? 1 : 0) + (s.explorer?.state === "helped" ? 1 : 0), 0), Yb = (e, t) => e.floors.some((n) => n.stories?.some((s) => s.id === t && s.room?.done)), xl = (e, ...t) => t.some((n) => (e.deeds[n] ?? 0) > 0), Cm = [
+const Q6 = 2400, J6 = 3, ej = (e, t) => e.floors.filter((n) => n.region === t).reduce((n, s) => n + (s.questNpc?.rewardClaimed ? 1 : 0) + (s.explorer?.state === "helped" ? 1 : 0), 0), Yb = (e, t) => e.floors.some((n) => n.stories?.some((s) => s.id === t && s.room?.done)), bl = (e, ...t) => t.some((n) => (e.deeds[n] ?? 0) > 0), Am = [
   {
     id: "sluice_open",
     boss: "mire_sovereign",
@@ -19141,7 +19141,7 @@ const Q6 = 2400, J6 = 3, ej = (e, t) => e.floors.filter((n) => n.region === t).r
     label: "Come to relieve him",
     said: 'Vex looks past your blade, at your lantern. Somebody has been relighting the watch lamps. "Is it... the relief?"',
     text: "You kept the watch’s lamps or finished its work. In his last stage one flame won’t go out, and if every sconce in the yard burns he will stand down.",
-    met: (e) => Yb(e, "the_night_shift") || xl(e, "vigil_lamp", "wick_shrine")
+    met: (e) => Yb(e, "the_night_shift") || bl(e, "vigil_lamp", "wick_shrine")
   },
   {
     id: "dark_told_him",
@@ -19151,7 +19151,7 @@ const Q6 = 2400, J6 = 3, ej = (e, t) => e.floors.filter((n) => n.region === t).r
     label: "The dark told him",
     said: "You have walked a long way without a light, and the dark talks. He was waiting: one sconce is already out.",
     text: "You kept company with the dark on the way down. He begins with one sconce put out.",
-    met: (e) => xl(e, "walked_dark", "veiled_door", "veiled_shrine", "veiled_peddler", "hollow_met")
+    met: (e) => bl(e, "walked_dark", "veiled_door", "veiled_shrine", "veiled_peddler", "hollow_met")
   },
   {
     id: "ringed_flame",
@@ -19161,7 +19161,7 @@ const Q6 = 2400, J6 = 3, ej = (e, t) => e.floors.filter((n) => n.region === t).r
     label: "It knows the ringed flame",
     said: "It sees the mark of the Wick on you and stops, half risen, trying to remember. Its core is already running hot.",
     text: "You served the Wick who built it, or learned how it was drawn. It overheats a blow sooner the first time.",
-    met: (e) => Yb(e, "colossus_workshop") || xl(e, "wick_shrine", "ritual")
+    met: (e) => Yb(e, "colossus_workshop") || bl(e, "wick_shrine", "ritual")
   },
   {
     id: "borrowed_fire",
@@ -19171,7 +19171,7 @@ const Q6 = 2400, J6 = 3, ej = (e, t) => e.floors.filter((n) => n.region === t).r
     label: "Drawn to a borrowed fire",
     said: "Something in you is burning that is not oil, and its crystals sing to it.",
     text: "You took a flame that was not yours, or gave the stone your name. It charges sooner when you keep away.",
-    met: (e) => xl(e, "kept_flame", "singing_stone") || e.floors.some((t) => t.strange?.done && t.strange.id === "glass_flame")
+    met: (e) => bl(e, "kept_flame", "singing_stone") || e.floors.some((t) => t.strange?.done && t.strange.id === "glass_flame")
   },
   {
     id: "laid_to_rest",
@@ -19181,7 +19181,7 @@ const Q6 = 2400, J6 = 3, ej = (e, t) => e.floors.filter((n) => n.region === t).r
     label: "The dead stay down",
     said: "He calls the roll of his court, and there are gaps in the answer. You laid some of them to rest.",
     text: "You finished what the dead had left undone. Fewer of his retainers will rise for him.",
-    met: (e) => xl(e, "last_verse", "choir_circle") || (e.deeds.lair_terror ?? 0) >= 2
+    met: (e) => bl(e, "last_verse", "choir_circle") || (e.deeds.lair_terror ?? 0) >= 2
   },
   {
     id: "full_purse",
@@ -19256,7 +19256,7 @@ const Q6 = 2400, J6 = 3, ej = (e, t) => e.floors.filter((n) => n.region === t).r
     text: "It was told you were coming. It draws you in sooner when you keep away.",
     met: () => !1
   }
-], tj = Object.fromEntries(Cm.map((e) => [e.id, e]));
+], tj = Object.fromEntries(Am.map((e) => [e.id, e]));
 function Sa(e, t) {
   return e.ties?.ids.includes(t) ?? !1;
 }
@@ -19264,12 +19264,12 @@ function v2(e) {
   return e.ties?.woke ? e.ties.ids.map((t) => tj[t]).filter(Boolean) : [];
 }
 function nj(e, t) {
-  return { deeds: Wr(e), lean: gu(e), floors: Object.values(e.floors ?? {}).filter(Boolean), purse: t };
+  return { deeds: Or(e), lean: yu(e), floors: Object.values(e.floors ?? {}).filter(Boolean), purse: t };
 }
 function sj(e, t, n = !1) {
   const s = [];
-  n && s.push(...Cm.filter((a) => a.boss === e && a.side === "cost").slice(0, 1));
-  for (const a of Cm) a.boss === e && !s.some((o) => o.side === a.side) && a.met(t) && s.push(a);
+  n && s.push(...Am.filter((a) => a.boss === e && a.side === "cost").slice(0, 1));
+  for (const a of Am) a.boss === e && !s.some((o) => o.side === a.side) && a.met(t) && s.push(a);
   return s.map((a) => a.id);
 }
 const Fs = (e, t) => typeof e == "number" ? e : e[Math.max(0, Math.min(2, t - 1))];
@@ -19296,7 +19296,7 @@ function zb(e) {
     }
   return n;
 }
-function Ar(e) {
+function Cr(e) {
   const t = Ts(e);
   return (e.sconces ?? []).filter((n) => !t || n.roomId === t.id);
 }
@@ -19304,8 +19304,8 @@ function Za(e, t, n) {
   const { band: s } = qs(e, t, n);
   return s === "steady" || s === "warm";
 }
-function yp(e, t, n, s, a, o) {
-  return st(e, t, n, s, a, o + 1) && kg(e, t, n, s, a);
+function wp(e, t, n, s, a, o) {
+  return st(e, t, n, s, a, o + 1) && bg(e, t, n, s, a);
 }
 function aj(e, t, n, s, a, o, i = !1) {
   const r = [], l = Math.abs(s - t), c = Math.abs(a - n);
@@ -19336,14 +19336,14 @@ function _2(e, t, n = !1) {
   switch (t.k) {
     case "ring": {
       const c = Fs(t.r, i), d = [];
-      for (let h = a.y - c; h <= a.y + c; h++) for (let u = a.x - c; u <= a.x + c; u++) (u !== a.x || h !== a.y) && r(u, h) && yp(s, a.x, a.y, u, h, c) && d.push({ x: u, y: h });
+      for (let h = a.y - c; h <= a.y + c; h++) for (let u = a.x - c; u <= a.x + c; u++) (u !== a.x || h !== a.y) && r(u, h) && wp(s, a.x, a.y, u, h, c) && d.push({ x: u, y: h });
       return l(d, c);
     }
     case "ray":
       return aj(s, a.x, a.y, o.x, o.y, Fs(t.len, i), n);
     case "lane": {
       if (!oj(o.x - a.x, o.y - a.y)) return null;
-      const c = Zd(s, a.x, a.y, o.x, o.y, Fs(t.len, i)), d = c.findIndex((h) => Ft(E(s, h.x, h.y).type));
+      const c = Xd(s, a.x, a.y, o.x, o.y, Fs(t.len, i)), d = c.findIndex((h) => Ft(E(s, h.x, h.y).type));
       return d < 0 ? c : c.slice(0, n && E(s, c[d].x, c[d].y).type === y.Pillar ? d + 1 : d);
     }
     case "fan": {
@@ -19351,7 +19351,7 @@ function _2(e, t, n = !1) {
       for (let m = a.y - c; m <= a.y + c; m++)
         for (let g = a.x - c; g <= a.x + c; g++) {
           const w = g - a.x, k = m - a.y;
-          !w && !k || (w * h + k * u) / (Math.hypot(w, k) * f) < 0.64 || r(g, m) && yp(s, a.x, a.y, g, m, c) && d.push({ x: g, y: m });
+          !w && !k || (w * h + k * u) / (Math.hypot(w, k) * f) < 0.64 || r(g, m) && wp(s, a.x, a.y, g, m, c) && d.push({ x: g, y: m });
         }
       return d;
     }
@@ -19368,7 +19368,7 @@ function _2(e, t, n = !1) {
     }
     case "gaze": {
       const c = Fs(t.r, i);
-      return zb(s).filter((d) => (d.x !== a.x || d.y !== a.y) && N(d.x, d.y, a.x, a.y) <= c && yp(s, a.x, a.y, d.x, d.y, c));
+      return zb(s).filter((d) => (d.x !== a.x || d.y !== a.y) && N(d.x, d.y, a.x, a.y) <= c && wp(s, a.x, a.y, d.x, d.y, c));
     }
     case "water":
       return ns(s, [y.Water]).filter((c) => N(c.x, c.y, a.x, a.y) <= Fs(t.r, i));
@@ -19376,7 +19376,7 @@ function _2(e, t, n = !1) {
       return zb(s).filter((c) => N(c.x, c.y, o.x, o.y) <= Fs(t.r, i) && !Za(s, c.x, c.y));
   }
 }
-const S2 = 3, I2 = 0.1, Ub = 2, El = 4, Am = 3, ij = 15, rj = 10;
+const S2 = 3, I2 = 0.1, Ub = 2, Dl = 4, $m = 3, ij = 15, rj = 10;
 function Zt(e, t, n = 0) {
   const s = e.tally ?? (e.tally = {});
   return s[t] = (s[t] ?? 0) + n;
@@ -19400,7 +19400,7 @@ function T2(e, t) {
   }
   return n;
 }
-function $r(e, t) {
+function Ar(e, t) {
   const n = e.enemy.bossPhase ?? 1, s = { id: t.id, name: t.name, why: null, tiles: [], turns: 0 }, a = (r) => ({ ...s, why: r });
   if ((e.enemy.tally?.[`rest_${t.id}`] ?? 0) > 0) return a(`resting (${e.enemy.tally[`rest_${t.id}`]})`);
   if (!t.blind && !e.canSeeHero) return a("no view of the hero");
@@ -19414,7 +19414,7 @@ function $r(e, t) {
   return s.turns = Math.max(Fs(t.warn, n), i), i > S2 ? { ...s, why: Number.isFinite(i) ? `takes ${i} turns to leave` : "no way off the marks" } : s;
 }
 function cj(e, t, n) {
-  return t.rotation[(e.enemy.bossPhase ?? 1) - 1].map((s) => $r(e, n[s]));
+  return t.rotation[(e.enemy.bossPhase ?? 1) - 1].map((s) => Ar(e, n[s]));
 }
 function C2(e, t, n, s, a) {
   const o = e.enemy.bossPhase ?? 1;
@@ -19423,7 +19423,7 @@ function C2(e, t, n, s, a) {
   for (const r of t.pairs?.[n.id] ?? []) {
     const l = a[r.with];
     if (!l || l.now || r.late && o < 3) continue;
-    const c = $r(e, { ...l, arena: !0 });
+    const c = Ar(e, { ...l, arena: !0 });
     if (c.why !== null) continue;
     const d = [...new Map([...s.tiles, ...c.tiles].map((u) => [u.y * i + u.x, u])).values()];
     if (d.length === s.tiles.length) continue;
@@ -19433,7 +19433,7 @@ function C2(e, t, n, s, a) {
   }
   return null;
 }
-function vh(e, t, n, s) {
+function xh(e, t, n, s) {
   const a = e.enemy;
   t.rest && Zt(a, `rest_${t.id}`, t.rest), s?.a.rest && Zt(a, `rest_${s.a.id}`, s.a.rest);
   const o = s?.all ?? n.tiles, i = s?.turns ?? n.turns, r = s ? `${t.name} and ${s.a.name}` : t.name, l = s?.counter ?? t.counter;
@@ -19492,7 +19492,7 @@ function Kb(e, t, n, s, a) {
           for (const [m, g] of c) g > 0 && Q(m.hero.statuses, f.kind, f.turns, f.power, i.name);
         break;
       case "push":
-        for (const [m, g] of c) g > 0 && jm(e, m, h, u, Math.min(g, m.hero.maxHp * 0.3));
+        for (const [m, g] of c) g > 0 && Fm(e, m, h, u, Math.min(g, m.hero.maxHp * 0.3));
         break;
       case "pull": {
         const m = n.find((g) => N(g.x, g.y, i.x, i.y) === 1);
@@ -19516,12 +19516,12 @@ function Kb(e, t, n, s, a) {
         break;
       case "wreck": {
         let m = 0;
-        for (const g of n) $m(e, g.x, g.y) && m++;
+        for (const g of n) Lm(e, g.x, g.y) && m++;
         m && e.cb.addLog(`🪨 ${m === 1 ? "A pillar comes" : `${m} pillars come`} down. That cover is gone.`, "danger");
         break;
       }
       case "snuff": {
-        const m = Ar(o).filter((g) => g.lit && Ps(n, g.fx, g.fy));
+        const m = Cr(o).filter((g) => g.lit && Ps(n, g.fx, g.fy));
         for (const g of m) Iy(e, g);
         m.length && e.cb.addLog(`🌑 ${i.name} puts out ${m.length === 1 ? "a sconce" : `${m.length} sconces`}. Touch the wall there to light it again.`, "danger");
         break;
@@ -19532,7 +19532,7 @@ function Kb(e, t, n, s, a) {
           if (m = g, bs(e, g.x, g.y) || Cs(o, g.x, g.y, i.id) || !To(o, g.x, g.y)) break;
           i.x = g.x, i.y = g.y;
         }
-        (i.x !== h || i.y !== u) && r.emit({ type: "actor_moved", actorId: i.id, fromX: h, fromY: u, toX: i.x, toY: i.y }), m && E(o, m.x, m.y)?.type === y.Pillar && N(i.x, i.y, m.x, m.y) <= 1 && ($m(e, m.x, m.y), i.recoveryTurns = Math.max(i.recoveryTurns ?? 0, f.stun), Zt(i, "crashed", 1), e.cb.addLog(`🪨 ${i.name} runs headlong into the pillar! It is stunned for ${f.stun} turns.`, "positive"));
+        (i.x !== h || i.y !== u) && r.emit({ type: "actor_moved", actorId: i.id, fromX: h, fromY: u, toX: i.x, toY: i.y }), m && E(o, m.x, m.y)?.type === y.Pillar && N(i.x, i.y, m.x, m.y) <= 1 && (Lm(e, m.x, m.y), i.recoveryTurns = Math.max(i.recoveryTurns ?? 0, f.stun), Zt(i, "crashed", 1), e.cb.addLog(`🪨 ${i.name} runs headlong into the pillar! It is stunned for ${f.stun} turns.`, "positive"));
         break;
       }
       case "burst":
@@ -19554,12 +19554,12 @@ function Kb(e, t, n, s, a) {
         break;
     }
 }
-function $m(e, t, n) {
+function Lm(e, t, n) {
   const s = E(e.floor, t, n);
   return s?.type !== y.Pillar ? !1 : (s.type = y.Floor, e.events.emit({ type: "explosion", x: t, y: n, radius: 1, color: "#a8a29e" }), !0);
 }
-function md(e, t) {
-  return ns(e.floor, [y.Pillar]).sort((s, a) => N(s.x, s.y, e.enemy.x, e.enemy.y) - N(a.x, a.y, e.enemy.x, e.enemy.y) || s.y - a.y || s.x - a.x).slice(0, t).filter((s) => $m(e, s.x, s.y)).length;
+function pd(e, t) {
+  return ns(e.floor, [y.Pillar]).sort((s, a) => N(s.x, s.y, e.enemy.x, e.enemy.y) - N(a.x, a.y, e.enemy.x, e.enemy.y) || s.y - a.y || s.x - a.x).slice(0, t).filter((s) => Lm(e, s.x, s.y)).length;
 }
 function Iy(e, t) {
   t.lit = !1, t.snuffed = !0, e.events.emit({ type: "sconce_snuffed", x: t.fx, y: t.fy });
@@ -19587,7 +19587,7 @@ function fj(e) {
   for (const n of [...e.floor.enemies])
     !n.lightBane || n.hp <= 0 || n.isAlly || !Za(e.floor, n.x, n.y) || (e.events.emit({ type: "explosion", x: n.x, y: n.y, radius: 0, color: "#fde68a" }), e.cb.damageEnemy(n, Math.max(1, Math.ceil(n.maxHp * uj)), "light"), n.hp <= 0 && e.cb.addLog(`🕯️ ${n.name} burns away in the light.`, "positive"));
 }
-function Lm(e, t) {
+function Dm(e, t) {
   return ns(e.floor).filter((n) => !bs(e, n.x, n.y) && !Cs(e.floor, n.x, n.y) && (E(e.floor, n.x, n.y)?.fire ?? 0) <= 0 && t(n));
 }
 const Xb = (e, t, n, s) => Math.max(Math.abs(e - n), Math.abs(t - s));
@@ -19595,7 +19595,7 @@ function Os(e) {
   return e.kind ?? "slay";
 }
 function Zb(e) {
-  return Nr[e.targetKind]?.name ?? e.targetKind.replace(/_/g, " ");
+  return Rr[e.targetKind]?.name ?? e.targetKind.replace(/_/g, " ");
 }
 function pj(e) {
   switch (Os(e)) {
@@ -19613,7 +19613,7 @@ function pj(e) {
       return `Slay a ${Zb(e)} on this floor.`;
   }
 }
-function Dm(e, t, n) {
+function Em(e, t, n) {
   switch (Os(e)) {
     case "fetch":
       return n.some((s) => s.questId === e.id);
@@ -19628,7 +19628,7 @@ function Dm(e, t, n) {
   }
 }
 function mj(e, t, n) {
-  return e.accepted = !0, Dm(e, t, n) && (e.completed = !0), e.completed ? `${e.npcName}: "You've already done it! Choose your reward."` : `${e.npcName}: "${pj(e)}"`;
+  return e.accepted = !0, Em(e, t, n) && (e.completed = !0), e.completed ? `${e.npcName}: "You've already done it! Choose your reward."` : `${e.npcName}: "${pj(e)}"`;
 }
 function D2(e, t) {
   const n = e.questNpc;
@@ -19722,8 +19722,8 @@ function R2(e) {
 function vj(e) {
   return e <= 5 ? 0 : e <= 10 ? 1 : e <= 20 ? 2 : 3;
 }
-const _j = (e) => Yl.indexOf(e) >= Yl.indexOf("steady");
-function _h(e, t, n, s) {
+const _j = (e) => ql.indexOf(e) >= ql.indexOf("steady");
+function vh(e, t, n, s) {
   return _j(qs(e, t, n, { hero: s[0], allies: s.slice(1) }).band);
 }
 function Sj(e, t) {
@@ -19747,7 +19747,7 @@ function My(e, t) {
   const c = l.length ? ve(`${n.seed}:hollow:${e.turn}`) % l.length : 0;
   for (let d = 0; d < l.length; d++) {
     const h = l[(c + d * 7) % l.length];
-    if (!_h(n, h.x, h.y, o)) return h;
+    if (!vh(n, h.x, h.y, o)) return h;
   }
   return null;
 }
@@ -19770,10 +19770,10 @@ function j2(e, t, n = "stalk") {
   const o = (i = e.floor).hollow ?? (i.hollow = { count: 0, readyAt: 0 });
   return o.count++, o.readyAt = e.turn + Dn.rest, e.addEnemy(a), e.events.emit({ type: "hollow_stir", enemyId: a.id, phase: n, x: a.x, y: a.y }), a;
 }
-const wp = { from: 4, to: 7, after: 40 };
+const kp = { from: 4, to: 7, after: 40 };
 function Mj(e, t, n) {
   const { floor: s } = e;
-  if (t.hollowSeen || t.isBot || s.branch || s.depth < wp.from || s.depth > wp.to || (t.glimpseFloor !== s.depth && (t.glimpseFloor = s.depth, t.glimpseAt = e.turn + wp.after), e.turn < (t.glimpseAt ?? 0) || (t.hollowStage ?? 0) >= 2) || s.enemies.some((o) => o.hp > 0 && !o.isAlly && (o.isBoss || o.aiState === "hunting"))) return !1;
+  if (t.hollowSeen || t.isBot || s.branch || s.depth < kp.from || s.depth > kp.to || (t.glimpseFloor !== s.depth && (t.glimpseFloor = s.depth, t.glimpseAt = e.turn + kp.after), e.turn < (t.glimpseAt ?? 0) || (t.hollowStage ?? 0) >= 2) || s.enemies.some((o) => o.hp > 0 && !o.isAlly && (o.isBoss || o.aiState === "hunting"))) return !1;
   const a = My(e, t);
   return !a || !st(s, t.x, t.y, a.x, a.y, Dn.maxDist) ? !1 : (t.hollowSeen = !0, e.log(`🌑 Past the edge of ${n === "You" ? "your" : `${n}'s`} light, something stands where nothing should. It comes no closer while the flame burns.`, "info"), e.events.emit({ type: "psyche", heroId: t.id, cue: "silhouette", tier: 2, x: a.x, y: a.y }), !0);
 }
@@ -19806,10 +19806,10 @@ function Cj(e, t, n, s) {
   const { floor: a } = e, o = s === "You", i = t.hollow;
   i.age++;
   const r = [n, ...e.heroes().filter((u) => u.id !== n.id)];
-  if (_h(a, t.x, t.y, r)) {
+  if (vh(a, t.x, t.y, r)) {
     if (i.lit++, Q(t.statuses, "terror", 2, 1, "light"), Q(t.statuses, "weakness", 3, 1, "light"), i.lit >= Dn.litTurns) return ex(e, t, n, "✨ The light finds The Hollow, and there is nothing there to light.");
   } else i.lit = Math.max(0, i.lit - 1);
-  const l = N(t.x, t.y, n.x, n.y), c = _h(a, n.x, n.y, r);
+  const l = N(t.x, t.y, n.x, n.y), c = vh(a, n.x, n.y, r);
   if (l > 14 || i.age > Dn.giveUp || i.phase === "stalk" && c && i.age > 2)
     return ex(e, t, n, `✨ The Hollow loses ${o ? "you" : s}, and lets go.`);
   if (i.phase !== "stalk") return;
@@ -19871,7 +19871,7 @@ function jj(e, t, n, s) {
 }
 function Fj(e, t) {
   const n = e.search;
-  switch (Hr(e.kind).tracking) {
+  switch (Fr(e.kind).tracking) {
     case "scent": {
       const s = t.scent ?? [];
       for (let a = s.length - 1; a >= 0; a--) {
@@ -19902,7 +19902,7 @@ function Hj(e, t) {
   e.aiState = "wandering", e.targetX = null, e.targetY = null, delete e.search, delete e.lostFor, delete e.headX, delete e.headY, delete e.awareness, e.alerted = !1, e.patrol?.length ? delete e.goingHome : e.goingHome = !0, t.emit({ type: "enemy_alert", enemyId: e.id, state: "lost", x: e.x, y: e.y });
 }
 function ax(e, t, n) {
-  const s = Hr(e.kind).patience + Zg(t.region).patience, a = e.targetX ?? e.x, o = e.targetY ?? e.y;
+  const s = Fr(e.kind).patience + Zg(t.region).patience, a = e.targetX ?? e.x, o = e.targetY ?? e.y;
   e.aiState = "investigating", e.lostFor = void 0, e.search = { left: e.search && !e.search.arrived ? Math.ceil(s / 2) : s, x: a, y: o, step: 0, arrived: !0 }, n.emit({ type: "enemy_alert", enemyId: e.id, state: "suspicious", x: e.x, y: e.y });
 }
 function Bj(e, t) {
@@ -19919,7 +19919,7 @@ function Wj(e) {
 const B2 = /* @__PURE__ */ new Set(["rat", "albino_rat", "fetid_rat", "scavenger", "crab", "swarm", "dwarf_ghoul"]), O2 = 60, Pj = 6, ox = 7, Gj = 0.08, qj = 0.8, Yj = 12;
 function zj(e, t) {
   if (e.plainSenses || t.isAlly || t.isBoss || t.summonerId) return;
-  const n = rc[t.kind];
+  const n = ic[t.kind];
   if (n === "clockwork" || n === "undead" || n === "boss" || t.kind === "swarm" || t.kind === "slime") return;
   const s = E(e, t.x, t.y)?.type;
   if (s === y.Lava || s === y.Chasm || s === y.Water) return;
@@ -19951,7 +19951,7 @@ function Kj(e, t, n, s) {
 const Ui = 4;
 function Xj(e, t) {
   if (!te(e.statuses, "burning") || xi.has(e.kind) || e.isBoss) return null;
-  const n = rc[e.kind];
+  const n = ic[e.kind];
   if (n === "undead" || n === "clockwork") return null;
   let s = null, a = Ui + 1;
   for (let o = e.y - Ui; o <= e.y + Ui; o++)
@@ -20030,18 +20030,18 @@ const P2 = 0.8, Ty = /* @__PURE__ */ new Set([
 function Hs(e) {
   return { fire: xi.has(e), gas: Qg.has(e) };
 }
-function Sh(e, t) {
+function _h(e, t) {
   return t ? (t.fire > 0 || t.heat === 1) && !xi.has(e) || t.toxicGas > P2 && !Qg.has(e) : !1;
 }
 function G2(e, t) {
-  return Sh(e, t) || t.type === y.Lava && !xi.has(e) || t.type === y.TrapRevealed;
+  return _h(e, t) || t.type === y.Lava && !xi.has(e) || t.type === y.TrapRevealed;
 }
 function q2(e, t, n, s, a) {
   const o = E(t, s, a);
   return !o || !Se(o.type) || G2(e.kind, o) || n.x === s && n.y === a || qn(t, e.x, e.y, s - e.x, a - e.y) ? !1 : !t.enemies.some((i) => i.hp > 0 && i.id !== e.id && i.x === s && i.y === a);
 }
 function lF(e, t, n) {
-  if (Ty.has(e.kind) || te(e.statuses, "rooted") || !Sh(e.kind, E(t, e.x, e.y))) return null;
+  if (Ty.has(e.kind) || te(e.statuses, "rooted") || !_h(e.kind, E(t, e.x, e.y))) return null;
   let s = null;
   for (const a of Tt) {
     const o = e.x + a.dx, i = e.y + a.dy;
@@ -20051,8 +20051,8 @@ function lF(e, t, n) {
   }
   return s && { x: s.x, y: s.y };
 }
-function Em(e, t, n, s) {
-  return !Ty.has(e.kind) && Sh(e.kind, E(t, n, s)) && !Sh(e.kind, E(t, e.x, e.y));
+function Rm(e, t, n, s) {
+  return !Ty.has(e.kind) && _h(e.kind, E(t, n, s)) && !_h(e.kind, E(t, e.x, e.y));
 }
 function cF(e, t, n) {
   if (e.held = (e.held ?? 0) + 1, e.held > rF) return "go";
@@ -20067,25 +20067,25 @@ function cF(e, t, n) {
 function dF(e) {
   return xi.has(e) ? "walks through fire" : Ty.has(e) ? "comes straight through fire and gas" : null;
 }
-const hF = /* @__PURE__ */ new Set(["thief", "shade_duelist", "succubus", "necromancer", "cultist_acolyte"]), Vd = 5;
+const hF = /* @__PURE__ */ new Set(["thief", "shade_duelist", "succubus", "necromancer", "cultist_acolyte"]), Ud = 5;
 function Y2(e, t, n) {
   if (!hF.has(e.kind) || e.snuffedOne || t.plainSenses || e.isElite || e.isBoss || e.aiState !== "hunting" && e.aiState !== "investigating" || Ve(n) === "bright" || N(e.x, e.y, n.x, n.y) < 3) return null;
-  let s = null, a = Vd + 1;
+  let s = null, a = Ud + 1;
   for (const o of t.sconces ?? []) {
     if (!o.lit || o.vigil || t.rooms[o.roomId]?.kind === "boss" || t.rituals?.some((r) => r.roomId === o.roomId && !r.done) || t.questNpc?.kindleIds?.includes(o.id)) continue;
     const i = N(e.x, e.y, o.fx, o.fy);
-    i >= a || N(n.x, n.y, o.fx, o.fy) > Vd || N(n.x, n.y, o.fx, o.fy) < 2 || st(t, e.x, e.y, o.fx, o.fy, Vd) && (s = o, a = i);
+    i >= a || N(n.x, n.y, o.fx, o.fy) > Ud || N(n.x, n.y, o.fx, o.fy) < 2 || st(t, e.x, e.y, o.fx, o.fy, Ud) && (s = o, a = i);
   }
   return s;
 }
-const uF = /* @__PURE__ */ new Set(["gnoll", "dwarf_ghoul", "shade_duelist"]), fF = 6, kp = 3, Kd = 5;
+const uF = /* @__PURE__ */ new Set(["gnoll", "dwarf_ghoul", "shade_duelist"]), fF = 6, bp = 3, Vd = 5;
 function z2(e, t, n) {
   return Ve(n) !== "bright" || Zn(n) ? "your light is low" : n.hp <= n.maxHp * 0.5 ? "you are hurt" : e.hp < e.maxHp ? "it is wounded and angry" : (e.stalkTurns ?? 0) >= fF ? "its patience ran out" : t.enemies.some((a) => a.id !== e.id && a.hp > 0 && !a.isAlly && a.aiState !== "sleeping" && N(a.x, a.y, n.x, n.y) <= 1) ? "you are busy with another" : null;
 }
 function U2(e, t, n, s, a) {
-  return !uF.has(e.kind) || e.isBoss || e.isAlly || !s || e.aiState !== "hunting" || e.windup || te(e.statuses, "charm") || a < 2 || a > Kd + 2 ? !1 : z2(e, t, n) === null;
+  return !uF.has(e.kind) || e.isBoss || e.isAlly || !s || e.aiState !== "hunting" || e.windup || te(e.statuses, "charm") || a < 2 || a > Vd + 2 ? !1 : z2(e, t, n) === null;
 }
-function Ih(e, t, n, s, a) {
+function Sh(e, t, n, s, a) {
   const o = E(e, n, s);
   return !o || !Se(o.type, !1) || o.fire > 0 || o.type === y.TrapRevealed || o.type === y.Lava || o.type === y.Chasm || t.x === n && t.y === s ? !1 : !e.enemies.some((i) => i.hp > 0 && i.id !== a && i.x === n && i.y === s);
 }
@@ -20093,21 +20093,21 @@ function pF(e, t, n) {
   e.stalkTurns = (e.stalkTurns ?? 0) + 1;
   const s = N(e.x, e.y, n.x, n.y), a = (r, l) => {
     const c = N(r, l, n.x, n.y);
-    return (c < kp ? (kp - c) * 3 : c > Kd ? c - Kd : 0) + (Ia(t, r, l) ? 0.5 : 0);
+    return (c < bp ? (bp - c) * 3 : c > Vd ? c - Vd : 0) + (Ia(t, r, l) ? 0.5 : 0);
   };
   let o = null;
   const i = a(e.x, e.y);
   for (const r of Tt) {
     const l = e.x + r.dx, c = e.y + r.dy;
-    if (!Ih(t, n, l, c, e.id)) continue;
+    if (!Sh(t, n, l, c, e.id)) continue;
     const d = a(l, c);
     d < i - 0.01 && (!o || d < o.s) && (o = { x: l, y: c, s: d });
   }
   if (o) return o;
-  if (s >= kp && s <= Kd && e.stalkTurns % 2 === 0)
+  if (s >= bp && s <= Vd && e.stalkTurns % 2 === 0)
     for (const r of Tt) {
       const l = e.x + r.dx, c = e.y + r.dy;
-      if (!(N(l, c, n.x, n.y) !== s || !Ih(t, n, l, c, e.id)))
+      if (!(N(l, c, n.x, n.y) !== s || !Sh(t, n, l, c, e.id)))
         return { x: l, y: c };
     }
   return null;
@@ -20131,7 +20131,7 @@ function V2(e, t, n) {
         for (let r = -o; r <= o; r++) {
           if (Math.max(Math.abs(r), Math.abs(i)) !== o) continue;
           const l = e.x + r, c = e.y + i;
-          if (!Ih(t, n, l, c, e.id) || Ia(t, l, c) || N(l, c, n.x, n.y) < N(e.x, e.y, n.x, n.y)) continue;
+          if (!Sh(t, n, l, c, e.id) || Ia(t, l, c) || N(l, c, n.x, n.y) < N(e.x, e.y, n.x, n.y)) continue;
           const d = N(l, c, n.x, n.y);
           (!a || d > a.d) && (a = { x: l, y: c, d });
         }
@@ -20144,7 +20144,7 @@ function K2(e, t, n, s) {
   let i = null;
   for (const r of Tt) {
     const l = e.x + r.dx, c = e.y + r.dy;
-    if (!Ih(t, n, l, c, e.id)) continue;
+    if (!Sh(t, n, l, c, e.id)) continue;
     const d = N(l, c, n.x, n.y), h = N(l, c, s.x, s.y);
     d < a || h >= o || (!i || h < i.g || h === i.g && d > i.h) && (i = { x: l, y: c, g: h, h: d });
   }
@@ -20339,12 +20339,12 @@ function IF(e, t, n, s, a, o, i) {
   }
   e.isBoss && !l && vF(e, t, n, s, a, o, i);
   const c = E(t, e.x, e.y);
-  e.kind === "mire_sovereign" && c?.type === y.Water && e.hp < e.maxHp && !Pl(n, t, e) && (e.hp = Math.min(e.maxHp, e.hp + 1), a.emit({ type: "heal", targetId: e.id, amount: 1, x: e.x, y: e.y }));
+  e.kind === "mire_sovereign" && c?.type === y.Water && e.hp < e.maxHp && !Wl(n, t, e) && (e.hp = Math.min(e.maxHp, e.hp + 1), a.emit({ type: "heal", targetId: e.id, amount: 1, x: e.x, y: e.y }));
   const d = e.aiRole ?? O1(e.kind);
   let h = N(e.x, e.y, n.x, n.y);
-  const u = te(n.statuses, "invisibility"), f = r ? h <= 12 && or(t, n) : Ia(t, n.x, n.y), m = Ve(n) === "doused" && !f && !te(n.statuses, "burning");
-  let g = Ir(n, f, Kl.has(e.kind), t);
-  r && (g = Math.max(g, Hr(e.kind).darkSight));
+  const u = te(n.statuses, "invisibility"), f = r ? h <= 12 && ar(t, n) : Ia(t, n.x, n.y), m = Ve(n) === "doused" && !f && !te(n.statuses, "burning");
+  let g = Sr(n, f, Vl.has(e.kind), t);
+  r && (g = Math.max(g, Fr(e.kind).darkSight));
   const w = m ? g : Math.min(8, e.aiState === "hunting" ? g + 2 : g);
   let b = e.kind === "hollow" && e.hollow?.phase === "hunt" && h <= 12 || !u && !te(e.statuses, "blindness") && h <= Math.max(w, g) && st(t, e.x, e.y, n.x, n.y, Math.max(8, g));
   if (b && e.aiState === "sleeping" && (n.sneaking || Ve(n) === "doused" || Og(t, n.x, n.y))) {
@@ -20394,7 +20394,7 @@ function IF(e, t, n, s, a, o, i) {
   } else e.aiState === "hunting" && (e.targetX === null || m && h > g) && (e.targetX !== null ? e.aiState = "investigating" : e.aiState = "wandering", a.emit({ type: "enemy_alert", enemyId: e.id, state: "lost", x: e.x, y: e.y }));
   if (e.aiState === "sleeping")
     return { timeSpent: 1 };
-  if (e.blinkCooldown && e.blinkCooldown > 0 && e.blinkCooldown--, e.eliteAffix === "regenerating" && e.hp < e.maxHp && !te(e.statuses, "burning") && !te(e.statuses, "corrosion") && !Pl(n, t, e)) {
+  if (e.blinkCooldown && e.blinkCooldown > 0 && e.blinkCooldown--, e.eliteAffix === "regenerating" && e.hp < e.maxHp && !te(e.statuses, "burning") && !te(e.statuses, "corrosion") && !Wl(n, t, e)) {
     const F = Math.min(2, e.maxHp - e.hp);
     e.hp += F, a.emit({ type: "heal", targetId: e.id, amount: F, x: e.x, y: e.y });
   }
@@ -20422,7 +20422,7 @@ function IF(e, t, n, s, a, o, i) {
     if (F && !F.free) return F;
     if (Lx(e)) return { timeSpent: 1 };
     if (e.windup && h > 1 && e.kind !== "razor_phantom" && e.kind !== "vaelor") return { timeSpent: 1 };
-    A *= Fs(Gr[e.kind].basic ?? 1, e.bossPhase ?? 1);
+    A *= Fs(Pr[e.kind].basic ?? 1, e.bossPhase ?? 1);
   }
   if (e.pumpedUp > 0 && (e.kind === "mire_sovereign" || e.kind === "ironclad_colossus" || e.kind === "sovereign_auric" || e.kind === "evil_eye" || e.kind === "vaelor")) {
     if (e.pumpedUp === 1)
@@ -20436,7 +20436,7 @@ function IF(e, t, n, s, a, o, i) {
       radius: U >= 3 ? 3 : 2,
       color: Y
     }), e.kind === "ironclad_colossus" && So(t, e.x, e.y, 2, 3), h <= U && st(t, e.x, e.y, n.x, n.y, U + 1)) {
-      const P = ir(e, n, s, { noGraze: i.noGraze, floor: t, isPumpSmash: !0, dmgMult: A });
+      const P = or(e, n, s, { noGraze: i.noGraze, floor: t, isPumpSmash: !0, dmgMult: A });
       o.onStruck?.(e, P), a.emit({
         type: "attack",
         attackerId: e.id,
@@ -20496,7 +20496,7 @@ function IF(e, t, n, s, a, o, i) {
       if (N(e.x, e.y, O.fx, O.fy) <= 1)
         return O.lit = !1, O.snuffed = !0, e.snuffedOne = !0, a.emit({ type: "sconce_snuffed", x: O.fx, y: O.fy }), o.addLog(`🌑 ${e.name} pinches out the sconce. The dark closes in.`, "danger"), { timeSpent: 1 };
       const U = Ln(t, n, e.id), Y = Et(t, e.x, e.y, O.fx, O.fy, { occupied: U, avoidHazards: !0, immune: Hs(e.kind) }), P = Y[0];
-      if (P && Y.length <= Vd + 2 && !U.has(P.y * t.width + P.x) && !Em(e, t, P.x, P.y))
+      if (P && Y.length <= Ud + 2 && !U.has(P.y * t.width + P.x) && !Rm(e, t, P.x, P.y))
         return qt(e, P.x, P.y, t, n, s, a, o);
     }
   }
@@ -20541,7 +20541,7 @@ function IF(e, t, n, s, a, o, i) {
   if (b && h > 1 && h <= 6 && !te(e.statuses, "charm")) {
     if ((e.kind === "evil_eye" || e.kind === "vaelor" && !l) && s.chance(0.35))
       return e.pumpedUp = 1, a.emit({ type: "boss_telegraph", enemyId: e.id, x: e.x, y: e.y, stage: 1 }), o.addLog(`${e.name} begins charging a deadly beam! Break line of sight!`, "boss"), { timeSpent: 1 };
-    if (e.kind === "prison_guard" && h <= 4 && e.oozeCooldown <= 0 && !ci(n) && bg(t, e.x, e.y, n.x, n.y) && s.chance(0.5)) {
+    if (e.kind === "prison_guard" && h <= 4 && e.oozeCooldown <= 0 && !ci(n) && xg(t, e.x, e.y, n.x, n.y) && s.chance(0.5)) {
       e.oozeCooldown = 6;
       const F = e.x + Math.sign(n.x - e.x), O = e.y + Math.sign(n.y - e.y), U = E(t, F, O);
       if (U && Se(U.type, !1) && !t.enemies.some((Y) => Y.hp > 0 && Y.x === F && Y.y === O)) {
@@ -20567,7 +20567,7 @@ function IF(e, t, n, s, a, o, i) {
             color: "#39ff14",
             style: "corruption"
           });
-          const F = ir(e, n, s, { noGraze: i.noGraze, floor: t, dmgMult: A * 0.85 });
+          const F = or(e, n, s, { noGraze: i.noGraze, floor: t, dmgMult: A * 0.85 });
           return o.onStruck?.(e, F), F.hit && F.damage > 0 ? (o.damageHero(F.damage, "Mire Sovereign (ooze lob)"), Q(n.statuses, "corrosion", 6, 1, "Mire Sovereign"), o.addLog(`Mire Sovereign hurls a glob of clinging acid for ${F.damage} damage!`, "boss")) : o.addLog("You sidestep the Mire Sovereign's caustic glob!", "info"), { timeSpent: e.attackDelay };
         }
       } else {
@@ -20600,7 +20600,7 @@ function IF(e, t, n, s, a, o, i) {
             if (a.emit({ type: "projectile", fromX: n.x, fromY: n.y, toX: e.x, toY: e.y, color: "#e2e8f0", style: O }), o.damageEnemy(e, de, "mirrorcloth"), o.addLog(`🪞 Your Mirrorcloth Mantle turns ${e.name}'s bolt back on it for ${de}!`, "positive"), e.hp <= 0) break;
             continue;
           }
-          const P = ir(e, n, s, {
+          const P = or(e, n, s, {
             noGraze: i.noGraze,
             floor: t,
             // the stinger's weight is in the spine it warns of (enemyMoves.ts)
@@ -20618,7 +20618,7 @@ function IF(e, t, n, s, a, o, i) {
         "boss"
       ), { timeSpent: 1 };
     e.backSteps = 0;
-    const O = i.competitive ? 1 : hB(e, t, n), U = ir(e, n, s, { noGraze: i.noGraze, floor: t, dmgMult: A * O });
+    const O = i.competitive ? 1 : hB(e, t, n), U = or(e, n, s, { noGraze: i.noGraze, floor: t, dmgMult: A * O });
     if (a.emit({
       type: "attack",
       attackerId: e.id,
@@ -20637,10 +20637,10 @@ function IF(e, t, n, s, a, o, i) {
         o.damageHero(U.damage, e.name);
         const de = n.hp > 0, X = i.competitive || !de ? 0 : fC(n, t.depth);
         X > 0 && e.hp > 0 && o.damageEnemy(e, X, "Thorned Vow");
-        const fe = Nt(n, "thorns", { floor: t, classic: i.competitive }) + (ur(n).some((ae) => ae.id === "aegis_reflector") ? 2 : 0);
+        const fe = Nt(n, "thorns", { floor: t, classic: i.competitive }) + (hr(n).some((ae) => ae.id === "aegis_reflector") ? 2 : 0);
         if (de && fe > 0 && e.hp > 0 && o.damageEnemy(e, fe, "Thorns"), e.hp > 0 && no(n, "artifact_censer") && s.chance(0.25) && (Q(e.statuses, "burning", 3, 1, "Ember Censer"), o.addLog(`🔥 Your Ember Censer sets ${e.name} alight!`, "combat")), !U.graze) {
           if (e.kind === "bat" || e.eliteAffix === "vampiric") {
-            const ae = Pl(n, t, e) ? 0 : Math.max(1, Math.round(U.damage * 0.5 / M));
+            const ae = Wl(n, t, e) ? 0 : Math.max(1, Math.round(U.damage * 0.5 / M));
             e.hp = Math.min(e.maxHp, e.hp + ae), ae > 0 && a.emit({ type: "heal", targetId: e.id, amount: ae, x: e.x, y: e.y });
           } else if (e.kind === "spinner")
             Q(n.statuses, "poison", 5, 2, e.name);
@@ -20685,7 +20685,7 @@ function IF(e, t, n, s, a, o, i) {
     if (Y.length > 0) {
       const P = Y[0];
       if (r && Kj(e, t, P.x, P.y)) return { timeSpent: 1 };
-      if (r && Em(e, t, P.x, P.y)) {
+      if (r && Rm(e, t, P.x, P.y)) {
         const de = cF(e, t, n);
         if (de !== "go") return de ? qt(e, de.x, de.y, t, n, s, a, o) : { timeSpent: 1 };
       } else e.held && (e.held = void 0);
@@ -20711,7 +20711,7 @@ function IF(e, t, n, s, a, o, i) {
       const O = Ln(t, n, e.id), U = Et(t, e.x, e.y, F.x, F.y, { occupied: O, avoidHazards: !0, immune: Hs(e.kind) });
       if (U.length > 0 && U.length <= 10 && !O.has(U[0].y * t.width + U[0].x)) return qt(e, U[0].x, U[0].y, t, n, s, a, o);
     }
-    if (Kl.has(e.kind) && !e.goingHome) {
+    if (Vl.has(e.kind) && !e.goingHome) {
       const O = K3(t, e.x, e.y, 7);
       if (O && N(e.x, e.y, O.x, O.y) > 2) {
         const U = Ln(t, n, e.id), P = Et(t, e.x, e.y, O.x, O.y, { occupied: U, avoidHazards: !0, immune: Hs(e.kind) })[0];
@@ -20746,7 +20746,7 @@ function IF(e, t, n, s, a, o, i) {
     }
   }
   if (s.chance(0.55)) {
-    const F = Ln(t, n, e.id), O = s.shuffle([...Tt]), U = Gs.has(e.kind) && t.sconces?.some((Y) => Y.lit) ? Sc(t) : null;
+    const F = Ln(t, n, e.id), O = s.shuffle([...Tt]), U = Gs.has(e.kind) && t.sconces?.some((Y) => Y.lit) ? _c(t) : null;
     for (const Y of O) {
       const P = e.x + Y.dx, de = e.y + Y.dy, X = E(t, P, de);
       if (!(!X || !Se(X.type, !1)) && !(X.type === y.TrapRevealed || X.fire > 0) && !F.has(de * t.width + P) && !U?.has(de * t.width + P) && !(j && N(P, de, j.x, j.y) > Math.max(Qb, N(e.x, e.y, j.x, j.y))) && !(e.guardX !== void 0 && e.guardY !== void 0 && N(P, de, e.guardX, e.guardY) > 3))
@@ -20772,7 +20772,7 @@ function MF(e, t, n, s, a, o, i) {
       if (t.x === d.x && t.y === d.y)
         return t.facingX = Math.sign(s.x - t.x), t.facingY = Math.sign(s.y - t.y), { timeSpent: 1 };
       const h = Ln(n, s, t.id), u = Et(n, t.x, t.y, d.x, d.y, { occupied: h, avoidHazards: !0, immune: Hs(t.kind) });
-      return u.length > 0 && u.length <= 6 && !Em(t, n, u[0].x, u[0].y) ? qt(t, u[0].x, u[0].y, n, s, a, o, i) : null;
+      return u.length > 0 && u.length <= 6 && !Rm(t, n, u[0].x, u[0].y) ? qt(t, u[0].x, u[0].y, n, s, a, o, i) : null;
     }
     case "trail":
       return { timeSpent: 1 };
@@ -20819,16 +20819,16 @@ function AF(e, t, n, s, a, o) {
   }
   return l ? qt(e, l.x, l.y, n, t, a, s, o) : null;
 }
-function Mh(e, t, n) {
+function Ih(e, t, n) {
   if (e.kind !== "gaol_bulwark" || e.guardDown || e.hp <= 0 || te(e.statuses, "paralysis")) return !1;
   const s = e.facingX ?? 0, a = e.facingY ?? 0, o = t - e.x, i = n - e.y;
   return !s && !a || !o && !i ? !1 : (s * o + a * i) / (Math.hypot(s, a) * Math.hypot(o, i)) >= 0.7;
 }
-function gU(e, t, n, s, a) {
-  if (N(t, n, s.x, s.y) !== 1 || !Mh(s, t, n)) return null;
+function yU(e, t, n, s, a) {
+  if (N(t, n, s.x, s.y) !== 1 || !Ih(s, t, n)) return null;
   for (const o of Tt) {
     const i = t + o.dx, r = n + o.dy;
-    if (N(i, r, s.x, s.y) !== 1 || Mh(s, i, r)) continue;
+    if (N(i, r, s.x, s.y) !== 1 || Ih(s, i, r)) continue;
     const l = E(e, i, r);
     if (!(!l || !Se(l.type, !1) || l.type === y.Lava || e.enemies.some((c) => c.hp > 0 && c.x === i && c.y === r)) && !a?.(i, r))
       return { x: i, y: r };
@@ -20873,7 +20873,7 @@ function DF(e, t, n, s, a, o, i, r, l) {
     case "gaol_bulwark": {
       if (e.guardDown = !1, !r) return null;
       const c = Math.sign(n.x - e.x), d = Math.sign(n.y - e.y);
-      return l > 1 || e.facingX === void 0 ? (e.facingX = c, e.facingY = d, null) : Mh(e, n.x, n.y) ? null : (e.facingX = c, e.facingY = d, e.guardDown = !0, o.addLog(`${e.name} hauls its shield round to face you. Its guard is down!`, "positive"), { timeSpent: 1 });
+      return l > 1 || e.facingX === void 0 ? (e.facingX = c, e.facingY = d, null) : Ih(e, n.x, n.y) ? null : (e.facingX = c, e.facingY = d, e.guardDown = !0, o.addLog(`${e.name} hauls its shield round to face you. Its guard is down!`, "positive"), { timeSpent: 1 });
     }
     case "silt_lurker": {
       if (e.oozeCooldown > 0 && e.oozeCooldown--, !r || l < 2 || l > 6 || e.oozeCooldown > 0 || te(e.statuses, "rooted") || !s.chance(0.6)) return null;
@@ -21056,7 +21056,7 @@ function qt(e, t, n, s, a, o, i, r) {
   const c = e.x, d = e.y;
   e.x = t, e.y = n;
   const h = E(s, t, n);
-  h?.type === y.DoorClosed && (h.type = y.DoorOpen, i.emit({ type: "door_toggled", x: t, y: n, open: !0 })), i.emit({ type: "actor_moved", actorId: e.id, fromX: c, fromY: d, toX: t, toY: n }), JB(e, s, c, d, a, i) && r.addLog(`🚪 ${e.name} slams the door behind it.`, "info"), h && (h.type === y.TrapHidden || h.type === y.TrapRevealed) && Gd(s, t, n, { isHero: !1, enemy: e }, a, o, i, r);
+  h?.type === y.DoorClosed && (h.type = y.DoorOpen, i.emit({ type: "door_toggled", x: t, y: n, open: !0 })), i.emit({ type: "actor_moved", actorId: e.id, fromX: c, fromY: d, toX: t, toY: n }), JB(e, s, c, d, a, i) && r.addLog(`🚪 ${e.name} slams the door behind it.`, "info"), h && (h.type === y.TrapHidden || h.type === y.TrapRevealed) && Pd(s, t, n, { isHero: !1, enemy: e }, a, o, i, r);
   const u = e.moveSpeed * pC(e.statuses);
   return { timeSpent: Math.max(0.25, 1 / u) };
 }
@@ -21076,7 +21076,7 @@ function RF(e, t, n, s, a, o) {
       g > d && (d = g, c = { x: u, y: f });
     }
   }
-  return !c || r.has(c.y * t.width + c.x) || c.x === n.x && c.y === n.y || _h(t, c.x, c.y, [n]) ? { timeSpent: 1 } : qt(e, c.x, c.y, t, n, s, a, o);
+  return !c || r.has(c.y * t.width + c.x) || c.x === n.x && c.y === n.y || vh(t, c.x, c.y, [n]) ? { timeSpent: 1 } : qt(e, c.x, c.y, t, n, s, a, o);
 }
 function ea(e, t, n, s, a, o, i, r) {
   const l = Ln(s, a, e.id);
@@ -21100,7 +21100,7 @@ const X2 = /* @__PURE__ */ new Set([
   "evil_eye",
   "vaelor"
 ]);
-function bp(e, t, n, s) {
+function xp(e, t, n, s) {
   const a = [];
   let o = e, i = t;
   const r = Math.abs(n - e), l = Math.abs(s - t), c = e < n ? 1 : -1, d = t < s ? 1 : -1;
@@ -21111,7 +21111,7 @@ function bp(e, t, n, s) {
   }
   return a;
 }
-function yU(e, t) {
+function wU(e, t) {
   const n = /* @__PURE__ */ new Map(), s = te(t.statuses, "invisibility"), a = (o, i, r, l, c) => {
     const d = E(e, o, i);
     if (!d || !d.explored || d.type === y.Wall || d.type === y.Void || d.type === y.DoorSecret)
@@ -21145,17 +21145,17 @@ function yU(e, t) {
     }
     if (o.pumpedUp > 0 && (o.kind === "evil_eye" || o.kind === "vaelor") && c && l <= 7) {
       const d = o.pumpedUp >= 2 ? "critical" : "warning";
-      for (const h of bp(o.x, o.y, t.x, t.y))
+      for (const h of xp(o.x, o.y, t.x, t.y))
         a(h.x, h.y, "aoe", d, o.id);
       continue;
     }
     if (c && l > 1 && l <= 6 && (X2.has(o.kind) || o.kind === "mire_sovereign" && (o.bossPhase ?? 1) >= 2 && l <= 5)) {
-      for (const d of bp(o.x, o.y, t.x, t.y))
+      for (const d of xp(o.x, o.y, t.x, t.y))
         a(d.x, d.y, "ranged", "warning", o.id);
       continue;
     }
     if (c && o.kind === "prison_guard" && l > 1 && l <= 4 && o.oozeCooldown <= 0) {
-      for (const d of bp(o.x, o.y, t.x, t.y))
+      for (const d of xp(o.x, o.y, t.x, t.y))
         a(d.x, d.y, "ranged", "warning", o.id);
       continue;
     }
@@ -21169,12 +21169,12 @@ function Z2(e, t, n) {
     return { kind: "stunned", label: e.statuses.some((c) => c.kind === "paralysis" && c.source === "stagger") ? "💫 Staggered — hit it now for +30%!" : "Paralyzed (skipping turn)" };
   if (te(e.statuses, "rooted")) return { kind: "stunned", label: "Rooted (unable to move)" };
   if (te(e.statuses, "charm")) return { kind: "stunned", label: "Charmed (docile)" };
-  const s = Pr(t, e);
+  const s = Wr(t, e);
   if (s && !e.windup) return { kind: "hunt", label: `🛡️ Warded: destroy ${s.label} first (${s.turns} turns)` };
   if ((e.recoveryTurns ?? 0) > 0) return { kind: "recover", label: "😮‍💨 Recovering — counterattack for +25% dmg!" };
   if (e.aiState === "sleeping") return { kind: "sleep", label: "Sleeping — sneak attack ready" };
   if (e.windup) {
-    const l = ku(e.kind), c = e.windup.name ?? l?.name ?? "Wind-up", d = e.windup.icon ?? l?.icon ?? "⚠️", h = e.windup.turns ?? 1;
+    const l = bu(e.kind), c = e.windup.name ?? l?.name ?? "Wind-up", d = e.windup.icon ?? l?.icon ?? "⚠️", h = e.windup.turns ?? 1;
     return { kind: "windup", label: `${d} ${c} ${h > 1 ? `in ${h} turns` : "next turn"}: ${e.windup.counter ?? "get off the marked tiles!"}` };
   }
   if (e.aiState === "fleeing") return { kind: "flee", label: "Fleeing from you" };
@@ -21206,10 +21206,10 @@ function Z2(e, t, n) {
     if (l.act === "quail") return { kind: "flee", label: "💨 Alone, and losing heart" };
   }
   if (o && a > 1 && a <= 6 && X2.has(e.kind)) return { kind: "ranged", label: "🏹 Will fire ranged attack" };
-  if (o && e.kind === "prison_guard" && a > 1 && a <= 4 && e.oozeCooldown <= 0 && bg(t, e.x, e.y, n.x, n.y)) return { kind: "pull", label: "⛓️ Ready to chain-pull you" };
+  if (o && e.kind === "prison_guard" && a > 1 && a <= 4 && e.oozeCooldown <= 0 && xg(t, e.x, e.y, n.x, n.y)) return { kind: "pull", label: "⛓️ Ready to chain-pull you" };
   if (Y2(e, t, n)) return { kind: "hunt", label: "🌑 Making for the sconce, to put it out" };
   if ((e.held ?? 0) > 0) return { kind: "hunt", label: "✋ Waiting for the way to clear" };
-  if (e.aiState === "hunting" && Dr(e.kind) !== "hands" && Tt.some((l) => Fy(E(t, e.x + l.dx, e.y + l.dy)))) return { kind: "hunt", label: "🚪 Trying to break down the door" };
+  if (e.aiState === "hunting" && Lr(e.kind) !== "hands" && Tt.some((l) => Fy(E(t, e.x + l.dx, e.y + l.dy)))) return { kind: "hunt", label: "🚪 Trying to break down the door" };
   const i = F2(e), r = W2(e, t) ? "🍖 Feeding: it pays little attention" : `${tx[i].icon} ${tx[i].label}`;
   return { kind: i === "engaged" ? "hunt" : i === "investigating" || i === "searching" || i === "suspicious" ? "search" : "wander", label: r };
 }
@@ -21253,7 +21253,7 @@ function jF(e, t, n, s, a) {
     return Ka(t, n), a(`🔮 The air goes still around you: for ${Tk} turns no shot, spell or throw crosses the ring. Not even yours.`, "positive"), "used";
   }
   if (o === "lampblack_salt") {
-    const i = [...t.inventory, t.equipment.weapon].filter((c) => !!(c && (c.category === "wand" || c.templateId === "mages_staff") && c.templateId !== "spirit_bow" && !c.templateId.startsWith("artifact_") && (c.charges ?? 0) > 0)), r = Math.floor((hn - kt(t)) / Vf);
+    const i = [...t.inventory, t.equipment.weapon].filter((c) => !!(c && (c.category === "wand" || c.templateId === "mages_staff") && c.templateId !== "spirit_bow" && !c.templateId.startsWith("artifact_") && (c.charges ?? 0) > 0)), r = Math.floor((hn - kt(t)) / Kf);
     if (!i.length || r < 1 || t.singleLight)
       return a(i.length ? t.singleLight ? "Nothing feeds this torch." : "Your torch has no room for more oil yet." : "You have no wand charges for the salt to burn.", "info"), "empty";
     let l = 0;
@@ -21262,7 +21262,7 @@ function jF(e, t, n, s, a) {
       if ((c.charges ?? 0) <= 0) break;
       c.charges = c.charges - 1, l++;
     }
-    return jt(t, l * Vf), Ka(t, n), a(`🔥 The salt eats ${l} wand charge${l === 1 ? "" : "s"} and spits light: +${l * Vf} oil.`, "positive"), "used";
+    return jt(t, l * Kf), Ka(t, n), a(`🔥 The salt eats ${l} wand charge${l === 1 ? "" : "s"} and spits light: +${l * Kf} oil.`, "positive"), "used";
   }
   if (o !== "artifact_hourglass" && o !== "artifact_bell" && o !== "artifact_horn") return Q4(e, t, n, s, a);
   if ((n.charges ?? 0) <= 0)
@@ -21294,7 +21294,7 @@ function FF(e, t, n, s, a, o) {
         En(e, t.x, t.y, 1), a("Emberbud bursts into flames!", "danger");
         break;
       case "seed_icecap":
-        nc(e, t.x, t.y, 1, t, s, o), a("Frostcap erupts in freezing mist!", "info");
+        tc(e, t.x, t.y, 1, t, s, o), a("Frostcap erupts in freezing mist!", "info");
         break;
       case "seed_sorrowmoss":
         Q(t.statuses, "poison", 4, 2, "sorrowmoss"), a("Mirewort coats you in venom!", "danger");
@@ -21316,7 +21316,7 @@ function HF(e, t, n, s, a, o, i, r) {
     case "seed_firebloom":
       return En(e, s, a, 1), o.emit({ type: "explosion", x: s, y: a, radius: 1, color: "#f97316" }), i("The Emberbud bursts into flames where it lands!", "combat"), l;
     case "seed_icecap":
-      return nc(e, s, a, 1, t, o, r), i("The Frostcap erupts in freezing mist!", "combat"), l;
+      return tc(e, s, a, 1, t, o, r), i("The Frostcap erupts in freezing mist!", "combat"), l;
     case "seed_sorrowmoss":
       for (const d of l) Q(d.statuses, "poison", 6, 2 + Math.floor(e.depth / 5), "mirewort");
       return o.emit({ type: "explosion", x: s, y: a, radius: 1, color: "#4ade80" }), i(`Mirewort spores coat ${l.length ? c(l) : "the floor"} in venom!`, "combat"), l;
@@ -21364,13 +21364,13 @@ function PF(e, t, n, s, a, o) {
     const r = Math.max(1, Math.floor(a / 2));
     o(`🔥 A Brimstone Warden's aura halves the blow on ${t.name} (${a} → ${r}).`, "info"), a = r;
   }
-  if (a <= 0 || !Mh(t, n, s)) return a;
+  if (a <= 0 || !Ih(t, n, s)) return a;
   const i = Math.max(0, Math.floor(a * 0.2));
   return o(`🛡️ ${t.name}'s tower shield blocks ${a - i} damage. Step around it!`, "info"), i;
 }
 const yx = 6;
 function GF(e, t) {
-  const n = e.floor.meeting, s = n && !n.found && !n.done ? Or(n.id) : void 0;
+  const n = e.floor.meeting, s = n && !n.found && !n.done ? Br(n.id) : void 0;
   if (!n || !s) return;
   const a = N(t.x, t.y, n.x, n.y);
   a > yx || a > 3 && E(e.floor, t.x, t.y)?.roomId !== n.roomId || st(e.floor, t.x, t.y, n.x, n.y, yx + 1) && (n.found = !0, e.log(`${s.icon} ${s.line}`, "info"), e.events.emit({ type: "discovery", entry: s.entry, x: n.x, y: n.y }), e.onDiscover?.(t));
@@ -21378,19 +21378,19 @@ function GF(e, t) {
 const J2 = (e, t) => {
   const n = e.meeting;
   return n && !n.done && N(n.x, n.y, t.x, t.y) === 1 ? n : null;
-}, Th = (e) => e.inventory.find((t) => t.category === "food") ?? e.inventory.find((t) => t.templateId === "vigil_candle"), eS = (e) => [...e.inventory].filter((t) => t.category === "potion").sort((t, n) => Number(n.identified) - Number(t.identified) || n.quantity - t.quantity || (t.id < n.id ? -1 : 1))[0];
-function yu(e) {
+}, Mh = (e) => e.inventory.find((t) => t.category === "food") ?? e.inventory.find((t) => t.templateId === "vigil_candle"), eS = (e) => [...e.inventory].filter((t) => t.category === "potion").sort((t, n) => Number(n.identified) - Number(t.identified) || n.quantity - t.quantity || (t.id < n.id ? -1 : 1))[0];
+function wu(e) {
   const t = e.inventory.filter((s) => (s.category === "weapon" || s.category === "armor") && s.identified && !s.locked && !s.favorite && !s.questId && (s.level > 0 || s.enchant || s.glyph || ct(gt(s)) > 0)).map((s) => ({ spare: s, worn: s.category === "weapon" ? e.equipment.weapon : e.equipment.armor })).filter((s) => !!s.worn), n = (s) => s.level * 2 + ct(gt(s)) * 3 + (s.tier ?? 1);
   return t.sort((s, a) => n(s.spare) - n(a.spare) || (s.spare.id < a.spare.id ? -1 : 1))[0] ?? null;
 }
-const Lr = (e, t) => Math.max(1, Math.round(e.maxHp * t));
-function wU(e, t, n, s) {
-  const a = t === "thirsty_lamp" && e.id === "steel" && s ? yu(s) : null;
-  return a ? `Your spare ${a.spare.name}${a.spare.level > 0 ? ` +${a.spare.level}` : ""}, for good.` : s && t === "thirsty_lamp" && e.id === "blood" ? `${Lr(s, xy)} health.` : t === "lender_back" && e.id === "pay" ? `${Mg(n)} gold, and the power you were lent.` : s && t === "lender_back" && e.id === "bleed" ? `${Lr(s, Tg)} health, and the power you were lent.` : s?.bargain && t === "lender_back" && e.id === "deeper" ? `${cs[s.bargain.id].deepDown} Nobody will come to end it.` : t === "counting_engine" && e.id === "coin" ? `${_y(n)} gold.` : t === "collector" && e.id === "settle" ? `${Sy(n)} gold.` : e.costs;
-}
+const $r = (e, t) => Math.max(1, Math.round(e.maxHp * t));
 function kU(e, t, n, s) {
-  const a = t === "thirsty_lamp" && e.id === "steel" && s ? yu(s) : null;
-  return a ? `Your ${a.worn.name} goes from +${a.worn.level} to +${a.worn.level + 1}.` : s?.bargain && t === "lender_back" && e.id === "deeper" ? cs[s.bargain.id].deepUp : t === "cage" && e.id === "bars" ? `${kh(n)} gold.` : t === "unpaid_table" && e.id === "some" ? `${kh(n)} gold.` : t === "unpaid_table" && e.id === "all" ? `${y2(n)} gold.` : e.gives;
+  const a = t === "thirsty_lamp" && e.id === "steel" && s ? wu(s) : null;
+  return a ? `Your spare ${a.spare.name}${a.spare.level > 0 ? ` +${a.spare.level}` : ""}, for good.` : s && t === "thirsty_lamp" && e.id === "blood" ? `${$r(s, xy)} health.` : t === "lender_back" && e.id === "pay" ? `${Mg(n)} gold, and the power you were lent.` : s && t === "lender_back" && e.id === "bleed" ? `${$r(s, Tg)} health, and the power you were lent.` : s?.bargain && t === "lender_back" && e.id === "deeper" ? `${cs[s.bargain.id].deepDown} Nobody will come to end it.` : t === "counting_engine" && e.id === "coin" ? `${_y(n)} gold.` : t === "collector" && e.id === "settle" ? `${Sy(n)} gold.` : e.costs;
+}
+function bU(e, t, n, s) {
+  const a = t === "thirsty_lamp" && e.id === "steel" && s ? wu(s) : null;
+  return a ? `Your ${a.worn.name} goes from +${a.worn.level} to +${a.worn.level + 1}.` : s?.bargain && t === "lender_back" && e.id === "deeper" ? cs[s.bargain.id].deepUp : t === "cage" && e.id === "bars" ? `${wh(n)} gold.` : t === "unpaid_table" && e.id === "some" ? `${wh(n)} gold.` : t === "unpaid_table" && e.id === "all" ? `${y2(n)} gold.` : e.gives;
 }
 function qF(e, t, n, s, a) {
   const o = (d) => kt(n) < d + 20 ? `Needs ${d} oil to spare` : null, i = (d) => yt(n) <= d + 5 ? "You could not bear it" : null, r = (d) => s < d ? `Needs ${d} gold` : null, { weapon: l, armor: c } = n.equipment;
@@ -21412,7 +21412,7 @@ function qF(e, t, n, s, a) {
     case "unpaid_table:leave_coin":
       return r(10);
     case "blind_whelp:feed":
-      return Th(n) ? null : "You have nothing it would eat";
+      return Mh(n) ? null : "You have nothing it would eat";
     case "still_place:weapon":
       return l ? l.level < 1 ? "It needs a level to lose" : null : "You hold no weapon";
     case "still_place:armor":
@@ -21428,24 +21428,24 @@ function qF(e, t, n, s, a) {
     case "lender_back:pay":
       return n.bargain ? r(Mg(a)) : "They have no business with you";
     case "lender_back:bleed":
-      return n.bargain ? n.hp <= Lr(n, Tg) + 3 ? "You would not live through it" : null : "They have no business with you";
+      return n.bargain ? n.hp <= $r(n, Tg) + 3 ? "You would not live through it" : null : "They have no business with you";
     case "lender_back:deeper":
       return n.bargain ? null : "They have no business with you";
     case "thirsty_lamp:blood":
-      return n.hp <= Lr(n, xy) + 3 ? "You would not live through it" : null;
+      return n.hp <= $r(n, xy) + 3 ? "You would not live through it" : null;
     case "thirsty_lamp:oil":
       return o(vy);
     case "thirsty_lamp:steel":
-      return yu(n) ? null : "You carry nothing it wants";
+      return wu(n) ? null : "You carry nothing it wants";
     case "cage:feed":
-      return Th(n) ? null : "You have nothing it would eat";
+      return Mh(n) ? null : "You have nothing it would eat";
     default:
       return null;
   }
 }
-const xp = ["oil_flask", "vigil_candle", "smoke_bomb", "trail_jerky", "scroll_identify", "stone_blink"], YF = ["scroll_magic_mapping", "scroll_teleport", "scroll_lullaby", "scroll_earth_shatter", "scroll_identify"], wx = ["potion_haste", "potion_shielding", "potion_invisibility", "potion_purification", "potion_levitation"], zF = ["blazing", "chilling", "venomous", "shocking", "lucky", "vampiric"], UF = ["brimstone", "swiftness", "thorns", "viscosity", "camouflage"];
+const vp = ["oil_flask", "vigil_candle", "smoke_bomb", "trail_jerky", "scroll_identify", "stone_blink"], YF = ["scroll_magic_mapping", "scroll_teleport", "scroll_lullaby", "scroll_earth_shatter", "scroll_identify"], wx = ["potion_haste", "potion_shielding", "potion_invisibility", "potion_purification", "potion_levitation"], zF = ["blazing", "chilling", "venomous", "shocking", "lucky", "vampiric"], UF = ["brimstone", "swiftness", "thorns", "viscosity", "camouflage"];
 function VF(e, t, n, s) {
-  const { floor: a, rng: o, threads: i } = e, r = J2(a, n), l = r && Or(r.id);
+  const { floor: a, rng: o, threads: i } = e, r = J2(a, n), l = r && Br(r.id);
   if (!r || !l || !l.options.some((b) => b.id === t)) return !1;
   const c = a.depth, d = qF(r.id, t, n, e.gold?.() ?? 0, c);
   if (d)
@@ -21479,22 +21479,22 @@ function VF(e, t, n, s) {
       break;
     case "chained_man:look":
       if (f(gy), r.false)
-        h("They flinch from the flame, and keep on flinching, and then there is only the chain. The pack was real.", "positive"), u(o.pick(xp));
+        h("They flinch from the flame, and keep on flinching, and then there is only the chain. The pack was real.", "positive"), u(o.pick(vp));
       else {
         const b = oi(a);
-        for (const x of a.ways ?? []) qd(e, x);
+        for (const x of a.ways ?? []) Gd(e, x);
         h(`They blink, and weep a little, and it is only a person. They tell you every trick of this floor${b ? "" : ", though there is not much to tell"}. The key was in their own pack all along.`, "positive");
       }
       break;
     case "chained_man:rob":
-      h("You take the pack. They watch you do it. “That is quite all right,” they say, and begin to write something in the dust.", "loot"), e.gainGold?.(25 + c * 4), u(o.pick(xp));
+      h("You take the pack. They watch you do it. “That is quite all right,” they say, and begin to write something in the dust.", "loot"), e.gainGold?.(25 + c * 4), u(o.pick(vp));
       break;
     case "cold_camp:rest":
       f(yy), w(0.25), g(20), h("The wood was dry. It catches at once. For an hour there are four of you around a fire.", "positive");
       break;
     case "cold_camp:search":
       m(by);
-      for (const b of o.shuffle([...xp]).slice(0, 2)) u(b);
+      for (const b of o.shuffle([...vp]).slice(0, 2)) u(b);
       h("You find what you need. One of them has your boots, the same make, worn on the same side.", "loot");
       break;
     case "cold_camp:bury":
@@ -21520,12 +21520,12 @@ function VF(e, t, n, s) {
     case "counting_engine:back": {
       Jt(a, r.x, r.y, 12, e.events);
       const b = oi(a);
-      for (const x of a.ways ?? []) qd(e, x);
+      for (const x of a.ways ?? []) Gd(e, x);
       h(`It shrieks as it unwinds. All over the floor things slide, click and give themselves up${b ? ` (${b})` : ""}. Everything with ears has heard it.`, "danger");
       break;
     }
     case "unpaid_table:some":
-      e.gainGold?.(kh(c)), h("You take a little from each pile, and square them off again so it does not show.", "loot");
+      e.gainGold?.(wh(c)), h("You take a little from each pile, and square them off again so it does not show.", "loot");
       break;
     case "unpaid_table:all":
       e.gainGold?.(y2(c)), h("You sweep it all into your pack. Behind you a chair is pushed back, though nobody was sitting in it.", "loot");
@@ -21534,14 +21534,14 @@ function VF(e, t, n, s) {
       e.spendGold?.(10), h("You lay your coin beside the seventh pile. It looks very small there. Something in the room breathes out.", "positive");
       break;
     case "blind_whelp:feed": {
-      const b = Th(n), x = b.name;
+      const b = Mh(n), x = b.name;
       Ka(n, b), h(`It takes the ${x.toLowerCase()} from your fingers with great care, eats it, and digs straight down through the floor. The hole closes up after it.`, "positive");
       break;
     }
     case "blind_whelp:follow": {
       const b = a.ways?.find((I) => !I.open && !I.seen), x = a.tiles.filter((I) => I.type === y.DoorSecret).length;
       for (const I of a.tiles) I.type === y.DoorSecret && (I.type = y.DoorClosed, I.explored = !0);
-      b && qd(e, b), h(b || x ? "It trots off, stops at a wall, and scratches there until it is sure you have understood." : "It trots off in a wide circle, comes back, and sits down. There is nothing hidden here, and it seems sorry.", b || x ? "positive" : "info");
+      b && Gd(e, b), h(b || x ? "It trots off, stops at a wall, and scratches there until it is sure you have understood." : "It trots off in a wide circle, comes back, and sits down. There is nothing hidden here, and it seems sorry.", b || x ? "positive" : "info");
       break;
     }
     case "blind_whelp:chase":
@@ -21591,7 +21591,7 @@ function VF(e, t, n, s) {
       break;
     case "lender_back:pay":
     case "lender_back:bleed":
-      t === "pay" ? e.spendGold?.(Mg(c)) : n.hp -= Lr(n, Tg), n.bargain = void 0, i.marks = i.marks.filter((b) => b !== "bound"), h("They fold it up small and put it away. You feel lighter, and slower, and entirely yourself.", "positive");
+      t === "pay" ? e.spendGold?.(Mg(c)) : n.hp -= $r(n, Tg), n.bargain = void 0, i.marks = i.marks.filter((b) => b !== "bound"), h("They fold it up small and put it away. You feel lighter, and slower, and entirely yourself.", "positive");
       break;
     case "lender_back:deeper": {
       const b = cs[n.bargain.id];
@@ -21599,25 +21599,25 @@ function VF(e, t, n, s) {
       break;
     }
     case "thirsty_lamp:blood":
-      n.hp -= Lr(n, xy), jt(n, g2), h("It drinks without spilling. The bowl fills behind it, clear and golden, and you fill your lamp from that.", "positive");
+      n.hp -= $r(n, xy), jt(n, g2), h("It drinks without spilling. The bowl fills behind it, clear and golden, and you fill your lamp from that.", "positive");
       break;
     case "thirsty_lamp:oil":
       f(vy), w(0.25), h("It lights itself. The warmth goes in at your hands and does not stop at the wrists.", "positive");
       break;
     case "thirsty_lamp:steel": {
-      const b = yu(n);
+      const b = wu(n);
       n.inventory = n.inventory.filter((x) => x.id !== b.spare.id), b.worn.level += 1, e.recalc(n), e.events.emit({ type: "item_upgraded", itemId: b.worn.id, itemName: b.worn.name, level: b.worn.level, kind: "upgrade", x: n.x, y: n.y }), h(`The ${b.spare.name} goes soft as wax and is gone. Your ${b.worn.name} is +${b.worn.level}.`, "positive");
       break;
     }
     case "cage:open":
     case "cage:feed": {
-      t === "feed" && Ka(n, Th(n));
+      t === "feed" && Ka(n, Mh(n));
       const b = k(!1);
       b && (es(b, "vampiric"), t === "feed" && (b.hp = Math.round(b.maxHp * 0.6))), a.groundItems.push({ x: r.x, y: r.y, item: U1(c, (x) => o.pick(x), e.allocId()) }), h(t === "feed" ? "It eats, and blinks at you, almost kindly. You draw the bolt. It is not that kind." : "You draw the bolt. It waits for the door to finish swinging, as if it had manners.", "danger");
       break;
     }
     case "cage:bars":
-      e.gainGold?.(kh(c)), h("You work the silver loose, a strip at a time, with its breath on your fingers.", "loot");
+      e.gainGold?.(wh(c)), h("You work the silver loose, a strip at a time, with its breath on your fingers.", "loot");
       break;
     case "seventh_guest:parcel":
       u("scroll_enchantment"), h("Heavy paper, good string. You keep the string.", "loot");
@@ -21633,7 +21633,7 @@ function VF(e, t, n, s) {
   return e.events.emit({ type: "meeting_answered", x: r.x, y: r.y, meeting: r.id, option: t }), !0;
 }
 function KF(e, t, n) {
-  const s = e.meeting, a = s?.found && s.x === t && s.y === n ? Or(s.id) : void 0;
+  const s = e.meeting, a = s?.found && s.x === t && s.y === n ? Br(s.id) : void 0;
   return a ? { title: `${a.icon} ${a.name}`, detail: s.done ? a.spent : a.line } : null;
 }
 const XF = 6, kx = 60, bx = (e, t, n, s, a) => N(t.x, t.y, n, s) <= a && st(e.floor, t.x, t.y, n, s, a + 1);
@@ -21643,7 +21643,7 @@ function ZF(e, t, n) {
   const a = s.strange, o = a && !a.found ? oy(a.id) : void 0;
   a && o && bx(e, t, a.x, a.y, XF) && E(s, t.x, t.y)?.roomId === a.roomId && (a.found = !0, e.log(`🗝️ ${o.line}`, "info"), e.events.emit({ type: "discovery", entry: o.entry, x: a.x, y: a.y }), e.onDiscover?.(t));
   const i = s.veiled;
-  if (i && !i.seen && N(t.x, t.y, i.fx, i.fy) <= Sb && st(s, t.x, t.y, i.fx, i.fy, Sb + 1) && (kc(t) ? (i.seen = !0, e.log(`🫥 ${ly[i.kind].see}`, "info"), e.events.emit({ type: "veil_parted", x: i.x, y: i.y, kind: i.kind }), e.onDiscover?.(t)) : !i.hinted && N(t.x, t.y, i.fx, i.fy) <= 1 && (i.hinted = !0, e.log(`🫥 ${zE}`, "info"))), !s.namedHollow) {
+  if (i && !i.seen && N(t.x, t.y, i.fx, i.fy) <= Sb && st(s, t.x, t.y, i.fx, i.fy, Sb + 1) && (wc(t) ? (i.seen = !0, e.log(`🫥 ${ly[i.kind].see}`, "info"), e.events.emit({ type: "veil_parted", x: i.x, y: i.y, kind: i.kind }), e.onDiscover?.(t)) : !i.hinted && N(t.x, t.y, i.fx, i.fy) <= 1 && (i.hinted = !0, e.log(`🫥 ${zE}`, "info"))), !s.namedHollow) {
     const r = s.enemies.find((l) => l.kind === "hollow" && l.hp > 0 && !l.isAlly && E(s, l.x, l.y)?.visible && bx(e, t, l.x, l.y, 6));
     r && (s.namedHollow = !0, e.events.emit({ type: "discovery", entry: "the_hollow_name", x: r.x, y: r.y, quiet: !0 }));
   }
@@ -21669,7 +21669,7 @@ function xx(e, t, n, s) {
   }
   return a;
 }
-const vp = (e) => e > 0 ? ` (+${e} sanity)` : "", wo = (e, t, n) => e.floor.groundItems.push({ x: t.x, y: t.y, item: n });
+const _p = (e) => e > 0 ? ` (+${e} sanity)` : "", wo = (e, t, n) => e.floor.groundItems.push({ x: t.x, y: t.y, item: n });
 function vx(e, t, n, s) {
   return kt(t) < n + 20 ? (e.log(`${s} flame is too low to spare that much oil. Feed the torch first.`, "info"), !1) : (t.torchFuel = kt(t) - n, !0);
 }
@@ -21686,7 +21686,7 @@ function JF(e, t, n, s) {
     case "wick_shrine": {
       if (!vx(e, n, lE, i)) return !0;
       const d = Math.round(xn(n, 25));
-      n.sanityWard = Math.max(n.sanityWard ?? 0, kx), e.log(`🕯️ The oil takes light by itself. ${i} thoughts line up again${vp(d)}, and for ${kx} turns the dark has no hold on you.`, "positive");
+      n.sanityWard = Math.max(n.sanityWard ?? 0, kx), e.log(`🕯️ The oil takes light by itself. ${i} thoughts line up again${_p(d)}, and for ${kx} turns the dark has no hold on you.`, "positive");
       break;
     }
     case "peddlers_rest": {
@@ -21715,18 +21715,18 @@ function JF(e, t, n, s) {
     }
     case "unlit_library": {
       if (Ve(n) === "bright")
-        En(c, t.x, t.y, 1), Jt(c, t.x, t.y, 8, e.events), e.log("📖 The page browns, and curls, and the whole desk goes up. One line was legible before it caught.", "danger"), e.log(`👁️ ${Pd[c.region]}`, "positive");
+        En(c, t.x, t.y, 1), Jt(c, t.x, t.y, 8, e.events), e.log("📖 The page browns, and curls, and the whole desk goes up. One line was legible before it caught.", "danger"), e.log(`👁️ ${Wd[c.region]}`, "positive");
       else {
         const h = oi(c);
-        e.log(`📖 ${o} read${r} it by touch, slowly. ${h ? `It is a survey of this floor, with ${h} thing${h === 1 ? "" : "s"} on it nobody was meant to find.` : "It is a survey of this floor, and it holds nothing back."}`, "positive"), e.log(`👁️ ${Pd[c.region]}`, "positive"), t.item && (wo(e, n, t.item), e.log(`📖 ${t.item.name} was marking the page.`, "loot"));
+        e.log(`📖 ${o} read${r} it by touch, slowly. ${h ? `It is a survey of this floor, with ${h} thing${h === 1 ? "" : "s"} on it nobody was meant to find.` : "It is a survey of this floor, and it holds nothing back."}`, "positive"), e.log(`👁️ ${Wd[c.region]}`, "positive"), t.item && (wo(e, n, t.item), e.log(`📖 ${t.item.name} was marking the page.`, "loot"));
       }
       break;
     }
     case "fractured_altar": {
       const d = n.equipment.weapon;
-      if (!d || (d.awakened ?? 0) >= mm || n.maxHp < ud * 3)
-        return e.log(d ? n.maxHp < ud * 3 ? "The altar has nothing to take that could be spared." : `${d.name} is as awake as it can be. The altar does not want it.` : "The gap wants a weapon, and there is none to give it.", "info"), !0;
-      d.awakened = (d.awakened ?? 0) + 1, d.level += 1, n.maxHp -= ud, n.hp = Math.min(n.hp, n.maxHp), e.events.emit({ type: "item_upgraded", itemId: d.id, itemName: d.name, level: d.level, kind: "upgrade", x: n.x, y: n.y }), e.log(`🗡️ The stone closes on ${d.name}, and lets go. It is wider awake (+${d.awakened}/${mm}), and ${o} a little less so (-${ud} maximum health).`, "loot");
+      if (!d || (d.awakened ?? 0) >= gm || n.maxHp < hd * 3)
+        return e.log(d ? n.maxHp < hd * 3 ? "The altar has nothing to take that could be spared." : `${d.name} is as awake as it can be. The altar does not want it.` : "The gap wants a weapon, and there is none to give it.", "info"), !0;
+      d.awakened = (d.awakened ?? 0) + 1, d.level += 1, n.maxHp -= hd, n.hp = Math.min(n.hp, n.maxHp), e.events.emit({ type: "item_upgraded", itemId: d.id, itemName: d.name, level: d.level, kind: "upgrade", x: n.x, y: n.y }), e.log(`🗡️ The stone closes on ${d.name}, and lets go. It is wider awake (+${d.awakened}/${gm}), and ${o} a little less so (-${hd} maximum health).`, "loot");
       break;
     }
     case "gilded_clock": {
@@ -21740,16 +21740,16 @@ function JF(e, t, n, s) {
       break;
     }
     case "choir_circle": {
-      if (yt(n) < op + 5)
+      if (yt(n) < ip + 5)
         return e.log("The gap in the ring seems smaller than it was. There is not enough of you to spare.", "info"), !0;
-      xn(n, -op), t.item && wo(e, n, t.item), e.log(`⭕ ${o} kneel${r}. The circle closes, and something small is gone; there is no telling what (−${op} sanity). ${t.item?.name} lies on the stone.`, "loot");
+      xn(n, -ip), t.item && wo(e, n, t.item), e.log(`⭕ ${o} kneel${r}. The circle closes, and something small is gone; there is no telling what (−${ip} sanity). ${t.item?.name} lies on the stone.`, "loot");
       break;
     }
     case "black_hearth": {
       if (!vx(e, n, cE, i)) return !0;
       (c.campfires ?? (c.campfires = [])).push({ id: `hearth_${t.x}_${t.y}`, x: t.x, y: t.y, roomId: t.roomId });
       const d = Math.round(xn(n, 20)), h = xx(e, n, t, 2);
-      e.log(`🔥 The black fire coughs, and burns yellow. It is a hearth again${vp(d)}.${h ? " The people it was keeping get to their feet!" : ""}`, h ? "danger" : "positive");
+      e.log(`🔥 The black fire coughs, and burns yellow. It is a hearth again${_p(d)}.${h ? " The people it was keeping get to their feet!" : ""}`, h ? "danger" : "positive");
       break;
     }
     case "eternal_flame": {
@@ -21766,13 +21766,13 @@ function JF(e, t, n, s) {
       const d = c.enemies.filter((m) => m.hp > 0 && !m.isAlly), h = new Set(d.map((m) => E(c, m.x, m.y)?.roomId ?? -1).filter((m) => m >= 0));
       for (const m of c.tiles) h.has(m.roomId) && (m.explored = !0);
       const u = d.length, f = oi(c);
-      e.log(`🗿 It answers in a crowd of voices. They tell you of ${u} living thing${u === 1 ? "" : "s"} on this floor, and which rooms they keep to${f ? `, and ${f} hidden way${f === 1 ? "" : "s"}` : ""}.`, "positive"), e.log(`👁️ ${Pd[c.region]}`, "positive"), t.item && wo(e, n, t.item), xn(n, -10), Jt(c, t.x, t.y, 14, e.events), e.log("Last of all it says your name, and it carries (−10 sanity).", "danger");
+      e.log(`🗿 It answers in a crowd of voices. They tell you of ${u} living thing${u === 1 ? "" : "s"} on this floor, and which rooms they keep to${f ? `, and ${f} hidden way${f === 1 ? "" : "s"}` : ""}.`, "positive"), e.log(`👁️ ${Wd[c.region]}`, "positive"), t.item && wo(e, n, t.item), xn(n, -10), Jt(c, t.x, t.y, 14, e.events), e.log("Last of all it says your name, and it carries (−10 sanity).", "danger");
       break;
     }
     case "tenth_camp": {
       t.item && wo(e, n, t.item);
       const d = Math.round(xn(n, 20));
-      e.log(`🎒 ${t.item?.name}, wrapped in a page torn from a journal. The page is blank, and in your own hand${vp(d)}.`, "loot");
+      e.log(`🎒 ${t.item?.name}, wrapped in a page torn from a journal. The page is blank, and in your own hand${_p(d)}.`, "loot");
       break;
     }
   }
@@ -21782,7 +21782,7 @@ function eH(e, t, n, s) {
   const a = ly[t.kind];
   if (t.used)
     return e.log(a.spent, "info"), !0;
-  if (!kc(n))
+  if (!wc(n))
     return e.log(yt(n) >= 60 ? `🫥 ${a.name}: you know it was here. Your hand finds only wall. You are thinking too clearly.` : `🫥 ${a.name}: it is saying something, but there is so much noise. You cannot hold on to it.`, "info"), !0;
   if (tS(e, t, n, `🫥 ${a.name}: ${a.offer.replace("{item}", t.item?.name ?? "something")}`)) return !0;
   switch (t.kind) {
@@ -21794,11 +21794,11 @@ function eH(e, t, n, s) {
       e.events.emit({ type: "door_toggled", x: t.x, y: t.y, open: !0 }), e.log("🚪 You open it, and it is simply a door, with a room behind it. It stays.", "positive");
       break;
     case "shrine": {
-      if (yt(n) < rp + 5)
+      if (yt(n) < lp + 5)
         return e.log("🫥 You open your mouth, and cannot think of one thing that is still yours to tell.", "info"), !0;
-      xn(n, -rp);
+      xn(n, -lp);
       const o = 2 + Math.floor(e.floor.depth / 6), i = n.salvageMaterials ?? (n.salvageMaterials = { scrap: 0, arcaneDust: 0 });
-      i.arcaneDust += o, e.log(`🫥 You tell it something true, and then cannot remember what (−${rp} sanity). The dust in its hands is worth keeping (+${o} arcane dust).`, "loot");
+      i.arcaneDust += o, e.log(`🫥 You tell it something true, and then cannot remember what (−${lp} sanity). The dust in its hands is worth keeping (+${o} arcane dust).`, "loot");
       break;
     }
     case "peddler": {
@@ -21981,10 +21981,10 @@ const nH = {
   "Limping Scout": "I scouted ahead for the Ninth. Nobody followed. Food or a draught, and my map is yours.",
   "Hurt Lampwright": "I trim wicks. Trimmed. Food, or a draught? I can show you where the walls are hollow."
 };
-function bU(e, t) {
+function xU(e, t) {
   return t.hpRatio < 0.4 ? e.remarks.hurt : t.torchFuel < 90 ? e.remarks.torchLow : t.bossDown ? e.remarks.bossDown : e.remarks.plain;
 }
-const _p = { hp: 0.2, oil: 25, sanity: 25 }, aH = {
+const Sp = { hp: 0.2, oil: 25, sanity: 25 }, aH = {
   mire_sovereign: "The drains cough, and the whole cistern runs dry.",
   razor_phantom: "Every flame in the yard stands up straight.",
   ironclad_colossus: "The pylons tick as they cool. The steam thins.",
@@ -22007,8 +22007,8 @@ function oH({ floor: e, events: t, log: n, heroes: s }, a) {
   i && n(i, "info");
   for (const r of s()) {
     if (r.hp <= 0) continue;
-    const l = Math.min(r.maxHp - r.hp, Math.round(r.maxHp * _p.hp));
-    l > 0 && (r.hp += l, t.emit({ type: "heal", targetId: r.id, amount: l, x: r.x, y: r.y })), jt(r, _p.oil), xn(r, _p.sanity);
+    const l = Math.min(r.maxHp - r.hp, Math.round(r.maxHp * Sp.hp));
+    l > 0 && (r.hp += l, t.emit({ type: "heal", targetId: r.id, amount: l, x: r.x, y: r.y })), jt(r, Sp.oil), xn(r, Sp.sanity);
   }
   n("🕯️ For the first time in a while, nothing is coming. You catch your breath.", "positive");
 }
@@ -22116,12 +22116,12 @@ function cH(e) {
 function dH(e, t, n, s) {
   if (!t.vigil || t.lit) return !1;
   const a = typeof n.torchFuel == "number" ? n.torchFuel : hn;
-  if (a < ep + 20)
+  if (a < tp + 20)
     return t.vigil = !1, e.log("🕯️ The vigil lamp sees how low your flame burns, and gives instead of taking.", "info"), !1;
   const o = t.vigilAsked ?? (t.vigilAsked = []);
   if (!o.includes(n.id))
-    return o.push(n.id), e.log(`🕯️ A Wick vigil lamp, ringed-flame badge on its bracket. Lighting it takes part of your own flame (${ep} turns of torch). Bump it again to light it.`, "info"), !0;
-  n.torchFuel = a - ep, t.lit = !0;
+    return o.push(n.id), e.log(`🕯️ A Wick vigil lamp, ringed-flame badge on its bracket. Lighting it takes part of your own flame (${tp} turns of torch). Bump it again to light it.`, "info"), !0;
+  n.torchFuel = a - tp, t.lit = !0;
   const { floor: i } = e;
   let r = 0;
   for (const l of i.tiles)
@@ -22177,7 +22177,7 @@ function Ay(e, t, n, s) {
   const a = s === "gold" ? 40 + e.floor.depth * 5 : s === "surveyors_chalk" ? bT : 1, o = J(s, e.allocId(), { quantity: a, identified: !0, ...s.startsWith("ring_") ? { level: 1 } : {} });
   return e.floor.groundItems.push({ ...pH(e, t, n), item: o }), o;
 }
-function gd(e, t, n, s) {
+function md(e, t, n, s) {
   if (!t.room || t.room.done || (t.room.done = !0, !n.prize)) return;
   const a = n.prize.pool, o = Ay(e, t, s, a[Math.abs(Math.floor(e.floor.seed ?? 0)) % a.length]);
   e.log(`🎁 ${n.prize.line} (${o.quantity > 1 ? `${o.quantity} × ` : ""}${o.name})`, "loot"), o.category === "food" && e.events.emit({ type: "discovery", entry: U_(o.templateId), x: s.x, y: s.y });
@@ -22214,21 +22214,21 @@ function yH(e, t, n, s, a) {
     const d = !o.read.includes(s);
     (d || r === "clue") && l(`📖 ${i.name}: ${i.text.replace("{answer}", fH(n, o, e.floor.seed ?? 0))}`), d && o.read.push(s), d && t.id === "court_of_petitions" && s === 1 && e.events.emit({ type: "discovery", entry: "the_physician", x: a.x, y: a.y });
     const h = n.points.map((u, f) => (u.does ?? "read") === "read" || u.does === "clue" ? f : -1).filter((u) => u >= 0);
-    n.points.length === h.length && h.every((u) => o.read.includes(u)) && gd(e, t, n, a);
+    n.points.length === h.length && h.every((u) => o.read.includes(u)) && md(e, t, n, a);
     return;
   }
   if (o.done) return;
   if (r === "give") {
-    o.away?.got ? gd(e, t, n, a) : l(`${i.name}: ${i.text}`);
+    o.away?.got ? md(e, t, n, a) : l(`${i.name}: ${i.text}`);
     return;
   }
   const c = n.points.findIndex((d) => d.does === "clue");
   if (c >= 0 && !o.read.includes(c)) return l(`${i.name}. The ${n.points[c].name.toLowerCase()} may tell you what to do with it.`);
   if (r === "pick") {
-    o.answer.includes(s) ? gd(e, t, n, a) : l(`${i.name}: ${i.text}`);
+    o.answer.includes(s) ? md(e, t, n, a) : l(`${i.name}: ${i.text}`);
     return;
   }
-  o.answer[o.turned] === s ? (o.turned += 1, l(`${i.text} (${o.turned}/${o.answer.length})`, "positive"), o.turned === o.answer.length && gd(e, t, n, a)) : o.answer.slice(0, o.turned).includes(s) || (o.turned = o.answer[0] === s ? 1 : 0, n.fumble ? l(`${i.text} ${n.fumble}`) : l(`${i.text} The pipes cough and go quiet. ${o.turned ? "That is the first of the order again." : "Start again from the first."}`));
+  o.answer[o.turned] === s ? (o.turned += 1, l(`${i.text} (${o.turned}/${o.answer.length})`, "positive"), o.turned === o.answer.length && md(e, t, n, a)) : o.answer.slice(0, o.turned).includes(s) || (o.turned = o.answer[0] === s ? 1 : 0, n.fumble ? l(`${i.text} ${n.fumble}`) : l(`${i.text} The pipes cough and go quiet. ${o.turned ? "That is the first of the order again." : "Start again from the first."}`));
 }
 function wH(e) {
   for (const t of e.floor.stories ?? []) {
@@ -22257,7 +22257,7 @@ function bH(e, t) {
   t.commission = "met";
   for (const o of e.heroes()) o.commission?.includes(n) || (o.commission = [...o.commission ?? [], n]);
   const a = s.commission.length;
-  if (e.log(`🎨 ${Ol[n]}`, "info"), n === "halls" && a >= kH) {
+  if (e.log(`🎨 ${Bl[n]}`, "info"), n === "halls" && a >= kH) {
     const o = Ay(e, t, s, "scroll_upgrade");
     e.log(`"You were there for most of it," says Wen. "It is for the stair, for whoever comes next. This is for you." (${o.name})`, "loot");
   } else n !== "halls" && e.log(`"I am going further down. Look for me." (Commission seen in ${a} region${a === 1 ? "" : "s"}.)`, "info");
@@ -22274,16 +22274,16 @@ function xH(e, t, n) {
   }
   return null;
 }
-const oa = 3, sS = 8, Wl = 30, _x = /* @__PURE__ */ new WeakMap();
+const oa = 3, sS = 8, Ol = 30, _x = /* @__PURE__ */ new WeakMap();
 function Sx(e, t) {
   let n = 0;
   for (const s of t) {
     const a = e.tiles[s];
-    n = Math.imul(n, 31) + (_r(a) ? 1 : 0) + (a.ajar ? 2 : 0) | 0;
+    n = Math.imul(n, 31) + (vr(a) ? 1 : 0) + (a.ajar ? 2 : 0) | 0;
   }
   return n;
 }
-function Sc(e) {
+function _c(e) {
   const t = (e.sconces ?? []).filter((c) => c.lit), n = (e.flares ?? []).filter((c) => c.turns > 0), s = Wy(e), a = `${t.map((c) => c.id).join(",")}|${n.map((c) => `${c.x},${c.y}`).join(";")}|${s.join(",")}`, o = _x.get(e);
   if (o && o.sig === a && o.walls === Sx(e, o.near)) return o.set;
   const i = /* @__PURE__ */ new Set(), r = /* @__PURE__ */ new Set();
@@ -22305,10 +22305,10 @@ function Sc(e) {
       }
   for (const c of s) {
     const d = c % e.width, h = Math.floor(c / e.width);
-    for (let u = Math.max(0, h - vl); u <= Math.min(e.height - 1, h + vl); u++)
-      for (let f = Math.max(0, d - vl); f <= Math.min(e.width - 1, d + vl); f++) {
+    for (let u = Math.max(0, h - xl); u <= Math.min(e.height - 1, h + xl); u++)
+      for (let f = Math.max(0, d - xl); f <= Math.min(e.width - 1, d + xl); f++) {
         const m = e.tiles[u * e.width + f];
-        m.type === y.Wall || m.type === y.Void || (r.add(u * e.width + f), st(e, d, h, f, u, vl + 1) && i.add(u * e.width + f));
+        m.type === y.Wall || m.type === y.Void || (r.add(u * e.width + f), st(e, d, h, f, u, xl + 1) && i.add(u * e.width + f));
       }
   }
   const l = [...r];
@@ -22316,12 +22316,12 @@ function Sc(e) {
 }
 const aS = (e) => !!(e.sconces?.some((t) => t.lit) || e.flares?.some((t) => t.turns > 0) || e.works?.glow);
 function Ia(e, t, n) {
-  return aS(e) ? Sc(e).has(n * e.width + t) : !1;
+  return aS(e) ? _c(e).has(n * e.width + t) : !1;
 }
 function vH(e, t, n, s, a, o = !0) {
   const i = aS(e);
   if (s >= a || !i && !o) return fT(e, t, n, s, !0);
-  const r = R1(e, t, n, a), l = e.width, c = s * s, d = /* @__PURE__ */ new Set(), h = i ? Sc(e) : null;
+  const r = R1(e, t, n, a), l = e.width, c = s * s, d = /* @__PURE__ */ new Set(), h = i ? _c(e) : null;
   for (const f of r) {
     const m = f % l, g = (f - m) / l, w = m - t, k = g - n;
     (w * w + k * k <= c || h !== null && h.has(f)) && d.add(f);
@@ -22355,7 +22355,7 @@ function fi(e, t, n, s = sS, a) {
   for (const l of e.enemies) {
     if (l.hp <= 0 || l.isAlly) continue;
     const c = N(l.x, l.y, t, n);
-    c <= oa && Gs.has(l.kind) ? (Q(l.statuses, "terror", 2, 1, "flare"), l.aiState = "fleeing", l.fleeTurns = 2, a?.emit({ type: "status_applied", targetId: l.id, kind: "terror", x: l.x, y: l.y })) : c <= 8 && (Kl.has(l.kind) || l.aiState === "wandering") && l.aiState !== "hunting" && l.aiState !== "fleeing" && st(e, l.x, l.y, t, n, 8) && (l.aiState = "investigating", l.targetX = t, l.targetY = n, r++);
+    c <= oa && Gs.has(l.kind) ? (Q(l.statuses, "terror", 2, 1, "flare"), l.aiState = "fleeing", l.fleeTurns = 2, a?.emit({ type: "status_applied", targetId: l.id, kind: "terror", x: l.x, y: l.y })) : c <= 8 && (Vl.has(l.kind) || l.aiState === "wandering") && l.aiState !== "hunting" && l.aiState !== "fleeing" && st(e, l.x, l.y, t, n, 8) && (l.aiState = "investigating", l.targetX = t, l.targetY = n, r++);
   }
   return { revealed: i, lured: r };
 }
@@ -22382,7 +22382,7 @@ function MH(e, t, n) {
   t.lit = !0, e.events.emit({ type: "sconce_lit", x: t.fx, y: t.fy, wx: t.x, wy: t.y });
   const a = s.rooms[t.roomId];
   let o = 0;
-  const i = Sc(s);
+  const i = _c(s);
   for (const c of i) {
     const d = s.tiles[c];
     d.type === y.DoorSecret ? (d.type = y.DoorClosed, d.explored = !0, o++) : d.type === y.TrapHidden && (d.type = y.TrapRevealed, d.explored = !0, o++);
@@ -22409,7 +22409,7 @@ function MH(e, t, n) {
   for (const c of s.enemies) {
     if (c.hp <= 0 || c.isAlly || c.isBoss) continue;
     const d = N(c.x, c.y, t.fx, t.fy);
-    Gs.has(c.kind) && i.has(c.y * s.width + c.x) ? (Q(c.statuses, "terror", 3, 1, "firelight"), c.aiState = "fleeing", c.fleeTurns = 3, l++) : Kl.has(c.kind) && d <= 10 && c.aiState !== "hunting" && (c.aiState = "investigating", c.targetX = t.fx, c.targetY = t.fy);
+    Gs.has(c.kind) && i.has(c.y * s.width + c.x) ? (Q(c.statuses, "terror", 3, 1, "firelight"), c.aiState = "fleeing", c.fleeTurns = 3, l++) : Vl.has(c.kind) && d <= 10 && c.aiState !== "hunting" && (c.aiState = "investigating", c.targetX = t.fx, c.targetY = t.fy);
   }
   l > 0 && e.log(`${l === 1 ? "A creature recoils" : "Creatures recoil"} from the sudden light!`, "positive");
   for (const c of e.heroes())
@@ -22452,7 +22452,7 @@ function Ix(e) {
           if (d.roomId === s.roomId && d.visible) return !0;
         }
       return !1;
-    }) && (s.clued = !0, e.log(`⚠️ ${Fr[t.region].ambushClue}`, "danger"));
+    }) && (s.clued = !0, e.log(`⚠️ ${jr[t.region].ambushClue}`, "danger"));
     const i = n.find((r) => t.tiles[r.y * t.width + r.x]?.roomId === s.roomId ? r.sneaking ? a.some((c) => N(c.x, c.y, r.x, r.y) <= 2) : !0 : !1);
     i && Mx(e, s, a, i);
   }
@@ -22490,7 +22490,7 @@ function Ix(e) {
     o && (s.clued = !0, e.log(zL(t, s) ? `📜 ${s.lore}` : s.lore, "info"));
   }
   if (YL(t, e.heroes()), lH(e), wH(e), SH(e), t.sconces?.some((s) => s.lit)) {
-    const s = Sc(t);
+    const s = _c(t);
     for (const a of t.enemies)
       a.hp <= 0 || a.isAlly || !Gs.has(a.kind) || s.has(a.y * t.width + a.x) && !te(a.statuses, "vulnerable") && Q(a.statuses, "vulnerable", 2, 1, "firelight");
   }
@@ -22659,9 +22659,9 @@ const FH = /* @__PURE__ */ new Set([
 function BH(e) {
   return FH.has(e) || HH.has(e);
 }
-const Xd = (e, t, n, s) => Math.max(Math.abs(e - n), Math.abs(t - s)), oS = (e, t) => (e.keystoneReadyAt ?? -1 / 0) <= t;
-function Pl(e, t, n) {
-  return !t || !Be(e, "ks_sunlit_pyre") ? !1 : Ve(e) === "bright" && Xd(e.x, e.y, n.x, n.y) <= 3 || Ia(t, n.x, n.y);
+const Kd = (e, t, n, s) => Math.max(Math.abs(e - n), Math.abs(t - s)), oS = (e, t) => (e.keystoneReadyAt ?? -1 / 0) <= t;
+function Wl(e, t, n) {
+  return !t || !Be(e, "ks_sunlit_pyre") ? !1 : Ve(e) === "bright" && Kd(e.x, e.y, n.x, n.y) <= 3 || Ia(t, n.x, n.y);
 }
 const iS = 1.15;
 function OH(e, t) {
@@ -22677,7 +22677,7 @@ function PH(e, t, n, s, a, o) {
 }
 function GH(e, t, n, s) {
   if (!Be(e, "ks_rift_surge") || (e.riftCount = ((e.riftCount ?? 0) + 1) % 3, e.riftCount !== 0)) return null;
-  const a = n.filter((o) => o.hp > 0 && !o.isAlly && Xd(e.x, e.y, o.x, o.y) <= 4 && s(o)).sort((o, i) => Xd(e.x, e.y, o.x, o.y) - Xd(e.x, e.y, i.x, i.y))[0];
+  const a = n.filter((o) => o.hp > 0 && !o.isAlly && Kd(e.x, e.y, o.x, o.y) <= 4 && s(o)).sort((o, i) => Kd(e.x, e.y, o.x, o.y) - Kd(e.x, e.y, i.x, i.y))[0];
   return a ? { foe: a, damage: Math.max(4, Math.round((4 + t.level * 2) * 0.85)) } : null;
 }
 function qH(e, t, n) {
@@ -22721,7 +22721,7 @@ function cS(e, t, n) {
   const s = e.float(0, t), a = e.float(0, n);
   return s >= a ? "hit" : s >= a * XH ? "graze" : "miss";
 }
-function wu(e, t, n) {
+function ku(e, t, n) {
   const s = E(e, t.x, t.y), a = E(e, n.x, n.y), o = Ve(t) === "doused" && !Ia(e, t.x, t.y) && !te(t.statuses, "burning");
   return n.aiState === "sleeping" || !n.alerted || !!((t.sneaking || o) && n.aiState !== "hunting") || te(t.statuses, "invisibility") || a?.type === y.DoorOpen || s?.type === y.HighGrass;
 }
@@ -22763,8 +22763,8 @@ function QH(e) {
 function Tx(e) {
   return { min: 2 + Math.floor(e * 0.75), max: 5 + e };
 }
-function Rm(e, t, n, s) {
-  if (wu(e, t, n)) return { percent: 100, surprise: !0 };
+function Nm(e, t, n, s) {
+  if (ku(e, t, n)) return { percent: 100, surprise: !0 };
   const o = s ?? t.equipment.weapon, i = $a(t), r = t.talents.keen_eye ?? 0;
   let l = (t.attackSkill + r * 2) * (o?.accuracyMod ?? 1);
   const c = Jn(t, "ring_accuracy");
@@ -22775,7 +22775,7 @@ function Rm(e, t, n, s) {
     i < f && (l /= Math.pow(1.5, f - i));
   }
   Zn(t) && (l *= mv), l *= dv(t, Ve(t) === "bright") * Nt(t, "accuracy", { floor: e });
-  const h = Math.max(0.01, n.defenseSkill * ru(e, n.x, n.y)), u = l >= h ? 1 - h / (2 * l) : l / (2 * h);
+  const h = Math.max(0.01, n.defenseSkill * lu(e, n.x, n.y)), u = l >= h ? 1 - h / (2 * l) : l / (2 * h);
   return { percent: Math.max(5, Math.min(99, Math.round(u * 100))), surprise: !1 };
 }
 function dS(e, t) {
@@ -22786,7 +22786,7 @@ function hS(e) {
   const t = e.inventory.find((n) => n.templateId === "cloak_of_shadows");
   t && (t.charges ?? 0) < (t.maxCharges ?? 0) && (t.charges = (t.charges ?? 0) + 1), Q(e.statuses, "haste", 2, 1, "Gale Fletching");
 }
-function Nm(e, t, n, s) {
+function jm(e, t, n, s) {
   Mt(e.statuses, "invisibility");
   const a = s.thrownItem ?? e.equipment.weapon, o = $a(e), i = e.talents.keen_eye ?? 0;
   let r = (e.attackSkill + i * 2) * (a?.accuracyMod ?? 1);
@@ -22801,7 +22801,7 @@ function Nm(e, t, n, s) {
   const d = !!(s.noGraze || s.pvp), h = { floor: s.floor, foe: t, surprise: s.surprise, classic: d };
   r *= Nt(e, "accuracy", h);
   const u = t.statuses.length;
-  let f = t.defenseSkill * ru(s.floor, t.x, t.y);
+  let f = t.defenseSkill * lu(s.floor, t.x, t.y);
   s.floor && Og(s.floor, t.x, t.y) && (f *= 1.25);
   let m = s.surprise ? "hit" : cS(n, r, f);
   if (m === "graze" && s.noGraze && (m = "miss"), m === "graze" && Ke(e, "iron_boot") && (m = "miss"), m === "miss")
@@ -22820,13 +22820,13 @@ function Nm(e, t, n, s) {
   x > 0 && s.surprise && (b += x), e.subclass === "berserker" && e.rage > 0 && (b = Math.round(b * (1 + Math.min(0.45, e.rage * 0.015)))), e.subclass === "gladiator" && e.comboCount > 0 && (b += Math.min(8, e.comboCount)), e.subclass === "assassin" && s.surprise && te(e.statuses, "invisibility") && (b = Math.round(b * 1.45)), e.subclass === "battlemage" && a?.templateId === "mages_staff" && (b += 2 + a.level), e.subclass === "paladin" && (b += 4, (t.isElite || t.isBoss || /skeleton|ghoul|shade|succubus/i.test(t.kind)) && (b = Math.round(b * 1.2))), !s.thrownItem && !d && (b = Math.round(b * _$(e)) + S$(e)), e.subclass === "warlock" && t.statuses.filter(
     (lt) => ["burning", "poison", "bleeding", "slow", "weakness", "vulnerable", "corrosion", "rooted", "paralysis"].includes(lt.kind)
   ).length >= 2 && (b = Math.round(b * 1.25)), s.thrownItem && e.subclass === "freerunner" && (b = Math.round(b * 1.25)), s.thrownItem && c && (b += 2 + c.level * 2);
-  const I = ur(e);
+  const I = hr(e);
   let M = !1;
   s.surprise && I.some((q) => q.id === "phantom_striker") && (b = Math.round(b * 1.25)), s.thrownItem && I.some((q) => q.id === "deadeye_volley") && n.chance(0.25) && (b = Math.round(b * 1.4), M = !0), !s.thrownItem && I.some((q) => q.id === "frostbite_execution") && (te(t.statuses, "slow") || te(t.statuses, "rooted")) && (b = Math.round(b * 1.3)), !s.thrownItem && I.some((q) => q.id === "ember_monk") && (b += 2), I.some((q) => q.id === "cursed_pact") && (b = Math.round(b * 1.15)), I.some((q) => q.id === "torch_warden") && (b += 2), s.surprise && Ve(e) === "doused" && (b = Math.round(b * (Be(e, "rogue_from_dark") ? 1.5 : h$)));
   const v = Jn(e, "ring_gloam");
   v && !s.pvp && !s.noGraze && Ve(e) === "doused" && (b = Math.round(b * (1.15 + 0.05 * v.level))), s.thrownItem && Be(e, "rogue_flick") && (b += 3);
   const T = te(t.statuses, "burning");
-  T && Be(e, "mage_pyre") && (b += 3), T && Be(e, "ks_wildfire") && (b = Math.round(b * 1.3)), Gs.has(t.kind) && Be(e, "cler_radiance") && Ve(e) === "bright" && (b = Math.round(b * 1.25)), !s.noGraze && !s.pvp && Pl(e, s.floor, t) && (b = Math.round(b * iS)), !s.noGraze && !s.pvp && s.thrownItem && Be(e, "ks_serrated_edge") && Q(t.statuses, "bleeding", 3, 2, "Serrated Edge"), Fg(e) && (b = Math.max(1, Math.round(b * I$))), (t.recoveryTurns ?? 0) > 0 && (b = Math.round(b * 1.25));
+  T && Be(e, "mage_pyre") && (b += 3), T && Be(e, "ks_wildfire") && (b = Math.round(b * 1.3)), Gs.has(t.kind) && Be(e, "cler_radiance") && Ve(e) === "bright" && (b = Math.round(b * 1.25)), !s.noGraze && !s.pvp && Wl(e, s.floor, t) && (b = Math.round(b * iS)), !s.noGraze && !s.pvp && s.thrownItem && Be(e, "ks_serrated_edge") && Q(t.statuses, "bleeding", 3, 2, "Serrated Edge"), Fg(e) && (b = Math.max(1, Math.round(b * I$))), (t.recoveryTurns ?? 0) > 0 && (b = Math.round(b * 1.25));
   const A = !s.pvp && !s.noGraze && te(t.statuses, "sundered"), $ = ni(t.statuses, "barkskin"), H = e.equipment.weapon?.templateId === "weapon_riveters_pike" ? 2 : 0, j = A ? 0 : Math.max(0, t.dr - H) + ($ ? Math.round($.power) : 0);
   A && (b = Math.round(b * 1.2));
   const F = j > 0 ? n.int($ ? Math.round($.power) : 0, j) : 0;
@@ -22835,7 +22835,7 @@ function Nm(e, t, n, s) {
     q === "spear" && (t.windup || t.pumpedUp > 0) ? b = Math.round(b * 1.2) : q === "axe" && lt ? (b = Math.round(b * 1.2), Mt(t.statuses, "barkskin")) : (q === "mace" && (te(t.statuses, "paralysis") || (t.recoveryTurns ?? 0) > 0) || q === "sword" && e.riposte) && (b = Math.round(b * 1.2));
   }
   s.thrownItem || (e.riposte = !1), !s.noGraze && !s.pvp && Ke(e, "mirror_shackle") && (b = Math.round(b * 0.9));
-  const O = su(e, "infuse_moment");
+  const O = au(e, "infuse_moment");
   O > 0 && s.surprise && (b = Math.round(b * (1 + 0.1 * O)));
   let U = !1;
   if (!s.thrownItem) {
@@ -22876,7 +22876,7 @@ function Nm(e, t, n, s) {
   };
 }
 const JH = 0.6, Cx = { marked: 0.55, plain: 0.35 };
-function ir(e, t, n, s = {}) {
+function or(e, t, n, s = {}) {
   const a = !!s.isPumpSmash;
   let o = a ? e.attackSkill * 2.5 : e.attackSkill;
   if (te(e.statuses, "rallied") && (o *= 1.25), Gs.has(e.kind) && !s.noGraze) {
@@ -22886,7 +22886,7 @@ function ir(e, t, n, s = {}) {
   const i = t.talents.shadow_step ?? 0;
   let r = t.defenseSkill + i * 2 + (t.subclass === "freerunner" ? 3 : 0) + (t.subclass === "gladiator" && t.comboCount >= 3 ? 2 : 0);
   const l = Jn(t, "ring_evasion");
-  l && (r *= 1 + 0.15 * (l.level + 1)), r *= rC(t, Ve(t)) * ru(s.floor, t.x, t.y);
+  l && (r *= 1 + 0.15 * (l.level + 1)), r *= rC(t, Ve(t)) * lu(s.floor, t.x, t.y);
   const c = {
     floor: s.floor,
     foe: e,
@@ -22895,8 +22895,8 @@ function ir(e, t, n, s = {}) {
     classic: s.noGraze
   };
   r *= Nt(t, "dodge", c);
-  const d = ur(t);
-  if ((d.some((j) => j.id === "ember_monk") || d.some((j) => j.id === "aegis_reflector")) && (r *= 1.12), Sr(t.equipment.armor) === "evasive" && s.floor) {
+  const d = hr(t);
+  if ((d.some((j) => j.id === "ember_monk") || d.some((j) => j.id === "aegis_reflector")) && (r *= 1.12), _r(t.equipment.armor) === "evasive" && s.floor) {
     const j = s.floor;
     for (let F = -1; F <= 1; F++)
       for (let O = -1; O <= 1; O++) {
@@ -22932,7 +22932,7 @@ function ir(e, t, n, s = {}) {
   }
   const w = ni(t.statuses, "barkskin");
   w && (g += Math.round(w.power)), Be(t, "hunt_thick_hide") && (m += 1, g += 1);
-  const k = su(t, "infuse_vigor") + (s.noGraze ? 0 : ni(t.statuses, "barkskin")?.power ?? 0);
+  const k = au(t, "infuse_vigor") + (s.noGraze ? 0 : ni(t.statuses, "barkskin")?.power ?? 0);
   m += Fk(t) + (ai(t.equipment.armor, "tempered") ? 1 : 0) + k, g += Fk(t) + (ai(t.equipment.armor, "tempered") ? 1 : 0) + k, s.noGraze ? (m = Math.max(0, m), g = Math.max(0, g)) : (m = Math.max(0, m + Hk(t)), g = Math.max(0, g + Hk(t)));
   let S = g > 0 ? n.int(m, g) : 0;
   e.isBoss && !s.noGraze ? S = Math.min(S, Math.floor(f * JH)) : s.floor && !s.noGraze && (S = Math.min(S, Math.floor(f * (1 - $D(s.floor, e))))), !s.noGraze && (ni(e.statuses, "weakness")?.power ?? 0) >= Ly && (f = Math.round(f * 0.75));
@@ -22973,7 +22973,7 @@ function ir(e, t, n, s = {}) {
   let $ = T ? "undying" : M ? "governor" : A ? "viscosity" : I ? "braced" : void 0;
   e.kind === "albino_rat" && n.chance(0.5) ? (Q(t.statuses, "bleeding", 4, 2, e.name), $ = "bleeding") : (e.kind === "slime" || e.kind === "mire_sovereign") && n.chance(e.kind === "mire_sovereign" ? 0.55 : 0.35) && (Q(t.statuses, "corrosion", 10, 1, e.name), $ = "clinging acid"), Be(t, "ks_wildfire") && !s.noGraze && Ve(t) === "bright" && Math.max(Math.abs(e.x - t.x), Math.abs(e.y - t.y)) <= 1 && n.chance(0.2) && Q(e.statuses, "burning", 4, 2, "wildfire");
   let H = !1;
-  return t.equipment.armor?.glyph === "thorns" && n.chance(0.4) && (Q(e.statuses, "bleeding", 4, 2, "thorns"), H = !0), !H && Sr(t.equipment.armor) === "thorns" && n.chance(0.3) && (Q(e.statuses, "bleeding", 3, 1 + Math.floor((t.equipment.armor.tier ?? 1) / 2), "barbs"), H = !0), {
+  return t.equipment.armor?.glyph === "thorns" && n.chance(0.4) && (Q(e.statuses, "bleeding", 4, 2, "thorns"), H = !0), !H && _r(t.equipment.armor) === "thorns" && n.chance(0.3) && (Q(e.statuses, "bleeding", 3, 1 + Math.floor((t.equipment.armor.tier ?? 1) / 2), "barbs"), H = !0), {
     hit: !0,
     surprise: !1,
     crit: a,
@@ -22984,13 +22984,13 @@ function ir(e, t, n, s = {}) {
   };
 }
 function eB(e, t, n) {
-  const s = Rm(e, t, n).percent / 100, a = t.equipment.weapon;
+  const s = Nm(e, t, n).percent / 100, a = t.equipment.weapon;
   let o = 1, i = Math.max(4, $a(t) - 6);
   if (a) {
     const S = ua(a);
     o = S.min, i = S.max + Math.max(0, $a(t) - Rn(a));
   }
-  const r = n.dr ?? 0, l = Math.max(0.5, s * Math.max(0.5, (o + i) / 2 - r / 2)), c = Math.max(0.01, n.attackSkill), d = Math.max(0.01, t.defenseSkill * ru(e, t.x, t.y)), h = c >= d ? 1 - d / (2 * c) : c / (2 * d);
+  const r = n.dr ?? 0, l = Math.max(0.5, s * Math.max(0.5, (o + i) / 2 - r / 2)), c = Math.max(0.01, n.attackSkill), d = Math.max(0.01, t.defenseSkill * lu(e, t.x, t.y)), h = c >= d ? 1 - d / (2 * c) : c / (2 * d);
   let u = 0;
   if (t.equipment.armor) {
     const S = Ma(t.equipment.armor);
@@ -23047,7 +23047,7 @@ const tB = {
   hollow: { name: "Drawn to the Dark", icon: "🌑", text: "Follows a frayed mind through the dark, then hunts it.", counter: "Any real light: torch, fire, lava or a candle. Three turns of it and it is gone.", scripted: !0, shape: "adjacent" },
   arcane_ward: { name: "Ward", icon: "🔷", text: "A conjured ally that guards you.", counter: "", scripted: !1 }
 };
-function ku(e) {
+function bu(e) {
   return tB[e];
 }
 const nB = /* @__PURE__ */ new Set(["mire_sovereign", "razor_phantom", "ironclad_colossus", "sovereign_auric", "vaelor"]);
@@ -23068,7 +23068,7 @@ function _i(e, t, n) {
   const s = E(e, t, n);
   return !!(s && s.type !== y.Wall && s.type !== y.Void && s.type !== y.DoorSecret && s.type !== y.DoorClosed);
 }
-function Zd(e, t, n, s, a, o) {
+function Xd(e, t, n, s, a, o) {
   const i = Mo(s - t), r = Mo(a - n), l = [];
   if (!i && !r) return l;
   for (let c = 1; c <= o; c++) {
@@ -23127,7 +23127,7 @@ function bs(e, t, n) {
   return Yn(e).some((s) => s.hero.x === t && s.hero.y === n);
 }
 function va(e, t, n, s, a = !1) {
-  const { enemy: o, rng: i } = e, r = ir(o, t.hero, i, { noGraze: e.noGraze, floor: e.floor, dmgMult: e.dmgMult * n, isPumpSmash: a });
+  const { enemy: o, rng: i } = e, r = or(o, t.hero, i, { noGraze: e.noGraze, floor: e.floor, dmgMult: e.dmgMult * n, isPumpSmash: a });
   return e.events.emit({
     type: "attack",
     attackerId: o.id,
@@ -23141,7 +23141,7 @@ function va(e, t, n, s, a = !1) {
     y: t.hero.y
   }), r.hit ? (r.damage > 0 && t.hurt(r.damage, `${o.name} (${s})`), e.cb.addLog(`${o.name}'s ${s} ${r.graze ? "grazes" : "hits"} you for ${r.damage}!`, r.damage > 0 ? "danger" : "info"), r.damage) : (e.cb.addLog(`You twist clear of ${o.name}'s ${s}.`, "info"), 0);
 }
-function jm(e, t, n, s, a) {
+function Fm(e, t, n, s, a) {
   if (ci(t.hero)) return;
   const o = Mo(t.hero.x - n), i = Mo(t.hero.y - s), r = t.hero.x + o, l = t.hero.y + i;
   if (!To(e.floor, r, l) || Cs(e.floor, r, l) || Yn(e).some((u) => u.hero !== t.hero && u.hero.x === r && u.hero.y === l)) {
@@ -23156,7 +23156,7 @@ function oB(e, t, n) {
   const { floor: s, enemy: a } = e, o = /* @__PURE__ */ new Set();
   for (const c of t)
     if (!(E(s, c.x, c.y)?.type !== y.Water || o.has(c.y * s.width + c.x)))
-      for (const d of iu(s, c.x, c.y)) o.add(d.y * s.width + d.x);
+      for (const d of ru(s, c.x, c.y)) o.add(d.y * s.width + d.x);
   if (o.size === 0) return;
   const i = new Set(t.map((c) => c.y * s.width + c.x)), r = Math.max(2, Math.round(2 + s.depth * 0.3));
   let l = 0;
@@ -23190,19 +23190,19 @@ function iB(e, t) {
   }) : (Wv(t.hero, n.x, n.y) && (n.riposteReady = !0, e.cb.addLog(`▣ Your brace catches ${n.name}'s wind-up. It's open: strike back!`, "positive")), t);
 }
 const fS = /* @__PURE__ */ new Set(["prison_guard", "cultist_acolyte", "cinder_herald", "brimstone_warden", "burning_fist"]), rB = 9;
-function Qd(e, t, n) {
+function Zd(e, t, n) {
   const s = E(e, t, n);
-  return !s || s.fire > 0 ? !1 : (s.oil ?? 0) > 0 || s.toxicGas > gr || s.type === y.HighGrass || s.type === y.Grass;
+  return !s || s.fire > 0 ? !1 : (s.oil ?? 0) > 0 || s.toxicGas > mr || s.type === y.HighGrass || s.type === y.Grass;
 }
 function lB(e) {
   const { enemy: t, floor: n, hero: s, canSeeHero: a, dist: o } = e;
   if (!fS.has(t.kind) || n.plainSenses) return null;
   if ((t.brandCooldown ?? 0) > 0)
     return t.brandCooldown = t.brandCooldown - 1, null;
-  if (!a || o < 2 || o > 6 || La(s) || t.aiState !== "hunting" || te(t.statuses, "charm") || !Qd(n, s.x, s.y) || !xi.has(t.kind) && Qd(n, t.x, t.y)) return null;
-  const i = [{ x: s.x, y: s.y }, ...Tt.map((c) => ({ x: s.x + c.dx, y: s.y + c.dy }))].filter((c) => Qd(n, c.x, c.y));
+  if (!a || o < 2 || o > 6 || La(s) || t.aiState !== "hunting" || te(t.statuses, "charm") || !Zd(n, s.x, s.y) || !xi.has(t.kind) && Zd(n, t.x, t.y)) return null;
+  const i = [{ x: s.x, y: s.y }, ...Tt.map((c) => ({ x: s.x + c.dx, y: s.y + c.dy }))].filter((c) => Zd(n, c.x, c.y));
   t.brandCooldown = rB, t.windup = { moveId: "firebrand", tiles: i, fromX: t.x, fromY: t.y, name: "Firebrand", icon: "🔥", counter: "get off what burns!", threatenedHeroIds: Dy(e, i) }, e.events.emit({ type: "boss_telegraph", enemyId: t.id, x: t.x, y: t.y, stage: 1, label: "Firebrand" });
-  const r = E(n, s.x, s.y), l = (r.oil ?? 0) > 0 ? "the oil" : r.toxicGas > gr ? "the gas" : "the grass";
+  const r = E(n, s.x, s.y), l = (r.oil ?? 0) > 0 ? "the oil" : r.toxicGas > mr ? "the gas" : "the grass";
   return e.cb.addLog(`🔥 ${t.name} looks at ${l} around you and raises a brand. Get off it!`, "danger"), { timeSpent: 1 };
 }
 function cB(e) {
@@ -23210,7 +23210,7 @@ function cB(e) {
   t.windup = void 0;
   const a = s.tiles;
   uS(e, s);
-  const o = Yn(e).filter((l) => Ps(a, l.hero.x, l.hero.y) && !La(l.hero)).map((l) => iB(e, l)), r = ku(t.kind)?.name ?? "attack";
+  const o = Yn(e).filter((l) => Ps(a, l.hero.x, l.hero.y) && !La(l.hero)).map((l) => iB(e, l)), r = bu(t.kind)?.name ?? "attack";
   if (s.moveId === "sound_alarm") {
     t.alarmSounded = !0;
     let l = 0;
@@ -23224,7 +23224,7 @@ function cB(e) {
   if (s.moveId === "firebrand") {
     const l = a[0] ?? { x: e.hero.x, y: e.hero.y };
     e.events.emit({ type: "projectile", fromX: t.x, fromY: t.y, toX: l.x, toY: l.y, color: "#f97316", style: "fire" });
-    for (const c of a) Qd(n, c.x, c.y) && En(n, c.x, c.y, 0);
+    for (const c of a) Zd(n, c.x, c.y) && En(n, c.x, c.y, 0);
     return e.cb.addLog(o.length ? `🔥 ${t.name}'s brand lands, and the ground goes up.` : `🔥 ${t.name}'s brand lights the ground you left.`, o.length ? "danger" : "positive"), { timeSpent: 1 };
   }
   switch (s.moveId) {
@@ -23254,7 +23254,7 @@ function cB(e) {
       o.length === 0 && e.cb.addLog(`${t.name}'s palm splits the air where you stood. It's open!`, "positive");
       for (const l of o) {
         const c = va(e, l, 1.7, "palm strike");
-        c > 0 && jm(e, l, t.x, t.y, c);
+        c > 0 && Fm(e, l, t.x, t.y, c);
       }
       break;
     }
@@ -23269,7 +23269,7 @@ function cB(e) {
       e.events.emit({ type: "explosion", x: t.x, y: t.y, radius: 1, color: "#a8a29e" }), o.length === 0 && e.cb.addLog(`${t.name} slams the empty floor. It's off balance!`, "positive");
       for (const l of o) {
         const c = va(e, l, 1.6, "ground slam");
-        c > 0 && jm(e, l, t.x, t.y, c);
+        c > 0 && Fm(e, l, t.x, t.y, c);
       }
       break;
     }
@@ -23315,7 +23315,7 @@ function cB(e) {
 function dB(e) {
   const { enemy: t, floor: n, hero: s, rng: a, canSeeHero: o, dist: i } = e;
   if (nB.has(t.kind) || t.isAlly || t.summonerId) return null;
-  const r = ku(t.kind);
+  const r = bu(t.kind);
   (t.moveCooldown ?? 0) > 0 && (t.moveCooldown = (t.moveCooldown ?? 1) - 1);
   const l = (t.moveCooldown ?? 0) <= 0;
   if ((t.kind === "prison_guard" || t.kind === "monk_enemy") && !t.alarmSounded && l && o && i <= 7 && !te(t.statuses, "charm") && t.aiState !== "fleeing" && t.aiState !== "sleeping" && !La(s) && n.enemies.some(
@@ -23332,7 +23332,7 @@ function dB(e) {
       if (!o || i < 2 || i > d || !a.chance(0.55)) return null;
       const h = Math.abs(s.x - t.x), u = Math.abs(s.y - t.y);
       if (h !== 0 && u !== 0 && h !== u) return null;
-      const f = Zd(n, t.x, t.y, s.x, s.y, d);
+      const f = Xd(n, t.x, t.y, s.x, s.y, d);
       return Ps(f, s.x, s.y) ? Ga(e, r, f, `${t.name} crouches low, ready to ${r.name.toLowerCase()}! Get off the marked line!`) : null;
     }
     case "brute":
@@ -23345,7 +23345,7 @@ function dB(e) {
       if (!o || i < 2 || i > 4 || !a.chance(0.5)) return null;
       const d = Math.abs(s.x - t.x), h = Math.abs(s.y - t.y);
       if (d !== 0 && h !== 0 && d !== h) return null;
-      const u = Zd(n, t.x, t.y, s.x, s.y, 4);
+      const u = Xd(n, t.x, t.y, s.x, s.y, 4);
       return Ps(u, s.x, s.y) ? Ga(e, r, u, `${t.name} draws back a burning fist! Step off the line!`) : null;
     }
     case "bog_chanter": {
@@ -23370,7 +23370,7 @@ function dB(e) {
     case "spinner": {
       if (!o || i < 2 || i > 4 || te(s.statuses, "rooted") || ci(s) || !a.chance(0.5)) return null;
       t.moveCooldown = r.cooldown ?? 7, e.events.emit({ type: "projectile", fromX: t.x, fromY: t.y, toX: s.x, toY: s.y, color: "#e5e7eb", style: "magic" });
-      const d = ir(t, s, a, { noGraze: !0, floor: n, dmgMult: e.dmgMult * 0.4 });
+      const d = or(t, s, a, { noGraze: !0, floor: n, dmgMult: e.dmgMult * 0.4 });
       return d.hit ? (d.damage > 0 && e.cb.damageHero(d.damage, `${t.name} (web)`), Q(s.statuses, "rooted", 2, 1, "web"), e.cb.addLog(`🕸️ ${t.name}'s web pins your legs: rooted for 2 turns!`, "danger")) : e.cb.addLog(`You duck ${t.name}'s web.`, "info"), { timeSpent: 1 };
     }
     case "succubus": {
@@ -23396,7 +23396,7 @@ function dB(e) {
       return t.x = d.x, t.y = d.y, e.events.emit({ type: "actor_moved", actorId: t.id, fromX: u, fromY: f, toX: d.x, toY: d.y }), e.cb.addLog(`🦇 ${t.name} dives at your bright torch!`, "danger"), va(e, { hero: s, hurt: e.cb.damageHero }, 1.2, "dive"), { timeSpent: t.attackDelay };
     }
     case "monk_enemy":
-      return !o || i !== 1 || !a.chance(0.5) ? null : Ga(e, r, Zd(n, t.x, t.y, s.x, s.y, 2), `${t.name} sinks into a stance, one palm drawn back! Get off the marked line!`);
+      return !o || i !== 1 || !a.chance(0.5) ? null : Ga(e, r, Xd(n, t.x, t.y, s.x, s.y, 2), `${t.name} sinks into a stance, one palm drawn back! Get off the marked line!`);
     case "scorpio": {
       if (!o || i < 2 || i > 6 || te(s.statuses, "rooted") || te(s.statuses, "crippled") || !a.chance(0.6)) return null;
       const d = sB(n, t.x, t.y, s.x, s.y, 7);
@@ -23429,7 +23429,7 @@ function fB(e, t) {
   const n = e.statuses.findIndex((s) => s.kind === "barkskin" && s.source === "shell");
   return n < 0 ? !1 : (e.statuses.splice(n, 1), t.addLog(`Your kick cracks ${e.name} out of its shell!`, "positive"), !0);
 }
-const Ic = {
+const Sc = {
   mire_sovereign: {
     names: ["Still Water", "The Rising Flood", "The Drowned Crown"],
     turns: 7,
@@ -23467,15 +23467,15 @@ const Ic = {
   }
 }, pB = 0.6, mB = 0.04, gB = 3, $x = 2, Ey = { 1: "I", 2: "II", 3: "III" };
 function Lx(e) {
-  return !!e.stageWard && Ao(e.kind) && Ic[e.kind].holds;
+  return !!e.stageWard && Ao(e.kind) && Sc[e.kind].holds;
 }
 function Ao(e) {
-  return e in Ic;
+  return e in Sc;
 }
 function pS(e, t) {
-  return Ao(e) ? Ic[e].names[t - 1] : "";
+  return Ao(e) ? Sc[e].names[t - 1] : "";
 }
-function bu(e = 0.5) {
+function xu(e = 0.5) {
   return e >= 0.6 ? [0.75, 0.42] : [0.66, 0.33];
 }
 function yB(e, t, n = 0.5) {
@@ -23483,7 +23483,7 @@ function yB(e, t, n = 0.5) {
   if (e.stageWard) return 0;
   const s = e.bossPhase ?? 1;
   if (s >= 3) return t;
-  const a = Math.floor(e.maxHp * bu(n)[s - 1]);
+  const a = Math.floor(e.maxHp * xu(n)[s - 1]);
   return Math.max(0, Math.min(t, e.hp - a));
 }
 function wB(e) {
@@ -23500,9 +23500,9 @@ function Ry(e, t) {
 function kB(e) {
   e.wardFor = void 0, e.summonerId = void 0, e.anchored = void 0;
 }
-function Pr(e, t) {
+function Wr(e, t) {
   if (!t.stageWard || !Ao(t.kind)) return null;
-  const n = Ic[t.kind].foes, s = n ? Ry(e, t).length : mS(e), a = n ? s === 1 ? n.name : n.plural : s === 1 ? "pylon" : "pylons";
+  const n = Sc[t.kind].foes, s = n ? Ry(e, t).length : mS(e), a = n ? s === 1 ? n.name : n.plural : s === 1 ? "pylon" : "pylons";
   return { left: s, turns: t.stageWard.turns, label: `${s} ${a}` };
 }
 function bB(e, t, n) {
@@ -23541,7 +23541,7 @@ function xB(e, t) {
   const n = e.enemy;
   if (!Ao(n.kind)) return;
   Ny(e);
-  const s = Ic[n.kind];
+  const s = Sc[n.kind];
   if (s.foes) {
     const o = s.foes, i = Sa(e.floor, t === 2 ? "stood_down" : "lean_rest") ? 1 : 0, r = n.abyssalEchoTrait === "echo_tithe" ? 1 : 0, l = Math.max(1, o.count[t - 2] + (Yn(e).length >= 3 ? 1 : 0) + r - i), c = e.allocId ?? (() => `ward_${Math.floor(e.rng.next() * 1e9)}`);
     for (const d of bB(e, l, !!o.anchored)) {
@@ -23555,13 +23555,13 @@ function xB(e, t) {
       const o = e.floor.tiles[n.y * e.floor.width + n.x]?.roomId, i = (e.floor.sconces ?? []).find((r) => r.lit && (!o || r.roomId === o));
       i && (i.lit = !1, e.events.emit({ type: "sconce_snuffed", x: i.fx, y: i.fy }));
     }
-    n.stageWard = { turns: s.turns, total: a }, s.holds || (n.recoveryTurns = Math.max(n.recoveryTurns ?? 0, gB)), e.cb.addLog(`🛡️ ${n.name} is warded! ${s.raise} Break ${Pr(e.floor, n).label} within ${s.turns} turns.`, "boss");
+    n.stageWard = { turns: s.turns, total: a }, s.holds || (n.recoveryTurns = Math.max(n.recoveryTurns ?? 0, gB)), e.cb.addLog(`🛡️ ${n.name} is warded! ${s.raise} Break ${Wr(e.floor, n).label} within ${s.turns} turns.`, "boss");
   }
 }
 function vB(e) {
   const t = e.enemy, n = t.stageWard;
   if (!n) return null;
-  const s = Pr(e.floor, t)?.left ?? 0;
+  const s = Wr(e.floor, t)?.left ?? 0;
   if (s === 0)
     return gS(e), "broken";
   if (n.turns--, n.turns > 0) return "held";
@@ -23574,30 +23574,30 @@ function gS(e) {
   const t = e.enemy;
   t.windup = void 0, Ny(e), t.recoveryTurns = $x, e.events.emit({ type: "boss_ward_broken", enemyId: t.id, x: t.x, y: t.y, name: t.name }), e.cb.addLog(`💥 The ward shatters! ${t.name} reels for ${$x} turns. Strike now!`, "positive");
 }
-function xU(e) {
+function vU(e) {
   return e.some((t) => t.wardFor) ? e.filter((t) => !t.stageWard) : e;
 }
 function pi(e, t) {
   const n = e.bossCounterplays ?? (e.bossCounterplays = []);
   n.includes(t) || n.push(t);
 }
-const jy = (e, t, n, s) => !t || E(e, n, s)?.roomId === t.id, _B = (e, t) => E(e, t.x, t.y)?.type, Gl = { kind: "dwarf_ghoul", name: "Court Retainer", alive: 3, total: 7, hp: 0.06, dmg: 0.55 }, yS = { kind: "shade_duelist", name: "Pale Echo", color: "#1e1b4b", accent: "#c4b5fd", alive: 2, total: 5, hp: 0.05, dmg: 0.4, lightBane: !0 };
+const jy = (e, t, n, s) => !t || E(e, n, s)?.roomId === t.id, _B = (e, t) => E(e, t.x, t.y)?.type, Pl = { kind: "dwarf_ghoul", name: "Court Retainer", alive: 3, total: 7, hp: 0.06, dmg: 0.55 }, yS = { kind: "shade_duelist", name: "Pale Echo", color: "#1e1b4b", accent: "#c4b5fd", alive: 2, total: 5, hp: 0.05, dmg: 0.4, lightBane: !0 };
 function Dx(e, t) {
-  const n = Ar(e.floor).filter((o) => o.lit);
+  const n = Cr(e.floor).filter((o) => o.lit);
   if (n.length <= t) return null;
   const s = [...n].sort((o, i) => N(o.fx, o.fy, e.enemy.x, e.enemy.y) - N(i.fx, i.fy, e.enemy.x, e.enemy.y) || (o.id < i.id ? -1 : 1))[0], a = [{ x: s.fx, y: s.fy }];
   for (let o = -1; o <= 1; o++) for (let i = -1; i <= 1; i++) (i || o) && jy(e.floor, Ts(e.floor), s.fx + i, s.fy + o) && E(e.floor, s.fx + i, s.fy + o)?.type === y.Floor && a.push({ x: s.fx + i, y: s.fy + o });
   return a;
 }
 function SB(e) {
-  const t = e.floor.enemies.filter((o) => o.hp > 0 && o.summonerId === e.enemy.id && !o.wardFor).length, n = Math.min(Gl.alive - t, Gl.total - Zt(e.enemy, `summoned_${Gl.name}`), 2);
+  const t = e.floor.enemies.filter((o) => o.hp > 0 && o.summonerId === e.enemy.id && !o.wardFor).length, n = Math.min(Pl.alive - t, Pl.total - Zt(e.enemy, `summoned_${Pl.name}`), 2);
   if (n <= 0) return null;
   const s = e.rng.shuffle(ns(e.floor).filter((o) => Math.min(...Yn(e).map((r) => N(o.x, o.y, r.hero.x, r.hero.y))) <= 4 && !Cs(e.floor, o.x, o.y))), a = [];
   for (const o of s) a.length < n && a.every((i) => N(o.x, o.y, i.x, i.y) >= 2) && a.push(o);
   return a.length ? a : null;
 }
-function Ch(e, t) {
-  const n = Ts(e.floor), s = Fm(e.floor, n);
+function Th(e, t) {
+  const n = Ts(e.floor), s = Hm(e.floor, n);
   if (s >= 3) return !1;
   const a = ns(e.floor).filter(
     (r) => Yn(e).every((l) => N(r.x, r.y, l.hero.x, l.hero.y) >= 2) && !e.floor.groundItems.some((l) => l.x === r.x && l.y === r.y)
@@ -23609,7 +23609,7 @@ function Ch(e, t) {
   }
   return i ? (e.cb.addLog(`🪙 ${e.enemy.name} scatters a golden tithe. Every pile left on the floor feeds him: pick them up!`, "boss"), !0) : !1;
 }
-function Fm(e, t = Ts(e)) {
+function Hm(e, t = Ts(e)) {
   return e.groundItems.filter((n) => n.item.templateId === "gold" && n.item.cursed && jy(e, t, n.x, n.y)).length;
 }
 function Ex(e) {
@@ -23645,7 +23645,7 @@ function wS(e, t, n, s) {
     Math.sign(l.x - i) !== Math.sign(t - i) && l.x !== i || (E(e, l.x, l.y).type = y.Floor, r++);
   return s(r ? `🔧 The valve grinds round and ${r} tiles of water run out of this side of the cistern.` : "🔧 The valve grinds round. There is nothing left to drain on this side.", r ? "positive" : "info"), !0;
 }
-function Sp(e, t, n) {
+function Ip(e, t, n) {
   const s = t.hero;
   if (ci(s)) return !1;
   const [a, o] = [s.x, s.y];
@@ -23726,10 +23726,10 @@ const MB = [
     counter: "It is reaching for you: leave the marked square, or be dragged to its feet.",
     shape: { k: "square", r: 1 },
     warn: 1,
-    range: [El, 14],
+    range: [Dl, 14],
     rest: 2,
     effects: [{ k: "burst", color: "#22d3ee", at: "tiles" }, { k: "strike", mult: 0.5, label: "pull" }, { k: "do", run: (e, t, n) => {
-      for (const s of n) Sp(e, s, 9);
+      for (const s of n) Ip(e, s, 9);
     } }],
     missed: "The water closes on nothing."
   },
@@ -23742,7 +23742,7 @@ const MB = [
     counter: "He can only come through shadow. Stand in firelight and he can’t; or step away, and he is in reach.",
     pick: (e) => Za(e.floor, e.hero.x, e.hero.y) ? null : _2(e, { k: "square", r: 1 })?.filter((t) => !Za(e.floor, t.x, t.y)) ?? null,
     warn: 1,
-    range: [El, 14],
+    range: [Dl, 14],
     rest: 2,
     open: { miss: 1 },
     when: (e) => !e.enemy.stageWard,
@@ -23792,7 +23792,7 @@ const MB = [
     warn: 0,
     now: (e) => {
       if (e.enemy.stageWard) return !1;
-      const t = Lm(e, (s) => Yn(e).every((a) => N(s.x, s.y, a.hero.x, a.hero.y) >= 3) && !Za(e.floor, s.x, s.y));
+      const t = Dm(e, (s) => Yn(e).every((a) => N(s.x, s.y, a.hero.x, a.hero.y) >= 3) && !Za(e.floor, s.x, s.y));
       if (!t.length)
         return e.enemy.recoveryTurns = Math.max(e.enemy.recoveryTurns ?? 0, 2), pi(e.floor, "counter_vex"), e.cb.addLog(`${e.enemy.name} reaches for the shadows, but the firelight pins him in place! Strike now!`, "positive"), !0;
       const n = e.rng.pick(t);
@@ -23926,7 +23926,7 @@ const MB = [
     warn: 2,
     arena: !0,
     rest: 5,
-    effects: [{ k: "summon", what: Gl }]
+    effects: [{ k: "summon", what: Pl }]
   },
   {
     id: "royal_decree",
@@ -23950,14 +23950,14 @@ const MB = [
     counter: "“Approach.” Leave the marked square, or stand before the throne.",
     shape: { k: "square", r: 1 },
     warn: 1,
-    range: [El, 14],
+    range: [Dl, 14],
     rest: 2,
     effects: [{ k: "burst", color: "#fde68a", at: "tiles" }, { k: "strike", mult: 0.45, label: "summons" }, { k: "do", run: (e, t, n) => {
-      for (const s of n) Sp(e, s, 14);
+      for (const s of n) Ip(e, s, 14);
     } }],
     missed: "“Approach.” Nobody does."
   },
-  { id: "tithe", name: "Golden Tithe", icon: "🪙", pose: "command", counter: "Pick the gold up. Every pile feeds him.", warn: 0, rest: 6, now: (e) => Ch(e, 3) },
+  { id: "tithe", name: "Golden Tithe", icon: "🪙", pose: "command", counter: "Pick the gold up. Every pile feeds him.", warn: 0, rest: 6, now: (e) => Th(e, 3) },
   // --- Vaelor
   {
     id: "cosmic_beam",
@@ -24020,7 +24020,7 @@ const MB = [
     now: (e) => {
       let t = 0;
       for (const n of Yn(e))
-        n.hero.hp <= 0 || N(n.hero.x, n.hero.y, e.enemy.x, e.enemy.y) < El || !st(e.floor, e.enemy.x, e.enemy.y, n.hero.x, n.hero.y, 14) || Sp(e, n, 2) && t++;
+        n.hero.hp <= 0 || N(n.hero.x, n.hero.y, e.enemy.x, e.enemy.y) < Dl || !st(e.floor, e.enemy.x, e.enemy.y, n.hero.x, n.hero.y, 14) || Ip(e, n, 2) && t++;
       return t ? (e.cb.addLog("🫴 The hall leans toward the eye, and the floor slides away under your feet.", "danger"), !0) : !1;
     }
   },
@@ -24037,7 +24037,7 @@ const MB = [
     now: (e) => {
       const t = Yn(e).filter((o) => o.hero.hp > 0).sort((o, i) => (o.hero.sanity ?? 100) - (i.hero.sanity ?? 100))[0]?.hero;
       if (!t) return !1;
-      const n = (t.sanity ?? 100) < 40 || Sa(e.floor, "lean_dark") ? 2 : 1, s = e.rng.shuffle(Lm(e, (o) => {
+      const n = (t.sanity ?? 100) < 40 || Sa(e.floor, "lean_dark") ? 2 : 1, s = e.rng.shuffle(Dm(e, (o) => {
         const i = N(o.x, o.y, t.x, t.y);
         return i >= 3 && i <= 5 && !Za(e.floor, o.x, o.y);
       })), a = L2(e, yS, s.slice(0, n));
@@ -24074,7 +24074,7 @@ const MB = [
     effects: [{ k: "burst", color: "#312e81", at: "tiles" }, { k: "strike", mult: 1.4, label: "dark tide" }, { k: "mind", loss: 12 }],
     missed: "The tide breaks on the edge of the light and goes out again."
   }
-], ra = Object.fromEntries(MB.map((e) => [e.id, e])), Rx = (e, t) => (t.recoveryTurns ?? 0) > 0, Gr = {
+], ra = Object.fromEntries(MB.map((e) => [e.id, e])), Rx = (e, t) => (t.recoveryTurns ?? 0) > 0, Pr = {
   mire_sovereign: {
     attacks: ["tidal_slam", "undertow", "ooze_rain", "flood_surge", "drowning_pull"],
     reach: "drowning_pull",
@@ -24102,7 +24102,7 @@ const MB = [
         c >= o && c <= i && (l.x + l.y) % 2 === 0 && (E(e.floor, l.x, l.y).type = y.Water, r++);
       }
       for (const l of ns(e.floor, [y.LeverOn])) E(e.floor, l.x, l.y).type = y.LeverOff;
-      t === 3 && md(e, 2), e.cb.addLog(`🌊 The cistern floods (${r} tiles)! The Sovereign heals in water. Step on a drain valve to empty that side.`, "boss");
+      t === 3 && pd(e, 2), e.cb.addLog(`🌊 The cistern floods (${r} tiles)! The Sovereign heals in water. Step on a drain valve to empty that side.`, "boss");
     }
   },
   razor_phantom: {
@@ -24124,11 +24124,11 @@ const MB = [
     ],
     onPhase: (e, t) => {
       if (t === 3) {
-        const n = Ar(e.floor).filter((o) => o.lit), s = Sa(e.floor, "relief") ? kS(n, e.hero) : void 0, a = n.filter((o) => o !== s);
+        const n = Cr(e.floor).filter((o) => o.lit), s = Sa(e.floor, "relief") ? kS(n, e.hero) : void 0, a = n.filter((o) => o !== s);
         for (const o of a) Iy(e, o);
-        md(e, 2), s ? e.cb.addLog("🌑 Vex reaches for every sconce in the yard, and one of them will not go out. Light the others too, and his watch is over.", "boss") : e.cb.addLog(`🌑 Vex puts out ${a.length ? "every sconce in the yard" : "the last of the light"}. Only the wall torches burn. Relight the sconces to deny him the shadows!`, "boss");
+        pd(e, 2), s ? e.cb.addLog("🌑 Vex reaches for every sconce in the yard, and one of them will not go out. Light the others too, and his watch is over.", "boss") : e.cb.addLog(`🌑 Vex puts out ${a.length ? "every sconce in the yard" : "the last of the light"}. Only the wall torches burn. Relight the sconces to deny him the shadows!`, "boss");
       } else {
-        const n = md(e, 1), s = Lm(e, () => !0);
+        const n = pd(e, 1), s = Dm(e, () => !0);
         for (const a of s.filter((o, i) => i % 7 === 0).slice(0, 4)) {
           const o = E(e.floor, a.x, a.y);
           o.oil = Math.max(o.oil ?? 0, 8);
@@ -24178,13 +24178,13 @@ const MB = [
     weight: 2,
     conditions: [
       { id: "attended", icon: "👑", label: "Attended", text: "A retainer at his side takes part of each blow: hurt 20% less.", mult: 0.8, when: (e, t) => e.enemies.some((n) => n.hp > 0 && n.summonerId === t.id && !n.wardFor && N(n.x, n.y, t.x, t.y) <= 1) },
-      { id: "bankrupt", icon: "🪙", label: "Bankrupt", text: "No tithe left on the floor: hurt 25% more.", mult: 1.25, when: (e, t) => (t.bossPhase ?? 1) >= 3 && Fm(e) === 0 }
+      { id: "bankrupt", icon: "🪙", label: "Bankrupt", text: "No tithe left on the floor: hurt 25% more.", mult: 1.25, when: (e, t) => (t.bossPhase ?? 1) >= 3 && Hm(e) === 0 }
     ],
     onPhase: (e, t) => {
-      t === 3 ? Ch(e, 3) : Sa(e.floor, "full_purse") && Ch(e, 2), e.cb.addLog(`👑 The Sovereign ${t === 2 ? "calls his court" : "pays himself in gold"}!`, "boss");
+      t === 3 ? Th(e, 3) : Sa(e.floor, "full_purse") && Th(e, 2), e.cb.addLog(`👑 The Sovereign ${t === 2 ? "calls his court" : "pays himself in gold"}!`, "boss");
     },
     everyTurn: (e) => {
-      const t = Fm(e.floor);
+      const t = Hm(e.floor);
       if (!t || e.enemy.hp >= e.enemy.maxHp) return;
       const n = Math.max(1, Math.round(e.enemy.maxHp * 5e-3)) * t;
       e.enemy.hp = Math.min(e.enemy.maxHp, e.enemy.hp + n), e.events.emit({ type: "heal", targetId: e.enemy.id, amount: n, x: e.enemy.x, y: e.enemy.y });
@@ -24216,19 +24216,19 @@ const MB = [
       const n = IB(e, t);
       if (t === 3) {
         e.floor.eclipse = !0;
-        for (const s of Ar(e.floor))
+        for (const s of Cr(e.floor))
           s.lit = !0, s.snuffed = void 0;
-        md(e, 1), e.cb.addLog(`🌑 Vaelor eclipses the hall${n ? " and cracks the floor with magma" : ""}! Your torch shrinks, but the sconces still burn. Keep them lit and fight from their light.`, "boss");
+        pd(e, 1), e.cb.addLog(`🌑 Vaelor eclipses the hall${n ? " and cracks the floor with magma" : ""}! Your torch shrinks, but the sconces still burn. Keep them lit and fight from their light.`, "boss");
       } else
         e.cb.addLog(`☄️ Vaelor tears the sky open${n ? ` and cracks ${n} magma vent${n > 1 ? "s" : ""} across the hall` : ""}!`, "boss");
     }
   }
 };
-function xu(e, t) {
-  const n = Gr[t];
+function vu(e, t) {
+  const n = Pr[t];
   if (!e.ties?.ids.length) return n;
   const s = (...o) => o.some((i) => Sa(e, i)), a = { ...n };
-  return s("oil_on_you") && (a.patience = Am), s("borrowed_fire", "lean_rest", "lean_balance", "expected") && (a.patience = Am - 1), s("lean_flame", "lean_balance") && (a.rotation = [n.rotation[0], [...n.rotation[1], "devour_light"], n.rotation[2]]), s("lean_dark") && (a.conditions = n.conditions.map((o) => o.id === "veiled" ? { ...o, mult: 0.9, text: "It hides in the dark it made, but not well from you: hurt 10% less." } : o)), a;
+  return s("oil_on_you") && (a.patience = $m), s("borrowed_fire", "lean_rest", "lean_balance", "expected") && (a.patience = $m - 1), s("lean_flame", "lean_balance") && (a.rotation = [n.rotation[0], [...n.rotation[1], "devour_light"], n.rotation[2]]), s("lean_dark") && (a.conditions = n.conditions.map((o) => o.id === "veiled" ? { ...o, mult: 0.9, text: "It hides in the dark it made, but not well from you: hurt 10% less." } : o)), a;
 }
 const TB = {
   sluice_open: (e) => {
@@ -24237,7 +24237,7 @@ const TB = {
     });
   },
   dark_told_him: (e) => {
-    const t = kS(Ar(e.floor).filter((n) => n.lit), e.enemy);
+    const t = kS(Cr(e.floor).filter((n) => n.lit), e.enemy);
     t && Iy(e, t);
   },
   ringed_flame: (e) => {
@@ -24245,7 +24245,7 @@ const TB = {
   },
   // counted as already called, or as not yet: the caps themselves stay where they are
   laid_to_rest: (e) => {
-    Zt(e.enemy, `summoned_${Gl.name}`, 3);
+    Zt(e.enemy, `summoned_${Pl.name}`, 3);
   },
   lean_dark: (e) => {
     Zt(e.enemy, `summoned_${yS.name}`, -2);
@@ -24264,7 +24264,7 @@ function CB(e) {
 }
 function bS(e, t) {
   if (t.kind !== "razor_phantom" || (t.bossPhase ?? 1) < 3 || !Sa(e, "relief")) return null;
-  const n = Ar(e);
+  const n = Cr(e);
   return n.length >= 3 ? { lit: n.filter((s) => s.lit).length, of: n.length } : null;
 }
 function AB(e) {
@@ -24272,11 +24272,11 @@ function AB(e) {
   !t || t.lit < t.of || e.enemy.stageWard || e.enemy.hp <= 0 || (pi(e.floor, "counter_vex"), e.cb.addLog('🎖️ Every lamp in the yard is burning. Vex looks round at them, one after another, and lowers his blades. "Then I am off duty."', "positive"), e.cb.damageEnemy(e.enemy, e.enemy.maxHp * 3, "relief"));
 }
 function Ea(e) {
-  return e in Gr;
+  return e in Pr;
 }
 function $B(e, t) {
   if (!Ea(t.kind) || t.isAlly) return [];
-  const n = M2(e, t, xu(e, t.kind)), s = t.wise;
+  const n = M2(e, t, vu(e, t.kind)), s = t.wise;
   return s && s.n >= xS(e) && n.push({ id: "wise", icon: "🎯", label: `Reads your ${s.how}`, text: "It has seen that too often: half harm until you use something else, strike it up close, or break an attack.", mult: vS, when: () => !0 }), n;
 }
 const LB = 3, DB = 2, xS = (e) => e.hard ? DB : LB, vS = 0.5;
@@ -24292,7 +24292,7 @@ function EB(e) {
   return e.windup ? A2(e, ra[e.windup.moveId]) : null;
 }
 function RB(e, t, n, s = 0.5, a = !1) {
-  return !t.isBoss || t.isAlly || n <= 0 || !Ea(t.kind) ? n : (a && (t.wise = void 0), yB(t, Math.max(1, Math.round(n * lj(e, t, xu(e, t.kind)))), s));
+  return !t.isBoss || t.isAlly || n <= 0 || !Ea(t.kind) ? n : (a && (t.wise = void 0), yB(t, Math.max(1, Math.round(n * lj(e, t, vu(e, t.kind)))), s));
 }
 function NB(e, t, n) {
   if (!t.alerted || t.aiState === "sleeping" || t.aiState === "fleeing" || n.hp <= 0 || te(n.statuses, "invisibility")) return;
@@ -24300,7 +24300,7 @@ function NB(e, t, n) {
   !s || E(e, n.x, n.y)?.roomId !== s.id || (t.aiState = "hunting", t.targetX = n.x, t.targetY = n.y);
 }
 function jB(e, t = 0.5) {
-  const n = e.hp / Math.max(1, e.maxHp), [s, a] = bu(t);
+  const n = e.hp / Math.max(1, e.maxHp), [s, a] = xu(t);
   return n <= a ? 3 : n <= s ? 2 : 1;
 }
 function FB(e, t) {
@@ -24309,19 +24309,19 @@ function FB(e, t) {
   const s = jB(n, t), a = n.bossPhase ?? 1;
   if (s <= a) return !1;
   const o = a + 1;
-  return n.bossPhase = o, n.windup = void 0, n.bossMoveIdx = 0, n.moveCooldown = 1, e.events.emit({ type: "boss_phase", kind: n.kind, enemyId: n.id, phase: o, x: n.x, y: n.y, name: n.name }), e.events.emit({ type: "explosion", x: n.x, y: n.y, radius: 2, color: n.accentColor || "#f59e0b" }), e.cb.addLog(`⚔️ STAGE ${Ey[o]}: ${pS(n.kind, o)}`, "boss"), Gr[n.kind].onPhase(e, o), Ao(n.kind) && xB(e, o), !0;
+  return n.bossPhase = o, n.windup = void 0, n.bossMoveIdx = 0, n.moveCooldown = 1, e.events.emit({ type: "boss_phase", kind: n.kind, enemyId: n.id, phase: o, x: n.x, y: n.y, name: n.name }), e.events.emit({ type: "explosion", x: n.x, y: n.y, radius: 2, color: n.accentColor || "#f59e0b" }), e.cb.addLog(`⚔️ STAGE ${Ey[o]}: ${pS(n.kind, o)}`, "boss"), Pr[n.kind].onPhase(e, o), Ao(n.kind) && xB(e, o), !0;
 }
 function jx(e, t) {
-  return e.kind === "sovereign_auric" && !t.hard && t.enemies.some((n) => n.hp > 0 && n.summonerId === e.id && !n.wardFor) ? !1 : (t.hard || Ea(e.kind) && (e.bossPhase ?? 1) >= Gr[e.kind].presses) && !e.stageWard;
+  return e.kind === "sovereign_auric" && !t.hard && t.enemies.some((n) => n.hp > 0 && n.summonerId === e.id && !n.wardFor) ? !1 : (t.hard || Ea(e.kind) && (e.bossPhase ?? 1) >= Pr[e.kind].presses) && !e.stageWard;
 }
 function HB(e, t) {
   const n = e.enemy, s = t.rotation[(n.bossPhase ?? 1) - 1];
   for (let a = 0; a < s.length; a++) {
     const o = ((n.bossMoveIdx ?? 0) + a) % s.length, i = ra[s[o]];
     if (i.now) continue;
-    const r = $r(e, i);
+    const r = Ar(e, i);
     if (r.why === null) {
-      vh(e, i, r, C2(e, t, i, r, ra)), n.bossMoveIdx = (o + 1) % s.length, n.moveCooldown = t.cooldown[(n.bossPhase ?? 1) - 1];
+      xh(e, i, r, C2(e, t, i, r, ra)), n.bossMoveIdx = (o + 1) % s.length, n.moveCooldown = t.cooldown[(n.bossPhase ?? 1) - 1];
       return;
     }
   }
@@ -24330,7 +24330,7 @@ function BB(e) {
   const t = e.enemy;
   if (!Ea(t.kind)) return null;
   t.aiState === "hunting" && CB(e);
-  const n = xu(e.floor, t.kind);
+  const n = vu(e.floor, t.kind);
   if (fj(e), n.everyTurn?.(e), t.hp <= 0) return { timeSpent: 1 };
   if (t.abyssalEchoTrait && t.aiState === "hunting")
     if (t.abyssalEchoTrait === "echo_tide" && Zt(t, "echo_tide", 1) % 3 === 0)
@@ -24341,45 +24341,45 @@ function BB(e) {
           break;
         }
       }
-    else t.abyssalEchoTrait === "echo_tithe" && Zt(t, "echo_tithe", 1) % 5 === 1 ? Ch(e, 2) : t.abyssalEchoTrait === "echo_overclock" && (t.moveCooldown ?? 0) > 1 && Zt(t, "echo_clock", 1) % 2 === 0 && (t.moveCooldown = Math.max(0, (t.moveCooldown ?? 1) - 1));
+    else t.abyssalEchoTrait === "echo_tithe" && Zt(t, "echo_tithe", 1) % 5 === 1 ? Th(e, 2) : t.abyssalEchoTrait === "echo_overclock" && (t.moveCooldown ?? 0) > 1 && Zt(t, "echo_clock", 1) % 2 === 0 && (t.moveCooldown = Math.max(0, (t.moveCooldown ?? 1) - 1));
   if (t.windup)
     return dj(e, ra[t.windup.moveId], n.weight, n.presses, t.windup.also && ra[t.windup.also.moveId]), !t.windup && (t.bossPhase ?? 1) >= 3 && (e.floor.hard || n.presses < 4) && !t.stageWard && !(t.recoveryTurns ?? 0) && Zt(t, "pair", 1) % 2 === 1 && HB(e, n), { timeSpent: 1 };
-  if (t.aiState === "hunting" && Zt(t, "far", e.dist >= El ? 1 : -Zt(t, "far")), (t.moveCooldown ?? 0) > 0)
+  if (t.aiState === "hunting" && Zt(t, "far", e.dist >= Dl ? 1 : -Zt(t, "far")), (t.moveCooldown ?? 0) > 0)
     return t.moveCooldown = (t.moveCooldown ?? 1) - 1, null;
   if (t.aiState !== "hunting") return null;
   const s = t.bossPhase ?? 1, a = ra[n.reach];
-  if (Zt(t, "far") >= (n.patience ?? Am)) {
-    const i = $r(e, a);
+  if (Zt(t, "far") >= (n.patience ?? $m)) {
+    const i = Ar(e, a);
     if (i.why === null && (!a.now || a.now(e)))
-      return a.now ? a.rest && Zt(t, `rest_${a.id}`, a.rest) : vh(e, a, i), t.tally.far = 0, t.moveCooldown = 1, jx(t, e.floor) ? null : { timeSpent: 1 };
+      return a.now ? a.rest && Zt(t, `rest_${a.id}`, a.rest) : xh(e, a, i), t.tally.far = 0, t.moveCooldown = 1, jx(t, e.floor) ? null : { timeSpent: 1 };
   }
   const o = n.rotation[s - 1];
   for (let i = 0; i < o.length; i++) {
-    const r = ((t.bossMoveIdx ?? 0) + i) % o.length, l = ra[o[r]], c = $r(e, l);
+    const r = ((t.bossMoveIdx ?? 0) + i) % o.length, l = ra[o[r]], c = Ar(e, l);
     if (c.why === null) {
       if (l.now) {
         if (!l.now(e)) continue;
         l.rest && Zt(t, `rest_${l.id}`, l.rest);
-      } else vh(e, l, c, C2(e, n, l, c, ra));
+      } else xh(e, l, c, C2(e, n, l, c, ra));
       return t.bossMoveIdx = (r + 1) % o.length, t.moveCooldown = n.cooldown[s - 1], t.windup && jx(t, e.floor) ? null : { timeSpent: 1 };
     }
   }
   return null;
 }
 function OB(e) {
-  return Ea(e.enemy.kind) ? cj(e, xu(e.floor, e.enemy.kind), ra) : [];
+  return Ea(e.enemy.kind) ? cj(e, vu(e.floor, e.enemy.kind), ra) : [];
 }
 function WB(e, t) {
   const n = ra[t];
   if (!n || !Ea(e.enemy.kind)) return "no such attack";
   e.enemy.tally && (e.enemy.tally[`rest_${t}`] = 0);
-  const s = $r(e, { ...n, when: void 0 });
-  return s.why !== null ? s.why : (e.enemy.windup = void 0, n.now ? n.now(e) ? null : "nothing to do it with" : (vh(e, n, s), null));
+  const s = Ar(e, { ...n, when: void 0 });
+  return s.why !== null ? s.why : (e.enemy.windup = void 0, n.now ? n.now(e) ? null : "nothing to do it with" : (xh(e, n, s), null));
 }
-const PB = ["sewers", "prison", "caves", "metropolis", "halls"], Ip = [];
+const PB = ["sewers", "prison", "caves", "metropolis", "halls"], Mp = [];
 function GB(e) {
-  const t = Ip.findIndex((n) => n.id === e.id);
-  t >= 0 ? Ip[t] = e : Ip.push(e);
+  const t = Mp.findIndex((n) => n.id === e.id);
+  t >= 0 ? Mp[t] = e : Mp.push(e);
 }
 const qB = {
   defender: { icon: "🛡️", label: "Defender" },
@@ -24439,13 +24439,13 @@ const qB = {
 };
 function YB(e) {
   const t = /* @__PURE__ */ new Map(), n = /* @__PURE__ */ new Set();
-  for (let s = 1; s <= 5; s++) for (const a of Im(e, s)) a.weight > 0 && n.add(a.item);
+  for (let s = 1; s <= 5; s++) for (const a of Mm(e, s)) a.weight > 0 && n.add(a.item);
   for (const s of n)
     for (const a of _S[s] ?? [])
       t.set(a, [...t.get(a) ?? [], s]);
   return t;
 }
-const zB = 6, rc = {
+const zB = 6, ic = {
   // Feral beasts & cavern dwellers
   rat: "feral",
   albino_rat: "feral",
@@ -24506,14 +24506,14 @@ const zB = 6, rc = {
   "garrison:feral"
 ]);
 function SS(e, t) {
-  const n = rc[e], s = rc[t];
+  const n = ic[e], s = ic[t];
   return !n || !s || n === s ? !1 : UB.has(`${n}:${s}`);
 }
 GB({
   id: "ecology",
   run(e, t) {
-    for (const n of Object.keys(Nr))
-      n in Gr || n === "arcane_ward" || n in _S || t("error", `ecology:${n}`, "no niche");
+    for (const n of Object.keys(Rr))
+      n in Pr || n === "arcane_ward" || n in _S || t("error", `ecology:${n}`, "no niche");
     for (const n of PB) {
       const s = YB(n), a = Object.keys(qB).filter((o) => !s.has(o));
       s.size < zB ? t("error", `ecology:${n}`, `fills only ${s.size} niches; missing ${a.join(", ")}`) : a.length && t("warn", `ecology:${n}`, `no ${a.join(", ")}`);
@@ -24521,10 +24521,10 @@ GB({
   }
 });
 const VB = /* @__PURE__ */ new Set(["brute", "golem", "gaol_bulwark", "burning_fist"]), KB = /* @__PURE__ */ new Set(["scavenger"]);
-function Dr(e) {
-  return VB.has(e) ? "breaker" : rc[e] === "feral" && !KB.has(e) ? "beast" : "hands";
+function Lr(e) {
+  return VB.has(e) ? "breaker" : ic[e] === "feral" && !KB.has(e) ? "beast" : "hands";
 }
-const ql = 4, XB = 25, Fy = (e) => e?.type === y.DoorClosed && !!e.latched;
+const Gl = 4, XB = 25, Fy = (e) => e?.type === y.DoorClosed && !!e.latched;
 function ZB(e, t, n, s) {
   const a = E(e, t, n);
   a && (a.type = y.Floor, delete a.latched, delete a.doorWear, delete a.ajar, s.emit({ type: "door_battered", x: t, y: n, broken: !0 }), e.plainSenses || Jt(e, t, n, Bn.smash, s));
@@ -24532,34 +24532,34 @@ function ZB(e, t, n, s) {
 function QB(e, t, n, s, a, o) {
   const i = E(t, n, s);
   if (!i || t.plainSenses || !Fy(i) || e.isBoss || e.isAlly || e.kind === "hollow") return "open";
-  const r = Dr(e.kind);
+  const r = Lr(e.kind);
   if (r === "hands") return "open";
   if (e.aiState === "wandering" || e.aiState === "sleeping") return "shut";
   const l = i.doorWear ?? 0;
-  return i.doorWear = r === "breaker" ? ql : l + (e.maxHp >= XB ? 2 : 1), i.doorWear >= ql ? (o(r === "breaker" ? `🚪 ${e.name} smashes straight through the door!` : `🚪 The door splinters and ${e.name} breaks in!`, "danger"), ZB(t, n, s, a), "busy") : (a.emit({ type: "door_battered", x: n, y: s, broken: !1 }), l === 0 && o("🚪 Something throws itself against the door. The latch holds, for now.", "danger"), "busy");
+  return i.doorWear = r === "breaker" ? Gl : l + (e.maxHp >= XB ? 2 : 1), i.doorWear >= Gl ? (o(r === "breaker" ? `🚪 ${e.name} smashes straight through the door!` : `🚪 The door splinters and ${e.name} breaks in!`, "danger"), ZB(t, n, s, a), "busy") : (a.emit({ type: "door_battered", x: n, y: s, broken: !1 }), l === 0 && o("🚪 Something throws itself against the door. The latch holds, for now.", "danger"), "busy");
 }
 function JB(e, t, n, s, a, o) {
-  if (t.plainSenses || e.aiState !== "fleeing" || Dr(e.kind) !== "hands" || Hr(e.kind).tracking !== "cunning") return !1;
+  if (t.plainSenses || e.aiState !== "fleeing" || Lr(e.kind) !== "hands" || Fr(e.kind).tracking !== "cunning") return !1;
   const i = E(t, n, s);
   return i?.type !== y.DoorOpen || N(n, s, a.x, a.y) < 2 || t.enemies.some((r) => r.hp > 0 && r.x === n && r.y === s) || t.groundItems.some((r) => r.x === n && r.y === s) ? !1 : (i.type = y.DoorClosed, i.latched = void 0, i.ajar = void 0, o.emit({ type: "door_toggled", x: n, y: s, open: !1 }), !0);
 }
 function Fx(e) {
   if (!Fy(e)) return null;
-  const t = ql - (e.doorWear ?? 0);
-  return `You dropped the latch (the wood is ${t >= ql ? "sound" : t > ql / 2 ? "cracked" : "about to give"}). Beasts must batter it down; hands lift it; brutes and golems walk through it.`;
+  const t = Gl - (e.doorWear ?? 0);
+  return `You dropped the latch (the wood is ${t >= Gl ? "sound" : t > Gl / 2 ? "cracked" : "about to give"}). Beasts must batter it down; hands lift it; brutes and golems walk through it.`;
 }
 function eO(e) {
-  const t = Dr(e);
+  const t = Lr(e);
   return t === "breaker" ? "smashes through doors" : t === "beast" ? "can't lift a latch" : null;
 }
-const Hm = (e) => e.playerName, dn = (e, t, n) => n * e.width + t, Hy = 2, tO = /* @__PURE__ */ new Set(["crab", "slime", "silt_lurker", "golem", "gaol_bulwark"]), Hx = /* @__PURE__ */ new WeakMap();
+const Bm = (e) => e.playerName, dn = (e, t, n) => n * e.width + t, Hy = 2, tO = /* @__PURE__ */ new Set(["crab", "slime", "silt_lurker", "golem", "gaol_bulwark"]), Hx = /* @__PURE__ */ new WeakMap();
 function nO(e) {
   const t = e.works?.flow;
   if (!t?.length) return null;
   let n = Hx.get(t);
   return n || Hx.set(t, n = new Map(t)), n;
 }
-function vu(e, t, n) {
+function _u(e, t, n) {
   const s = nO(e)?.get(dn(e, t, n));
   return s === void 0 || E(e, t, n)?.type !== y.Water ? null : { x: s % e.width, y: Math.floor(s / e.width) };
 }
@@ -24569,7 +24569,7 @@ function sO(e, t, n, s) {
 function By(e, t, n, s, a, o = !1) {
   let i = { x: n, y: s };
   for (let r = 0; r < a; r++) {
-    const l = vu(e, i.x, i.y), c = l && E(e, l.x, l.y);
+    const l = _u(e, i.x, i.y), c = l && E(e, l.x, l.y);
     if (o && l && !c?.visible) return l;
     if (!l || !c || !Se(c.type) || c.type === y.Ice || c.fire > 0 || sO(e, t, l.x, l.y)) break;
     i = l;
@@ -24586,7 +24586,7 @@ function oO(e, t) {
   const { floor: n, heroes: s, events: a } = e, o = t.stood ?? {}, i = {};
   let r = !1;
   const l = (c) => {
-    if (!vu(n, c.x, c.y)) return !1;
+    if (!_u(n, c.x, c.y)) return !1;
     let d = !1;
     if (o[c.id] === dn(n, c.x, c.y)) {
       const h = By(n, s, c.x, c.y, 1);
@@ -24601,7 +24601,7 @@ function oO(e, t) {
     }
     if (!(c.hp <= 0 || c.downed || te(c.statuses, "levitation") || te(c.statuses, "rooted")) && l(c)) {
       r = !0, a.emit({ type: "region_fx", kind: "sweep", x: c.x, y: c.y });
-      const d = Hm(c);
+      const d = Bm(c);
       e.log(`🌊 The current carries ${d ?? "you"} along.`, "info");
     }
   }
@@ -24610,7 +24610,7 @@ function oO(e, t) {
   return t.stood = Object.keys(i).length ? i : void 0, r;
 }
 const Bx = 14, IS = 20, iO = 3, rO = 2;
-function Bm(e, t, n) {
+function Om(e, t, n) {
   const s = E(e.floor, t.x, t.y);
   s && (s.type = y.Floor), delete t.down, t.winding = IS, e.events.emit({ type: "region_fx", kind: "gate_up", x: t.x, y: t.y }), n && e.log(n, "info");
 }
@@ -24618,7 +24618,7 @@ function lO(e, t, n, s) {
   const { floor: a } = e;
   for (const o of a.works?.gates ?? []) {
     if (o.x === n && o.y === s && o.down)
-      return Bm(e, o, "⛓️ You get your shoulder under the bars and heave the gate up. Everything near hears it."), Jt(a, n, s, Bn.weapon, e.events), "turn";
+      return Om(e, o, "⛓️ You get your shoulder under the bars and heave the gate up. Everything near hears it."), Jt(a, n, s, Bn.weapon, e.events), "turn";
     if (o.wx !== n || o.wy !== s) continue;
     if (o.down)
       return e.log(`⛓️ The gate is climbing: ${o.down} turns to go. The bars themselves will lift sooner.`, "info"), "free";
@@ -24638,22 +24638,22 @@ function lO(e, t, n, s) {
 function cO(e, t) {
   for (const n of [...t.gates ?? []]) {
     if (n.winding && --n.winding <= 0 && delete n.winding, !n.down) continue;
-    const s = e.floor.enemies.filter((i) => i.hp > 0 && !i.isAlly && (i.aiState === "hunting" || i.aiState === "investigating") && N(i.x, i.y, n.x, n.y) <= 2), a = E(e.floor, n.x, n.y)?.visible, o = s.find((i) => Dr(i.kind) === "breaker" && N(i.x, i.y, n.x, n.y) <= 1);
+    const s = e.floor.enemies.filter((i) => i.hp > 0 && !i.isAlly && (i.aiState === "hunting" || i.aiState === "investigating") && N(i.x, i.y, n.x, n.y) <= 2), a = E(e.floor, n.x, n.y)?.visible, o = s.find((i) => Lr(i.kind) === "breaker" && N(i.x, i.y, n.x, n.y) <= 1);
     if (o) {
-      Bm(e, n, a ? `⛓️ ${o.name} tears the gate out of its slots!` : null), t.gates = t.gates.filter((i) => i !== n), e.events.emit({ type: "region_fx", kind: "gate_broken", x: n.x, y: n.y }), Jt(e.floor, n.x, n.y, Bn.smash, e.events);
+      Om(e, n, a ? `⛓️ ${o.name} tears the gate out of its slots!` : null), t.gates = t.gates.filter((i) => i !== n), e.events.emit({ type: "region_fx", kind: "gate_broken", x: n.x, y: n.y }), Jt(e.floor, n.x, n.y, Bn.smash, e.events);
       continue;
     }
-    n.down -= 1 + rO * Math.min(2, s.filter((i) => Dr(i.kind) === "hands").length), n.down <= 0 && Bm(e, n, a ? "⛓️ The gate grinds back up into the arch." : null);
+    n.down -= 1 + rO * Math.min(2, s.filter((i) => Lr(i.kind) === "hands").length), n.down <= 0 && Om(e, n, a ? "⛓️ The gate grinds back up into the arch." : null);
   }
 }
-const dO = 24, hO = 2, MS = 5, Ox = 4, vl = 4, TS = (e, t, n, s) => {
+const dO = 24, hO = 2, MS = 5, Ox = 4, xl = 4, TS = (e, t, n, s) => {
   const a = [];
   for (let o = Math.max(0, n - s); o <= Math.min(e.height - 1, n + s); o++)
     for (let i = Math.max(0, t - s); i <= Math.min(e.width - 1, t + s); i++)
       e.tiles[dn(e, i, o)].type === y.Crystal && st(e, t, n, i, o, s + 1) && a.push(dn(e, i, o));
   return a;
 };
-function Om(e, t, n, s, a) {
+function Wm(e, t, n, s, a) {
   const o = e.works;
   if (o?.kind !== "resonance") return 0;
   let i = 0;
@@ -24678,27 +24678,27 @@ function uO(e, t) {
       c === l || t.glow[c] || (t.glow[c] = r - Ox, e.events.emit({ type: "region_fx", kind: "crystal", x: c % n.width, y: Math.floor(c / n.width) }));
   }
   let a = 0;
-  for (const i of e.heroes) i.hp > 0 && Ve(i) === "bright" && (a += Om(n, i.x, i.y, hO, e.events));
+  for (const i of e.heroes) i.hp > 0 && Ve(i) === "bright" && (a += Wm(n, i.x, i.y, hO, e.events));
   n.tiles.forEach((i, r) => {
-    i.fire > 0 && Om(n, r % n.width, Math.floor(r / n.width), 1, e.events);
+    i.fire > 0 && Wm(n, r % n.width, Math.floor(r / n.width), 1, e.events);
   }), a && !s && e.log("💎 The crystal takes the light of your torch and holds it. Further in, another answers.", "info");
   const o = Object.keys(t.glow ?? {}).length;
   return o || delete t.glow, o !== s;
 }
 const fO = 7, pO = 16, mO = 13, gO = 3;
-function _u(e, t) {
+function Su(e, t) {
   const n = [];
   if (e.tiles[dn(e, t.x, t.y)]?.type !== y.Statue) return n;
   for (let s = 1; s <= fO; s++) {
     const a = E(e, t.x + t.dx * s, t.y + t.dy * s);
-    if (!a || Ft(a.type) || _r(a) || (a.steam ?? 0) > 0) break;
+    if (!a || Ft(a.type) || vr(a) || (a.steam ?? 0) > 0) break;
     n.push(dn(e, t.x + t.dx * s, t.y + t.dy * s));
   }
   return n;
 }
 function yO(e) {
   const t = e.works?.watchers?.filter((n) => n.seen && !n.rest);
-  return t?.length ? new Set(t.flatMap((n) => _u(e, n))) : null;
+  return t?.length ? new Set(t.flatMap((n) => Su(e, n))) : null;
 }
 function wO(e, t, n) {
   const { floor: s } = e;
@@ -24707,11 +24707,11 @@ function wO(e, t, n) {
       --a.rest <= 0 && delete a.rest;
       continue;
     }
-    const o = _u(s, a), i = e.heroes.find((r) => r.hp > 0 && o.includes(dn(s, r.x, r.y)) && !te(r.statuses, "invisibility") && (Ve(r) !== "doused" || n(r.x, r.y)));
-    i && (a.rest = pO, a.seen = !0, e.events.emit({ type: "region_fx", kind: "watcher", x: a.x, y: a.y, toX: i.x, toY: i.y }), e.log(`👁️ A gilded head turns to follow ${Hm(i) ?? "your"}${Hm(i) ? "'s" : ""} flame, and somewhere a bell begins to ring.`, "danger"), Jt(s, i.x, i.y, mO, e.events, { responders: gO }));
+    const o = Su(s, a), i = e.heroes.find((r) => r.hp > 0 && o.includes(dn(s, r.x, r.y)) && !te(r.statuses, "invisibility") && (Ve(r) !== "doused" || n(r.x, r.y)));
+    i && (a.rest = pO, a.seen = !0, e.events.emit({ type: "region_fx", kind: "watcher", x: a.x, y: a.y, toX: i.x, toY: i.y }), e.log(`👁️ A gilded head turns to follow ${Bm(i) ?? "your"}${Bm(i) ? "'s" : ""} flame, and somewhere a bell begins to ring.`, "danger"), Jt(s, i.x, i.y, mO, e.events, { responders: gO }));
   }
 }
-const xr = 9, kO = 2, bO = 25;
+const br = 9, kO = 2, bO = 25;
 function xO(e, t) {
   const { floor: n } = e;
   t.beat = (t.beat ?? 0) + 1;
@@ -24722,7 +24722,7 @@ function xO(e, t) {
       --s.iced <= 0 && delete s.iced;
       continue;
     }
-    const o = xr - 1 - (t.beat + s.off) % xr;
+    const o = br - 1 - (t.beat + s.off) % br;
     o === 0 ? (a.fire = Math.max(a.fire, 2), e.events.emit({ type: "region_fx", kind: "vent", x: s.x, y: s.y })) : o <= kO && (a.heat = o);
   }
 }
@@ -24789,7 +24789,7 @@ function MO(e, t) {
 function TO(e, t, n) {
   const s = e.works;
   if (!s) return null;
-  const a = vu(e, t, n);
+  const a = _u(e, t, n);
   if (a)
     return { title: "Running Water", detail: `It runs ${`${a.y < n ? "north" : a.y > n ? "south" : ""}${a.x < t ? "west" : a.x > t ? "east" : ""}`}. Stand still in it and it carries you a step a turn; shove a foe in and it goes ${Hy} further. It carries a charge, and frost stops it.` };
   for (const i of s.gates ?? []) {
@@ -24804,13 +24804,13 @@ function TO(e, t, n) {
   }
   for (const i of s.watchers ?? []) {
     if (i.x === t && i.y === n) return { title: "Watcher of the Court", detail: i.rest ? `Its head is still turned. It looks again in ${i.rest} turns.` : "Stares along one line of floor. A flame carried across it rings the bell. Douse your torch, go unseen, block the line, or break it." };
-    if (i.seen && !i.rest && _u(e, i).includes(dn(e, t, n))) return { title: "Watched Ground", detail: "A statue stares along here. Cross it dark and nothing happens." };
+    if (i.seen && !i.rest && Su(e, i).includes(dn(e, t, n))) return { title: "Watched Ground", detail: "A statue stares along here. Cross it dark and nothing happens." };
   }
   const o = s.vents?.find((i) => i.x === t && i.y === n);
   if (o) {
     if (o.iced) return { title: "Frozen Crack", detail: `Frost holds its breath in for ${o.iced} more turns.` };
-    const i = xr - 1 - ((s.beat ?? 0) + o.off) % xr;
-    return { title: "Breathing Crack", detail: `Breathes fire ${i === 0 ? "now" : `in ${i} turn${i === 1 ? "" : "s"}`}, for one turn, then every ${xr}. Frost chokes it.` };
+    const i = br - 1 - ((s.beat ?? 0) + o.off) % br;
+    return { title: "Breathing Crack", detail: `Breathes fire ${i === 0 ? "now" : `in ${i} turn${i === 1 ? "" : "s"}`}, for one turn, then every ${br}. Frost chokes it.` };
   }
   return null;
 }
@@ -24888,7 +24888,7 @@ function $O(e, t) {
     const h = [], u = (g, w) => {
       let k = null;
       for (const S of s.shuffle([...nt])) {
-        const b = { x: g, y: w, dx: S.dx, dy: S.dy }, x = _u(e, b);
+        const b = { x: g, y: w, dx: S.dx, dy: S.dy }, x = Su(e, b);
         x.includes(dn(e, e.exit.x, e.exit.y)) || x.some((I) => i[I].roomId === i[dn(e, l.x, l.y)].roomId) || x.length >= 4 && (!k || x.length > k.n) && (k = { w: b, n: x.length });
       }
       return k?.w ?? null;
@@ -24916,7 +24916,7 @@ function $O(e, t) {
     const h = [], u = s.shuffle(e.rooms.filter((f) => c(f.id) && f.feature !== "gulf" && f.w * f.h >= 12 && i[dn(e, l.x, l.y)].roomId !== f.id));
     for (const f of u) {
       if (h.length >= 16) break;
-      const m = f.w >= f.h, g = m ? f.w : f.h, w = m ? f.h : f.w, k = s.int(0, xr - 1);
+      const m = f.w >= f.h, g = m ? f.w : f.h, w = m ? f.h : f.w, k = s.int(0, br - 1);
       let S = Math.floor(g / 2) + s.int(-1, 1);
       const b = [];
       for (let x = 0; x < w; x++) {
@@ -24931,7 +24931,7 @@ function $O(e, t) {
   }
   (a.flow || a.gates || a.watchers || a.vents || n === "resonance") && (e.works = a);
 }
-const Su = {
+const Iu = {
   torch: { radius: 6, intensity: 1, comfort: 1, falloff: 0.7, color: 16754768, label: "your torch" },
   ally_torch: { radius: 5, intensity: 0.9, comfort: 0.85, falloff: 0.7, color: 16754768, label: "an ally's torch" },
   hearth: { radius: 5, intensity: 1, comfort: 1, falloff: 0.5, color: 16751164, label: "the hearth" },
@@ -24956,35 +24956,35 @@ const Su = {
   [y.Mirror]: "mirror",
   [y.Brazier]: "brazier",
   [y.PylonActive]: "pylon"
-}, DO = Math.max(...Object.values(Su).map((e) => e.radius)), yd = 4, Si = new Array(64);
+}, DO = Math.max(...Object.values(Iu).map((e) => e.radius)), gd = 4, Si = new Array(64);
 Si[y.Lava] = "lava";
 Si[y.Crystal] = "crystal";
 Si[y.Fungus] = "fungus";
 Si[y.Mirror] = "mirror";
 Si[y.Brazier] = "brazier";
 Si[y.PylonActive] = "pylon";
-const Yl = ["dark", "dim", "weak", "steady", "warm"], rr = { warm: 0.75, steady: 0.28, weak: 0.3, dim: 0.1 };
+const ql = ["dark", "dim", "weak", "steady", "warm"], ir = { warm: 0.75, steady: 0.28, weak: 0.3, dim: 0.1 };
 function EO(e, t) {
-  return t >= rr.warm ? "warm" : t >= rr.steady ? "steady" : e >= rr.weak ? "weak" : e >= rr.dim ? "dim" : "dark";
+  return t >= ir.warm ? "warm" : t >= ir.steady ? "steady" : e >= ir.weak ? "weak" : e >= ir.dim ? "dim" : "dark";
 }
 function RO(e, t) {
   return t > e.radius ? 0 : Math.pow(1 - t / (e.radius + 1), e.falloff);
 }
-function Wm(e) {
+function Pm(e) {
   const t = Ve(e);
   if (t === "doused") return 0;
-  const n = Math.min(1, 0.3 + 0.7 * (kt(e) / lh)), s = (e.gusting ? 0.75 : 1) * ((e.sporeTurns ?? 0) > 0 ? 0.75 : 1), a = (e.oilTurns?.lumen ?? 0) > 0 ? 1.15 : 1;
+  const n = Math.min(1, 0.3 + 0.7 * (kt(e) / rh)), s = (e.gusting ? 0.75 : 1) * ((e.sporeTurns ?? 0) > 0 ? 0.75 : 1), a = (e.oilTurns?.lumen ?? 0) > 0 ? 1.15 : 1;
   return Math.min(1, (t === "bright" ? 1 : 0.6) * n * s * a);
 }
 function qs(e, t, n, s = {}) {
   const a = /* @__PURE__ */ new Map(), o = (S, b, x, I = 1) => {
-    const M = Su[S], v = b - t, T = x - n, A = v * v + T * T;
+    const M = Iu[S], v = b - t, T = x - n, A = v * v + T * T;
     if (A > M.radius * M.radius) return;
     const $ = RO(M, Math.sqrt(A)) * I;
     if ($ <= 0) return;
     const H = M.intensity * $, j = a.get(S);
     j && j.brightness >= H || (v !== 0 || T !== 0) && !st(e, b, x, t, n, DO + 1) || a.set(S, { kind: S, brightness: H, comfort: M.comfort * $, x: b, y: x });
-  }, i = e.width, r = e.tiles, l = Math.max(0, n - yd), c = Math.min(e.height - 1, n + yd), d = Math.max(0, t - yd), h = Math.min(i - 1, t + yd);
+  }, i = e.width, r = e.tiles, l = Math.max(0, n - gd), c = Math.min(e.height - 1, n + gd), d = Math.max(0, t - gd), h = Math.min(i - 1, t + gd);
   for (let S = l; S <= c; S++) {
     const b = S * i;
     for (let x = d; x <= h; x++) {
@@ -25000,8 +25000,8 @@ function qs(e, t, n, s = {}) {
   for (const S of e.stations ?? []) S.kind === "brazier" && !S.used && o("brazier", S.x, S.y);
   for (const S of e.enemies) S.hp > 0 && te(S.statuses, "burning") && o("burning", S.x, S.y);
   const u = s.hero;
-  u && (o("torch", u.x, u.y, Wm(u)), (u.equipment.weapon?.enchant === "blazing" || u.equipment.weapon?.enchant === "shocking" || u.equipment.armor?.glyph === "brimstone") && o("enchantment", u.x, u.y), te(u.statuses, "burning") && o("burning", u.x, u.y));
-  for (const S of s.allies ?? []) S.id !== u?.id && S.hp > 0 && o("ally_torch", S.x, S.y, Wm(S));
+  u && (o("torch", u.x, u.y, Pm(u)), (u.equipment.weapon?.enchant === "blazing" || u.equipment.weapon?.enchant === "shocking" || u.equipment.armor?.glyph === "brimstone") && o("enchantment", u.x, u.y), te(u.statuses, "burning") && o("burning", u.x, u.y));
+  for (const S of s.allies ?? []) S.id !== u?.id && S.hp > 0 && o("ally_torch", S.x, S.y, Pm(S));
   const f = [...a.values()], m = (S) => 1 - f.reduce((b, x) => b * (1 - S(x)), 1), g = m((S) => S.brightness), w = m((S) => S.comfort);
   let k = null;
   for (const S of f) (!k || S.comfort > k.comfort || S.comfort === k.comfort && S.brightness > k.brightness) && (k = S);
@@ -25035,7 +25035,7 @@ function jO(e, t, n, s, a) {
   return o;
 }
 function AS(e, t, n, s) {
-  if (s.comfort < rr.steady) return !1;
+  if (s.comfort < ir.steady) return !1;
   const a = s.sources.find((i) => i.kind === "hearth");
   if (a && Math.max(Math.abs(a.x - t), Math.abs(a.y - n)) <= 2) return !0;
   const o = e.rooms[E(e, t, n)?.roomId ?? -1];
@@ -25053,11 +25053,11 @@ function PO(e, t, n) {
 function GO(e, t) {
   return Math.max(0, Math.round(t.maxHp * BO) - (e.warmth?.[t.id] ?? 0));
 }
-function Mc(e, t, n) {
+function Ic(e, t, n) {
   return e.depth <= HO || Jn(t, "ring_regeneration") || no(t, "artifact_chalice") ? t.maxHp : Math.ceil(t.maxHp * FO[n]);
 }
 function Py(e, t, n) {
-  const s = Mc(e, t, n);
+  const s = Ic(e, t, n);
   if (s >= t.maxHp) return { upTo: t.maxHp, held: null };
   if (t.hp < s) return { upTo: s, held: "line" };
   if (!PO(e, t.x, t.y)) return { upTo: s, held: "line" };
@@ -25069,7 +25069,7 @@ function Wx(e, t, n, s = 1) {
   const a = n === null ? t.maxHp : Py(e, t, n).upTo, o = Math.min(s, Math.max(0, a - t.hp));
   if (o <= 0) return 0;
   if (t.hp += o, n !== null) {
-    const i = t.hp - Math.max(Mc(e, t, n), t.hp - o);
+    const i = t.hp - Math.max(Ic(e, t, n), t.hp - o);
     i > 0 && ((e.warmth ?? (e.warmth = {}))[t.id] = (e.warmth[t.id] ?? 0) + i);
   }
   return o;
@@ -25462,7 +25462,7 @@ const xe = "#1e1b16", qO = {
     style: { verticalAlign: "middle", flexShrink: 0 },
     children: qO[e]
   }
-), Pm = {
+), Gm = {
   warrior: "clsWarrior",
   mage: "clsMage",
   rogue: "clsRogue",
@@ -25482,7 +25482,7 @@ const xe = "#1e1b16", qO = {
   treasure: "omTreasure",
   haunted: "omHaunted"
 }, YO = ({ boss: e, floor: t, ascension: n, match: s }) => {
-  const a = Pr(t, e), o = Ao(e.kind) && !s, i = e.bossPhase ?? 1, r = bu(n >= 4 ? 0.6 : 0.5), l = s && e.kind === "ironclad_colossus" && t.tiles.some((b) => b.type === y.PylonActive), c = !!a || l, d = o ? e.windup : void 0, h = d ? EB(e) : null, u = d ? ra[d.moveId]?.breakAt ?? I2 : 0, f = Math.max(1, Math.ceil(e.maxHp * u)), m = d?.turns ?? 1, g = e.recoveryTurns ?? 0, w = o && !a ? $B(t, e) : [], k = o ? v2(t) : [], S = o && !a ? bS(t, e) : null;
+  const a = Wr(t, e), o = Ao(e.kind) && !s, i = e.bossPhase ?? 1, r = xu(n >= 4 ? 0.6 : 0.5), l = s && e.kind === "ironclad_colossus" && t.tiles.some((b) => b.type === y.PylonActive), c = !!a || l, d = o ? e.windup : void 0, h = d ? EB(e) : null, u = d ? ra[d.moveId]?.breakAt ?? I2 : 0, f = Math.max(1, Math.ceil(e.maxHp * u)), m = d?.turns ?? 1, g = e.recoveryTurns ?? 0, w = o && !a ? $B(t, e) : [], k = o ? v2(t) : [], S = o && !a ? bS(t, e) : null;
   return /* @__PURE__ */ p.jsxs("div", { className: "spd-boss-bar-wrap", "data-testid": "boss-hud", children: [
     /* @__PURE__ */ p.jsxs("div", { className: "spd-boss-bar-head", children: [
       /* @__PURE__ */ p.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 5 }, children: [
@@ -25563,8 +25563,8 @@ const xe = "#1e1b16", qO = {
 };
 let qx = !1, Yx = null;
 function zO(e) {
-  return qx ? Yx?.prepareBackpackPictures(e.state.hero, (t) => e.getItemDisplayColor(t)) ?? !1 : (qx = !0, import("./torchworn-chunk-PromptHost-izApdB86.js").catch(() => {
-  }), import("./torchworn-chunk-itemThumbnails-DqlMsXwg.js").then((t) => {
+  return qx ? Yx?.prepareBackpackPictures(e.state.hero, (t) => e.getItemDisplayColor(t)) ?? !1 : (qx = !0, import("./torchworn-chunk-PromptHost-D0ZBLImk.js").catch(() => {
+  }), import("./torchworn-chunk-itemThumbnails-BDY6aYbE.js").then((t) => {
     Yx = t;
   }).catch(() => {
   }), !0);
@@ -25609,9 +25609,9 @@ const VO = Bt.memo(({ bus: e }) => {
     },
     n.id
   )) });
-}), Ah = (e) => ct(gt(e)) * 100 + e.level;
-function Tc(e, t, n) {
-  const s = Rr(t, e.threeSlots);
+}), Ch = (e) => ct(gt(e)) * 100 + e.level;
+function Mc(e, t, n) {
+  const s = Er(t, e.threeSlots);
   if (n) return s.includes(n) ? n : void 0;
   if (s.length < 2) return s[0];
   const a = (l) => e.equipment[l] ?? null, o = s.find((l) => a(l)?.templateId === t.templateId && !ui(e, a(l)));
@@ -25619,10 +25619,10 @@ function Tc(e, t, n) {
   const i = s.find((l) => !a(l));
   if (i) return i;
   const r = s.filter((l) => !ui(e, a(l)));
-  return (r.length ? r : s).reduce((l, c) => Ah(a(c)) < Ah(a(l)) ? c : l, r[0] ?? s[0]);
+  return (r.length ? r : s).reduce((l, c) => Ch(a(c)) < Ch(a(l)) ? c : l, r[0] ?? s[0]);
 }
 function Gy(e, t, n, s) {
-  const a = e.inventory.findIndex((c) => c.id === t), o = e.inventory[a], i = o && Tc(e, o, n);
+  const a = e.inventory.findIndex((c) => c.id === t), o = e.inventory[a], i = o && Mc(e, o, n);
   if (!i) return { ok: !1, why: "nowhere" };
   const r = e.equipment[i] ?? null;
   if (r && ui(e, r))
@@ -25641,12 +25641,12 @@ function ZO(e) {
 const Co = (e) => ct(gt(e)) * 1e4 + e.value;
 function QO(e, t) {
   if (t.cursed && t.cursedKnown) return !1;
-  const n = Rr(t, e.threeSlots);
+  const n = Er(t, e.threeSlots);
   if (!n.length || t.category === "weapon" || t.category === "armor") return !1;
   const s = n.map((o) => e.equipment[o]).filter((o) => !!o), a = t.category === "ring" ? Jn(e, t.templateId) : s.find((o) => o.templateId === t.templateId);
-  return a ? t.level > a.level && t.identified && !ui(e, a) : s.length < n.length ? !0 : ks(t) ? s.some((o) => Co(t) > Co(o)) : yi(t) && Ah(t) > Ah(s[0]);
+  return a ? t.level > a.level && t.identified && !ui(e, a) : s.length < n.length ? !0 : ks(t) ? s.some((o) => Co(t) > Co(o)) : yi(t) && Ch(t) > Ch(s[0]);
 }
-function vU(e, t) {
+function _U(e, t) {
   for (const s of ["weapon", "armor"]) {
     const a = e.equipment[s];
     if (a && ui(e, a)) continue;
@@ -25659,7 +25659,7 @@ function vU(e, t) {
   const n = e.inventory.filter((s) => QO(e, s));
   return n.length ? n.reduce((s, a) => ks(s) && ks(a) && Co(a) > Co(s) ? a : s) : void 0;
 }
-function _U(e, t) {
+function SU(e, t) {
   const { trinket: n, trinket2: s } = e.equipment;
   if (!(!ks(t) || !n || !s))
     return Co(s) < Co(n) ? "trinket2" : "trinket";
@@ -25672,13 +25672,13 @@ function JO(e) {
     en(e).some((s) => s.templateId === n.templateId) || Gy(e, n.id, void 0, (s) => e.inventory.push(s));
   }
 }
-const Gm = [
+const qm = [
   { id: "thick_skin", name: "Thick Skin", desc: "Everything that hurts you hurts a quarter less." },
   { id: "long_wick", name: "Long Wick", desc: "Your torch burns a third slower." },
   { id: "calm_mind", name: "Calm Mind", desc: "The dark costs you half the sanity." }
 ];
-function qm(e) {
-  return Array.isArray(e) ? Gm.filter((t) => e.includes(t.id)).map((t) => t.id) : [];
+function Ym(e) {
+  return Array.isArray(e) ? qm.filter((t) => e.includes(t.id)).map((t) => t.id) : [];
 }
 function Ux(e) {
   if (e.length)
@@ -25728,10 +25728,10 @@ const Vx = {
   "retunes",
   "socketedRune"
 ];
-function $h(e) {
+function Ah(e) {
   if (!e || typeof e != "object") return;
   if (Array.isArray(e)) {
-    for (const a of e) $h(a);
+    for (const a of e) Ah(a);
     return;
   }
   const t = e, n = t.templateId, s = typeof n == "string" && Object.hasOwn(Vx, n) ? Vx[n] : void 0;
@@ -25743,59 +25743,68 @@ function $h(e) {
     Object.assign(t, a);
     return;
   }
-  for (const [a, o] of Object.entries(e)) a !== "tiles" && a !== "log" && $h(o);
+  for (const [a, o] of Object.entries(e)) a !== "tiles" && a !== "log" && Ah(o);
 }
 const Kx = { 2: "Drowned Lamplighter", 7: "Exiled Rodwright", 12: "Ogre Smith", 17: "Grinning Broker" };
-function Vi(e) {
+function t8(e) {
   const t = e && Qt[e.templateId];
   if (!e || !t || e.questId || e.category === "gold") return;
   const n = e.tradeoff ? `${RA[e.tradeoff]} ${t.name}` : t.name;
   e.title && e.name && e.name !== n && (e.title = e.title.replace(e.name, n)), e.name = n;
 }
-function t8(e, t) {
-  for (const n of e)
-    n.inventory.forEach(Vi), Object.values(n.equipment ?? {}).forEach((s) => Vi(s));
-  for (const n of Object.values(t ?? {}))
-    n.groundItems?.forEach((s) => Vi(s.item)), n.shopItems?.forEach((s) => Vi(s.item)), n.chests?.forEach((s) => s.items?.forEach(Vi)), n.enemies?.forEach((s) => s.carriedItems?.forEach(Vi)), n.questNpc && Kx[n.depth] && (n.questNpc.npcName = Kx[n.depth]);
+function $h(e) {
+  if (!e || typeof e != "object") return;
+  if (Array.isArray(e)) {
+    for (const n of e) $h(n);
+    return;
+  }
+  const t = e;
+  typeof t.templateId == "string" && typeof t.name == "string" && t8(t), typeof t.talentId == "string" && typeof t.name == "string" && (t.name = Jh.find((n) => n.id === t.talentId)?.name ?? t.name);
+  for (const [n, s] of Object.entries(e)) n !== "tiles" && n !== "log" && $h(s);
 }
-const Mp = { mage: 4, cleric: 3, other: 1 };
-function lc(e) {
-  return e.heroClass === "mage" ? Mp.mage : e.heroClass === "cleric" ? Mp.cleric : Mp.other;
+function n8(e, t) {
+  $h(e), $h(t);
+  for (const n of Object.values(t ?? {}))
+    n.questNpc && Kx[n.depth] && (n.questNpc.npcName = Kx[n.depth]);
+}
+const Tp = { mage: 4, cleric: 3, other: 1 };
+function rc(e) {
+  return e.heroClass === "mage" ? Tp.mage : e.heroClass === "cleric" ? Tp.cleric : Tp.other;
 }
 function LS(e) {
   const t = e.attuned ?? [];
-  return e.inventory.map((n, s) => ({ item: n, at: s })).filter(({ item: n }) => n.category === "wand" && !!n.maxCharges).sort((n, s) => Number(t.includes(s.item.id)) - Number(t.includes(n.item.id)) || s.item.level - n.item.level || n.at - s.at).slice(0, lc(e)).map(({ item: n }) => n);
+  return e.inventory.map((n, s) => ({ item: n, at: s })).filter(({ item: n }) => n.category === "wand" && !!n.maxCharges).sort((n, s) => Number(t.includes(s.item.id)) - Number(t.includes(n.item.id)) || s.item.level - n.item.level || n.at - s.at).slice(0, rc(e)).map(({ item: n }) => n);
 }
 function qy(e, t) {
   return t.category !== "wand" || LS(e).includes(t);
 }
-function n8(e, t, n) {
+function s8(e, t, n) {
   const s = e.inventory.find((a) => a.id === t);
   return !s || s.category !== "wand" || !s.maxCharges ? "Only a wand you carry can be attuned." : qy(e, s) ? "You are attuned to that wand already." : n.some((a) => !a.isAlly && a.aiState !== "sleeping") ? "Not with a foe in sight." : null;
 }
-function s8(e, t) {
+function a8(e, t) {
   const n = (e.attuned ?? []).filter((s) => s !== t && e.inventory.some((a) => a.id === s));
-  e.attuned = [t, ...n].slice(0, lc(e));
+  e.attuned = [t, ...n].slice(0, rc(e));
 }
-const a8 = 4, Xx = { oil: 100, sanity: 30 };
+const o8 = 4, Xx = { oil: 100, sanity: 30 };
 function DS(e, t) {
   const n = e.gear ?? (e.gear = { depth: t, rest: {}, used: {}, count: {}, fired: 0, oil: 0, sanity: 0 });
   return n.depth !== t && (n.depth = t, n.used = {}, n.oil = 0, n.sanity = 0), n;
 }
-let Tp = !1;
+let Cp = !1;
 function bn(e, t, n, s = {}) {
-  if (Tp || t.hp <= 0) return [];
-  const a = yc(t).filter((r) => r.triggers?.some((l) => l.on === n));
+  if (Cp || t.hp <= 0) return [];
+  const a = gc(t).filter((r) => r.triggers?.some((l) => l.on === n));
   if (!a.length) return [];
   const o = DS(t, e.floor.depth), i = [];
-  Tp = !0;
+  Cp = !0;
   try {
     for (const r of a)
       for (const [l, c] of r.triggers.entries()) {
         const d = l ? `${r.id}#${l}` : r.id;
-        if (c.on !== n || o.fired >= a8 || !o8(e, t, d, c, o, s)) continue;
+        if (c.on !== n || o.fired >= o8 || !i8(e, t, d, c, o, s)) continue;
         c.oil && jt(t, -c.oil), c.spends && (o.charged = void 0), c.rest && (o.rest[d] = c.rest), c.perFloor && (o.used[d] = (o.used[d] ?? 0) + 1), o.fired++;
-        const h = c.do.map((m) => i8(e, t, r, m, o, s)).filter(Boolean);
+        const h = c.do.map((m) => r8(e, t, r, m, o, s)).filter(Boolean);
         if (!h.length) continue;
         i.push(r.id);
         const u = s.foe ?? t;
@@ -25804,11 +25813,11 @@ function bn(e, t, n, s = {}) {
         o.used[f] || (o.used[f] = 1, e.log(`${r.icon} ${r.name}: ${h.join(", ")}.`, "positive"));
       }
   } finally {
-    Tp = !1;
+    Cp = !1;
   }
   return i;
 }
-function o8(e, t, n, s, a, o) {
+function i8(e, t, n, s, a, o) {
   if (!s.spends && (a.rest[n] ?? 0) > 0 || s.perFloor && (a.used[n] ?? 0) >= s.perFloor || !Ng(s.when, t, { ...o, floor: e.floor }) || s.oil && kt(t) < s.oil) return !1;
   if (s.every) {
     const i = (a.count[n] ?? 0) + 1;
@@ -25816,7 +25825,7 @@ function o8(e, t, n, s, a, o) {
   }
   return s.chance === void 0 || e.rng.chance(s.chance);
 }
-function i8(e, t, n, s, a, o) {
+function r8(e, t, n, s, a, o) {
   const { floor: i } = e;
   switch (s.kind) {
     case "shield": {
@@ -25871,18 +25880,18 @@ function i8(e, t, n, s, a, o) {
 function Zx(e, t, n, s, a, o) {
   Q(t.statuses, n, s, a, n === "slow" ? "frost" : o.name), e.events.emit({ type: "status_applied", targetId: t.id, kind: n, x: t.x, y: t.y });
 }
-function r8(e, t, n, s) {
+function l8(e, t, n, s) {
   if (!s.hit || s.graze) return;
   const a = { foe: n, damage: s.damage, surprise: s.surprise };
   bn(e, t, "hit", a), s.crit && bn(e, t, "crit", a), s.afflicted && n.hp > 0 && bn(e, t, "afflict", a);
 }
-function l8(e, t, n, s) {
+function c8(e, t, n, s) {
   const a = { foe: n, damage: s.damage, fromAfar: N(n.x, n.y, t.x, t.y) > 1 };
   if (!s.hit) return void bn(e, t, "dodge", a);
   s.blockedByShield > 0 && bn(e, t, "soaked", { ...a, soaked: s.blockedByShield }), n.hp > 0 && !s.graze && bn(e, t, "struck", a);
 }
-function c8(e, t) {
-  const n = yc(t);
+function d8(e, t) {
+  const n = gc(t);
   if (!t.gear && !n.some((c) => c.triggers)) return;
   const s = DS(t, e.floor.depth);
   s.fired = 0;
@@ -25891,15 +25900,15 @@ function c8(e, t) {
   const a = (c) => n.some((d) => d.triggers?.some((h) => h.on === c)), o = ca(yt(t)), i = Zn(t), r = a("enter_dark") ? fv(e.floor, t) : void 0, l = { mind: s.mind, out: s.out, lit: s.lit };
   s.mind = o, s.out = i, s.lit = r === "between" ? l.lit : r, l.mind !== void 0 && o !== l.mind && bn(e, t, o > l.mind ? "mind_worse" : "mind_better"), l.out === !1 && i && bn(e, t, "torch_out"), l.lit === "lit" && r === "dark" && bn(e, t, "enter_dark");
 }
-const d8 = /fire|burn|flame|lava|poison|venom|toxic|gas|caustic|acid|ooze|shock|lightning|charged water|spark|trap|frost|explo|scald|steam/i;
-function h8(e, t, n, s) {
-  if (s || t <= 0 || n.includes("(") || !d8.test(n)) return t;
+const h8 = /fire|burn|flame|lava|poison|venom|toxic|gas|caustic|acid|ooze|shock|lightning|charged water|spark|trap|frost|explo|scald|steam/i;
+function u8(e, t, n, s) {
+  if (s || t <= 0 || n.includes("(") || !h8.test(n)) return t;
   const a = Nt(e, "hazard");
   return a === 1 ? t : Math.max(1, Math.round(t * a));
 }
-function u8(e, t, n, s) {
+function f8(e, t, n, s) {
   const a = i6(e.equipment.armor, n);
-  return a < 1 && (t = Math.max(1, Math.round(t * a))), t = h8(e, t, n, s), e.aid?.hurt && (t = Math.max(1, Math.round(t * e.aid.hurt))), t;
+  return a < 1 && (t = Math.max(1, Math.round(t * a))), t = u8(e, t, n, s), e.aid?.hurt && (t = Math.max(1, Math.round(t * e.aid.hurt))), t;
 }
 function ES(e, t, n, s) {
   if (!Number.isInteger(t) || !Number.isInteger(n) || t < 0 || n < 0 || t >= e.width || n >= e.height || !e.tiles[n * e.width + t]?.explored || typeof s != "string") return !1;
@@ -25939,10 +25948,10 @@ function NS(e) {
 function jS(e, t = []) {
   return new De((ve(e) ^ ve("start-boons")) >>> 0).shuffle(RS.filter((s) => !s.locked || t.includes(s.id)).map((s) => s.id)).slice(0, 3);
 }
-function f8(e, t) {
+function p8(e, t) {
   return t.ringFrom?.length ? new De((ve(e) ^ ve("boon-ring")) >>> 0).pick(t.ringFrom) : null;
 }
-function Iu(e, t, n, s, a) {
+function Mu(e, t, n, s, a) {
   const o = N(t.x, t.y, s, a);
   if (o < 1) return "Target an enemy, not yourself.";
   if (o > n) return n === 1 ? "Out of reach: step next to the foe first." : `Out of reach: get within ${n} tiles.`;
@@ -25955,24 +25964,24 @@ function Iu(e, t, n, s, a) {
   return null;
 }
 function FS(e, t, n, s) {
-  return s.filter((a) => a.hp > 0 && !a.isAlly && Iu(e, t, n, a.x, a.y) === null).sort((a, o) => N(t.x, t.y, a.x, a.y) - N(t.x, t.y, o.x, o.y));
+  return s.filter((a) => a.hp > 0 && !a.isAlly && Mu(e, t, n, a.x, a.y) === null).sort((a, o) => N(t.x, t.y, a.x, a.y) - N(t.x, t.y, o.x, o.y));
 }
-function p8(e, t, n) {
+function m8(e, t, n) {
   const { hero: s, floor: a } = e, o = (x) => (e.log(x, "info"), e.reject?.(x), !1);
   if (s.weaponCharges <= 0) return o("No Weapon Art charges ready! Charges recover as you fight and explore.");
   const i = Y1(s.equipment.weapon), r = e.enemyAt(t, n);
   if (!r || r.isAlly) return o(`Target an enemy within range ${i.range} for ${i.name}.`);
-  const l = Iu(a, s, i.range, t, n);
+  const l = Mu(a, s, i.range, t, n);
   if (l) return o(`${i.name}: ${l}`);
   const c = N(s.x, s.y, t, n), d = e.pvp ? { active: !1 } : Yg(a, s, r, {
-    surprise: wu(a, s, r),
+    surprise: ku(a, s, r),
     allies: e.allies
   }), h = d.active && !e.pvp && Ke(s, "mirror_shackle") ? 0.25 : 0, u = (s.talents.infuse_moment ?? 0) * 0.1, f = e.pvp ? qv[i.family] : (d.active ? SL : _L) + h + (d.active ? u : 0), m = d.active ? " (Moment!)" : "";
   s.weaponCharges -= 1, d.active && !e.pvp && Ke(s, "mirror_shackle") && jt(s, 10);
   const g = s.equipment.weapon, w = !e.pvp && Be(s, "ks_iron_vanguard") ? Math.min(6, s.shield) : 0;
   w > 0 && (s.shield -= w);
   const k = (s.heroClass === "duelist" ? 4 : 2) + ys(s, "duelist", "arms_mastery") * 3 + Math.round(w * 1.5), S = (x, I, M = !0) => {
-    const v = Nm(s, x, e.rng, { surprise: !0, floor: e.floor, pvp: e.pvp }), T = s.subclass === "champion" && !e.pvp ? 1.15 : 1, A = Math.max(3, Math.round((v.damage + k) * I * T));
+    const v = jm(s, x, e.rng, { surprise: !0, floor: e.floor, pvp: e.pvp }), T = s.subclass === "champion" && !e.pvp ? 1.15 : 1, A = Math.max(3, Math.round((v.damage + k) * I * T));
     return e.events.emit({ type: "attack", attackerId: s.id, defenderId: x.id, damage: A, hit: !0, surprise: !0, crit: M, x: x.x, y: x.y }), s.damageDealt += A, e.hit(x, A, `${g?.name ?? "Weapon"} (${i.name})`), A;
   };
   if (i.family === "sword") {
@@ -25995,7 +26004,7 @@ function p8(e, t, n) {
   const b = ys(s, "duelist", "iron_will");
   return b > 0 && (s.shield = Math.max(s.shield, b * 3)), s.subclass === "champion" && !e.pvp && (s.shield = Math.min(Math.max(s.maxShield, 8), s.shield + 3)), s.subclass === "monk" && (s.hp = Math.min(s.maxHp, s.hp + 4), s.shield = Math.max(s.shield, 4), e.events.emit({ type: "heal", targetId: s.id, amount: 4, x: s.x, y: s.y })), !e.pvp && Be(s, "ks_slipstream") && Q(s.statuses, "haste", 2, 1, "Slipstream"), !0;
 }
-function m8(e, t, n, s) {
+function g8(e, t, n, s) {
   const a = [];
   for (let o = -1; o <= 1; o++)
     for (let i = -1; i <= 1; i++) {
@@ -26006,27 +26015,27 @@ function m8(e, t, n, s) {
   return a;
 }
 const HS = "Cache: ";
-function g8(e, t, n, s, a) {
+function y8(e, t, n, s, a) {
   e.groundItems.push(s ? { x: t.x, y: t.y, item: n, cached: !0 } : { x: t.x, y: t.y, item: n }), t.quickslots = t.quickslots.map((o) => o === n.id ? null : o), s && ES(e, t.x, t.y, `${HS}${a}${n.quantity > 1 ? ` ×${n.quantity}` : ""}`);
 }
-function y8(e, t) {
+function w8(e, t) {
   !t.cached || e.groundItems.some((n) => n.cached && n.x === t.x && n.y === t.y) || (e.mapNotes = e.mapNotes?.filter((n) => n.x !== t.x || n.y !== t.y || !n.label.startsWith(HS)));
 }
 function BS(e, t, n) {
   return [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([s, a]) => ({ x: t + s, y: n + a })).filter((s) => E(e, s.x, s.y)?.type === y.DoorClosed);
 }
-function w8(e, t, n, s, a, o) {
+function k8(e, t, n, s, a, o) {
   if (!BS(e, t.x, t.y).some((r) => r.x === n && r.y === s)) return !1;
   const i = E(e, n, s);
   return i.ajar = i.ajar ? void 0 : !0, a.emit({ type: "door_toggled", x: n, y: s, open: !!i.ajar }), o(i.ajar ? "ease the door ajar: shots pass the gap, and little else shows." : "push the door to."), !0;
 }
-function k8(e, t, n) {
+function b8(e, t, n) {
   for (const s of t) {
     const a = E(e, s.x, s.y);
     a.type = y.DoorClosed, a.ajar = void 0, e.plainSenses || (a.latched = !0), n.emit({ type: "door_toggled", x: s.x, y: s.y, open: !1 });
   }
 }
-function b8(e, t) {
+function x8(e, t) {
   const n = fs(e);
   if (n.closed || e.shopItems.length === 0 && !n.slots.length || e.shopHaggled === "success" || e.shopHaggled === "fail") return null;
   const s = Pe.buy, a = new De(ve(`${e.seed}|merchant|haggle|${e.depth}`)).chance(s.haggleChance);
@@ -26035,7 +26044,7 @@ function b8(e, t) {
     a && (o.originalPrice = o.originalPrice ?? o.price), o.price = Wt(o.price * (a ? s.haggleWin : s.haggleLose));
   return a ? t(`🎲 Haggle succeeded! The merchant grins and takes ${Math.round((1 - s.haggleWin) * 100)}% off everything.`, "positive") : t(`🎲 Haggle failed! The merchant scowls and raises prices by ${Math.round((s.haggleLose - 1) * 100)}%.`, "danger"), e.shopHaggled;
 }
-function x8(e, t, n) {
+function v8(e, t, n) {
   const s = e.equipment.weapon;
   if (!s || s.templateId !== "mages_staff") return !1;
   const a = e.inventory.findIndex((i) => i.id === t && i.category === "wand" && i.templateId.startsWith("wand_"));
@@ -26043,17 +26052,17 @@ function x8(e, t, n) {
   const [o] = e.inventory.splice(a, 1);
   return s.imbuedWand = o.templateId, s.level = Math.max(s.level, o.level), s.maxCharges = Math.max(s.maxCharges ?? 4, (o.maxCharges ?? 3) + 1), s.charges = s.maxCharges, n(`Rune Rod imbued with ${o.name}!`, "positive"), !0;
 }
-function v8(e, t, n, s, a, o, i) {
+function _8(e, t, n, s, a, o, i) {
   const r = NS(t);
   if (!r) return !1;
   for (const c of r.items ?? []) {
     const d = J(c.tpl, s(), { quantity: c.qty ?? 1, level: c.level, identified: !0 });
     d.category === "wand" && (d.charges = d.maxCharges), a(d), o(c.tpl);
   }
-  const l = f8(n, r);
+  const l = p8(n, r);
   return l && (a(J(l, s(), { identified: !0, cursed: !1 })), o(l)), r.maxHp && (e.maxHp += r.maxHp, e.hp += r.maxHp), i(`${r.icon} Starting boon: ${r.name}. ${r.desc}`, "positive"), !0;
 }
-function _8(e, t, n, s, a) {
+function S8(e, t, n, s, a) {
   if (e.depth <= 1 || us(e.depth, n)) return t;
   const o = t + 1;
   if (o < 3) return o;
@@ -26068,38 +26077,38 @@ function _8(e, t, n, s, a) {
   const l = r[Math.floor(s.next() * r.length)], c = [...Mn, ...Xn, "scroll_upgrade", "scroll_upgrade"], d = c[Math.floor(s.next() * c.length)], h = d !== "scroll_upgrade" && e.depth >= 8 ? 1 : 0;
   return e.groundItems.push({ x: l.x, y: l.y, item: J(d, a(), { level: h }) }), e.pityHint = !0, 0;
 }
-function Ym(e) {
+function zm(e) {
   return e.templateId.startsWith("wand_") || e.templateId === "mages_staff" || e.templateId === "holy_tome";
 }
-function zm(e, t) {
+function Um(e, t) {
   if (!t.maxCharges || t.templateId === "spirit_bow") return 0;
-  const n = Ym(t) ? (e.talents.arcane_surge ?? 0) + (e.talents.infuse_charges ?? 0) : 0;
+  const n = zm(t) ? (e.talents.arcane_surge ?? 0) + (e.talents.infuse_charges ?? 0) : 0;
   if (t.surgeApplied === void 0)
     return t.surgeApplied = n, 0;
   const s = n - t.surgeApplied;
   return s === 0 ? 0 : (t.maxCharges = Math.max(1, t.maxCharges + s), t.surgeApplied = n, t.charges = Math.min(t.maxCharges, t.charges ?? 0), s);
 }
-function S8(e, t) {
-  return fr(e.heroClass, 6).some((n) => n.id === t) || fr(e.heroClass, 12).some((n) => n.id === t) || fr(e.heroClass, 18).some((n) => n.id === t) || eu.some((n) => n.id === t) || xg.some((n) => n.id === t) || (jr[e.heroClass] ?? []).some((n) => n.tiers[0] === t || n.tiers[1].id === t || n.tiers[2].id === t) || (on[e.heroClass]?.talents ?? []).some((n) => n.id === t);
+function I8(e, t) {
+  return ur(e.heroClass, 6).some((n) => n.id === t) || ur(e.heroClass, 12).some((n) => n.id === t) || ur(e.heroClass, 18).some((n) => n.id === t) || tu.some((n) => n.id === t) || Jh.some((n) => n.id === t) || (Nr[e.heroClass] ?? []).some((n) => n.tiers[0] === t || n.tiers[1].id === t || n.tiers[2].id === t) || (on[e.heroClass]?.talents ?? []).some((n) => n.id === t);
 }
 function Jx(e, t) {
   if (e.talentPoints <= 0) return !1;
   const n = e.talents[t] ?? 0;
-  if (!S8(e, t) || !pr(e, t)) return !1;
+  if (!I8(e, t) || !fr(e, t)) return !1;
   const s = t === "arcane_surge" || t === "infuse_charges";
   if (s)
-    for (const a of [e.equipment.weapon, ...e.inventory]) a && zm(e, a);
+    for (const a of [e.equipment.weapon, ...e.inventory]) a && Um(e, a);
   if (e.talents[t] = n + 1, e.talentPoints--, s) {
     for (const a of [e.equipment.weapon, ...e.inventory])
-      a && zm(e, a) > 0 && (a.charges = Math.min(a.maxCharges ?? 0, (a.charges ?? 0) + 1));
+      a && Um(e, a) > 0 && (a.charges = Math.min(a.maxCharges ?? 0, (a.charges ?? 0) + 1));
     t === "infuse_charges" && (e.maxWeaponCharges += 1, e.weaponCharges = Math.min(e.maxWeaponCharges, e.weaponCharges + 1));
   }
-  return t === "infuse_vigor" && (e.maxHp += 6, e.hp = Math.min(e.maxHp, e.hp + 6)), nu(t) && ((e.abyssalInfusions ?? (e.abyssalInfusions = {}))[t] = (e.abyssalInfusions?.[t] ?? 0) + 1), !0;
+  return t === "infuse_vigor" && (e.maxHp += 6, e.hp = Math.min(e.maxHp, e.hp + 6)), su(t) && ((e.abyssalInfusions ?? (e.abyssalInfusions = {}))[t] = (e.abyssalInfusions?.[t] ?? 0) + 1), !0;
 }
-function I8(e, t) {
+function M8(e, t) {
   const n = zC(e);
   if (n)
-    return fr(e.heroClass, n).map((f) => ({
+    return ur(e.heroClass, n).map((f) => ({
       talentId: f.id,
       name: f.name,
       description: f.desc,
@@ -26107,7 +26116,7 @@ function I8(e, t) {
       nextRank: 1,
       statPreview: `Keystone (level ${f.level})`
     }));
-  const s = on[e.heroClass] ?? on.warrior, a = jr[e.heroClass] ?? [], o = (f) => a.find((m) => m.tiers[0] === f || m.tiers[1].id === f || m.tiers[2].id === f), i = [
+  const s = on[e.heroClass] ?? on.warrior, a = Nr[e.heroClass] ?? [], o = (f) => a.find((m) => m.tiers[0] === f || m.tiers[1].id === f || m.tiers[2].id === f), i = [
     ...s.talents.map((f) => ({
       id: f.id,
       name: f.name,
@@ -26118,7 +26127,7 @@ function I8(e, t) {
       }
     })),
     ...a.flatMap((f) => [f.tiers[1], f.tiers[2]].map((m, g) => ({ id: m.id, name: m.name, desc: m.desc, preview: () => g === 0 ? `${f.name} II` : `${f.name} III · closes the last tier of your other paths` })))
-  ].filter((f) => pr(e, f.id)), r = xg.map((f) => ({ id: f.id, name: f.name, desc: f.desc, preview: f.statFormula })).filter((f) => pr(e, f.id)), l = eu.map((f) => ({ id: f.id, name: f.name, desc: f.desc, preview: f.preview })).filter((f) => pr(e, f.id)), c = t.shuffle(i), d = t.shuffle(r), h = t.shuffle(l), u = [...c.slice(0, Math.max(2, 3 - d.length)), ...d.slice(0, 1)];
+  ].filter((f) => fr(e, f.id)), r = Jh.map((f) => ({ id: f.id, name: f.name, desc: f.desc, preview: f.statFormula })).filter((f) => fr(e, f.id)), l = tu.map((f) => ({ id: f.id, name: f.name, desc: f.desc, preview: f.preview })).filter((f) => fr(e, f.id)), c = t.shuffle(i), d = t.shuffle(r), h = t.shuffle(l), u = [...c.slice(0, Math.max(2, 3 - d.length)), ...d.slice(0, 1)];
   for (const f of [...c, ...d, ...h]) u.length < 3 && !u.includes(f) && u.push(f);
   return u.slice(0, 3).map((f) => {
     const m = e.talents[f.id] ?? 0;
@@ -26146,7 +26155,7 @@ const Yy = [
   { id: "relic_torch_lens", kind: "relic", target: "torch_lens", name: "Torch-Eater's Lens", icon: "🔎", desc: "A relic guardians can offer: surprise and critical blows give oil and nerve, and a Bright torch burns faster.", cost: 65 },
   { id: "relic_echoing_bell", kind: "relic", target: "echoing_bell", name: "Echoing Bell", icon: "🔔", desc: "A relic guardians can offer: elite and guardian kills refill your art and shield you, and foes notice you sooner.", cost: 70 },
   { id: "mode_abyssal_start", kind: "mode", target: "abyssal_start", name: "Abyssal Gate Charter", icon: "🌀", desc: "Opens the Abyssal Descent (floor 26 on, at level 20) before you have ever finished the full one.", cost: 80 }
-], Cc = new Map(Yy.map((e) => [e.id, e])), Ss = {
+], Tc = new Map(Yy.map((e) => [e.id, e])), Ss = {
   warrior: {
     heroClass: "warrior",
     unlockId: "kit_warrior",
@@ -26215,26 +26224,26 @@ const Yy = [
   duelist: { drop: Ss.duelist.drop, add: Ss.duelist.add },
   cleric: { drop: Ss.cleric.drop, add: Ss.cleric.add }
 };
-function M8(e, t, n) {
+function T8(e, t, n) {
   return n ? Ss[t]?.weapon ?? e : e;
 }
-function T8(e, t, n) {
+function C8(e, t, n) {
   const s = OS[t];
   return !n || !s ? [...e] : [...e.filter((a) => !s.drop.includes(a.tpl)), ...s.add];
 }
-const cc = [
+const lc = [
   { id: "trophy_mire", bossKind: "mire_sovereign", name: "Crown of Silt", icon: "🟢", pedestal: "Cistern Pedestal", lore: "Dredged from the Mire Sovereign’s flooded throne." },
   { id: "trophy_vex", bossKind: "razor_phantom", name: "Shattered Shackles", icon: "⛓️", pedestal: "Gaol Pedestal", lore: "Vex’s phantom chains, bound in cold iron." },
   { id: "trophy_colossus", bossKind: "ironclad_colossus", name: "Dynamo Core", icon: "💎", pedestal: "Forge Pedestal", lore: "A humming crystal heart pried from the Ironclad Colossus." },
   { id: "trophy_auric", bossKind: "sovereign_auric", name: "Gilded Signet", icon: "👑", pedestal: "Court Pedestal", lore: "Sovereign Auric’s heavy seal, still warm with ember-gold." },
   { id: "trophy_vaelor", bossKind: "vaelor", name: "Horn of the Eclipse", icon: "👁️", pedestal: "Abyssal Pedestal", lore: "A splinter of Vaelor’s crown, quenched in dawnlight." },
   { id: "trophy_ascender", bossKind: "ascender", name: "Sunlit Lantern", icon: "🌟", pedestal: "Hearth Mantle", lore: "Carried back to the surface with the Crown of the Shattered Heart." }
-], C8 = new Map(cc.map((e) => [e.bossKind, e])), WS = [
+], A8 = new Map(lc.map((e) => [e.bossKind, e])), WS = [
   { id: "trophy_abyss_30", name: "Abyssal Pioneer", icon: "🌀", desc: "Clear Floor 30 in Endless Depths." },
   { id: "trophy_abyss_40", name: "Deepest Echo", icon: "🌒", desc: "Clear Floor 40 in Endless Depths." },
   { id: "trophy_abyss_50", name: "Heart of the Abyss", icon: "🌑", desc: "Clear Floor 50 in Endless Depths." },
   { id: "trophy_rush_endless", name: "Endless Gauntlet", icon: "🌋", desc: "Defeat Stage 10+ in Endless Boss Rush." }
-], PS = 45, Jd = [
+], PS = 45, Qd = [
   { id: "charter_cinder", name: "Cinder Guild Writ", icon: "🏮", lore: "Your Hearth bears the warm brass seal of the Cinder Watch." },
   { id: "charter_lantern", name: "Lantern-Keepers Oath", icon: "🕯️", lore: "A commemorative lantern ribbon hung by deep delvers." },
   { id: "charter_echo", name: "Chronicle of Echoes", icon: "📜", lore: "Another leaf bound into the Hearth’s chronicle of the Abyss." },
@@ -26243,19 +26252,19 @@ const cc = [
 function e0() {
   return { embers: 0, earned: 0, unlocked: [], trophies: [], memorials: [], weaponMastery: {}, endlessMilestones: [], charterCount: 0, charters: [] };
 }
-function A8(e, t) {
+function $8(e, t) {
   const n = new Set(e.endlessMilestones ?? []);
   let s = !1;
   for (const a of t)
     WS.some((o) => o.id === a) && !n.has(a) && (n.add(a), s = !0);
   return s ? { ...e, endlessMilestones: [...n] } : e;
 }
-function $8(e) {
+function L8(e) {
   return e.embers >= PS;
 }
-function SU(e, t) {
-  if (!$8(e)) return e;
-  const n = Jd.find((o) => o.id === t) ?? Jd[(e.charterCount ?? 0) % Jd.length], s = e.charters ?? [], a = s.includes(n.id) ? s : [...s, n.id];
+function IU(e, t) {
+  if (!L8(e)) return e;
+  const n = Qd.find((o) => o.id === t) ?? Qd[(e.charterCount ?? 0) % Qd.length], s = e.charters ?? [], a = s.includes(n.id) ? s : [...s, n.id];
   return {
     ...e,
     embers: e.embers - PS,
@@ -26264,59 +26273,59 @@ function SU(e, t) {
   };
 }
 function t0(e, t) {
-  const n = C8.get(t) ?? cc.find((a) => a.id === t);
+  const n = A8.get(t) ?? lc.find((a) => a.id === t);
   if (!n) return e;
   const s = e.trophies ?? [];
   return s.includes(n.id) ? e : { ...e, trophies: [...s, n.id] };
 }
-function L8(e, t) {
+function D8(e, t) {
   const n = (e.memorials ?? []).filter((a) => a.id !== t.id), s = [t, ...n].sort((a, o) => o.score - a.score || a.turns - o.turns).slice(0, GS);
   return { ...e, memorials: s };
 }
-function D8(e, t) {
+function E8(e, t) {
   const n = { ...e.weaponMastery ?? {} };
   for (const [s, a] of Object.entries(t ?? {})) a > 0 && (n[s] = (n[s] ?? 0) + a);
   return { ...e, weaponMastery: n };
 }
-const E8 = 0.3;
+const R8 = 0.3;
 function qS(e) {
   const t = Math.max(0, e.deepest) + 12 * Math.max(0, e.bossesFelled) + (e.victory ? 25 : 0), n = typeof e.omens == "number" ? e.omens : e.omens.length;
-  return Math.round(t * (1 + E8 * n));
+  return Math.round(t * (1 + R8 * n));
 }
 function YS(e, t, n) {
   return n ? Math.floor(t / 5) : Math.max(0, Math.floor((e - 1) / 5));
 }
-function R8(e, t) {
-  const n = Cc.get(t);
+function N8(e, t) {
+  const n = Tc.get(t);
   return !!(n && !e.unlocked.includes(t) && e.embers >= n.cost);
 }
-function IU(e, t) {
-  if (!R8(e, t)) return e;
-  const n = Cc.get(t);
+function MU(e, t) {
+  if (!N8(e, t)) return e;
+  const n = Tc.get(t);
   return { ...e, embers: e.embers - n.cost, unlocked: [...e.unlocked, t] };
 }
-function MU(e) {
+function TU(e) {
   return [...Yy].filter((t) => !e.unlocked.includes(t.id)).sort((t, n) => t.cost - n.cost)[0] ?? null;
 }
 function zy(e, t = !1) {
   const n = { boons: [], relics: [], encounters: [], kits: [] };
   if (!e || t) return n;
   for (const s of e.unlocked) {
-    const a = Cc.get(s);
+    const a = Tc.get(s);
     a && (a.kind === "boon" ? n.boons.push(a.target) : a.kind === "relic" ? n.relics.push(a.target) : a.kind === "encounter" ? n.encounters.push(a.target) : n.kits.push(a.target));
   }
   return n;
 }
-function TU(e, t = !1) {
-  return !e || t ? [] : e.unlocked.map((n) => Cc.get(n)).filter((n) => !!(n && n.kind === "mode")).map((n) => n.target);
+function CU(e, t = !1) {
+  return !e || t ? [] : e.unlocked.map((n) => Tc.get(n)).filter((n) => !!(n && n.kind === "mode")).map((n) => n.target);
 }
-function CU() {
+function AU() {
   return zy({ unlocked: Yy.map((e) => e.id) });
 }
-function _l(e, t) {
+function vl(e, t) {
   return Array.isArray(e) ? e.filter((n) => typeof n == "string" && n.length <= 40 && t(n)).slice(0, 40) : [];
 }
-const wd = {
+const yd = {
   burning: { makes: "sets foes alight", lacks: "something that sets foes alight" },
   chill: { makes: "chills or pins foes", lacks: "something that chills or pins foes" },
   poison: { makes: "poisons foes", lacks: "something that poisons foes" },
@@ -26345,7 +26354,7 @@ const wd = {
   terror: "wound",
   sundered: "wound",
   invisibility: "unaware"
-}, N8 = /* @__PURE__ */ new Set(["taken", "burn", "hazard", "sanityLoss", "hollow", "flatTaken", "noise", "notice"]), j8 = /* @__PURE__ */ new Set(["crit", "critBonus", "life", "phase", "thorns", "flatTaken", "noise", "notice", "deathward", "unbound"]), F8 = (e) => e.n > (j8.has(e.stat) ? 0 : 1) !== N8.has(e.stat);
+}, j8 = /* @__PURE__ */ new Set(["taken", "burn", "hazard", "sanityLoss", "hollow", "flatTaken", "noise", "notice"]), F8 = /* @__PURE__ */ new Set(["crit", "critBonus", "life", "phase", "thorns", "flatTaken", "noise", "notice", "deathward", "unbound"]), H8 = (e) => e.n > (F8.has(e.stat) ? 0 : 1) !== j8.has(e.stat);
 function n0(e) {
   if (!e) return [];
   const t = [];
@@ -26361,7 +26370,7 @@ function Xa(e) {
   let o = !1;
   e.tier === "pact" && n.add("curse");
   for (const r of e.stats ?? []) {
-    if (F8(r)) for (const l of n0(r.when)) s.add(l);
+    if (H8(r)) for (const l of n0(r.when)) s.add(l);
     r.stat === "crit" && n.add("crit"), r.stat === "life" && (o = !0), r.stat === "mend" && r.n < 1 && (a.heal = !0), r.stat === "noise" && r.n > 0 && (a.loud = !0), r.stat === "noise" && r.n < 0 && n.add("unaware"), r.stat === "notice" && r.n > 0 && (a.noticed = !0), (r.stat === "sanityLoss" && r.n > 1 || r.stat === "sanityGain" && r.n < 1) && n.add("frayed"), r.stat === "sanityLoss" && r.n < 1 && n.add("composed");
   }
   for (const r of e.triggers ?? []) {
@@ -26409,7 +26418,7 @@ function i0(e) {
   const s = zS[e.templateId] ?? (e.category === "wand" ? ["cast"] : e.category === "potion" || e.category === "scroll" || e.category === "seed" ? ["draught"] : []);
   return s.length && t.push({ name: e.name, makes: new Set(s) }), t;
 }
-function H8(e, t) {
+function B8(e, t) {
   const [n, s] = [Xa(e), Xa(t)];
   if (e === t) return `Both carry ${e.name}: it counts once, a second adds nothing.`;
   const a = (o, i) => n.needs.has(o) && s.needs.has(i) || n.needs.has(i) && s.needs.has(o);
@@ -26422,45 +26431,45 @@ function H8(e, t) {
   }
   return null;
 }
-function B8(e, t, n) {
-  const s = Rr(t), a = s.length === 1 ? e.equipment[s[0]] : null;
+function O8(e, t, n) {
+  const s = Er(t), a = s.length === 1 ? e.equipment[s[0]] : null;
   return [...en(e).filter((o) => o !== a), ...e.inventory.filter((o) => o.category === "wand" || zS[o.templateId])].filter((o) => !!o && o.id !== t.id && n(o));
 }
 function VS(e, t, n = () => !0) {
   if (!n(t)) return { links: [], lacks: [] };
-  const s = i0(t), a = B8(e, t, n).map((f) => ({ it: f, parts: i0(f) })), o = [], i = /* @__PURE__ */ new Set(), r = (f, m) => {
+  const s = i0(t), a = O8(e, t, n).map((f) => ({ it: f, parts: i0(f) })), o = [], i = /* @__PURE__ */ new Set(), r = (f, m) => {
     i.has(f) || (i.add(f), o.push(m));
   }, l = en(e), c = (f) => l.includes(f) && f.category !== "misc" && f.category !== "wand", d = (f, m) => f.name === m.name ? `Your ${m.name}` : `${f.name} on your ${c(m) ? m.category : m.name}`;
   for (const { it: f, parts: m } of a)
     for (const g of m) for (const w of s) {
       if (w.def)
-        for (const k of Xa(w.def).needs) g.makes.has(k) && r(`in:${k}:${w.def.id}`, { kind: "works", with: f, token: k, text: `${d(g, f)} ${wd[k].makes}: ${w.name} makes use of that.` });
+        for (const k of Xa(w.def).needs) g.makes.has(k) && r(`in:${k}:${w.def.id}`, { kind: "works", with: f, token: k, text: `${d(g, f)} ${yd[k].makes}: ${w.name} makes use of that.` });
       if (g.def)
-        for (const k of Xa(g.def).needs) w.makes.has(k) && r(`out:${k}:${g.def.id}`, { kind: "works", with: f, token: k, text: `${w.name === t.name ? "This" : w.name} ${wd[k].makes}: ${d(g, f)} makes use of that.` });
+        for (const k of Xa(g.def).needs) w.makes.has(k) && r(`out:${k}:${g.def.id}`, { kind: "works", with: f, token: k, text: `${w.name === t.name ? "This" : w.name} ${yd[k].makes}: ${d(g, f)} makes use of that.` });
       if (w.def && g.def) {
-        const k = H8(w.def, g.def);
+        const k = B8(w.def, g.def);
         if (k) r(`clash:${f.id}:${g.def.id}:${k.split(":")[1] ?? k.split(" ")[0]}`, { kind: "clash", with: f, text: k });
         else for (const S of ["light", "dark", "frayed", "composed", "unaware"])
-          Xa(w.def).needs.has(S) && Xa(g.def).needs.has(S) && r(`same:${S}`, { kind: "works", with: f, token: S, text: `${w.name} and ${d(g, f)} both want ${O8[S]}.` });
+          Xa(w.def).needs.has(S) && Xa(g.def).needs.has(S) && r(`same:${S}`, { kind: "works", with: f, token: S, text: `${w.name} and ${d(g, f)} both want ${W8[S]}.` });
       }
     }
   const h = new Set([...s, ...a.flatMap((f) => f.parts)].flatMap((f) => [...f.makes])), u = /* @__PURE__ */ new Set();
   for (const f of s) {
     if (!f.def || f.def.tier === "minor") continue;
-    const m = [...Xa(f.def).needs].filter((g) => wd[g].lacks);
-    m.length && !m.some((g) => h.has(g)) && u.add(`${f.name} needs ${wd[m[0]].lacks}.`);
+    const m = [...Xa(f.def).needs].filter((g) => yd[g].lacks);
+    m.length && !m.some((g) => h.has(g)) && u.add(`${f.name} needs ${yd[m[0]].lacks}.`);
   }
   return { links: o.sort((f, m) => +(f.kind === "clash") - +(m.kind === "clash")), lacks: [...u] };
 }
-const O8 = { light: "good light", dark: "darkness", frayed: "a frayed mind", composed: "a clear mind", unaware: "foes caught unaware" };
-function W8(e, t, n = () => !0) {
+const W8 = { light: "good light", dark: "darkness", frayed: "a frayed mind", composed: "a clear mind", unaware: "foes caught unaware" };
+function P8(e, t, n = () => !0) {
   if (!$s.has(t.templateId) && !t.affixes?.length && !t.enchant && !t.glyph && !t.socketedRune) return [];
   const s = en(e);
   if (s.includes(t)) return [];
   const a = VS({ equipment: e.equipment, inventory: [] }, t, n).links;
   return s.filter((o) => a.some((i) => i.kind === "works" && i.with === o));
 }
-function P8(e, t, n) {
+function G8(e, t, n) {
   const s = (i) => [
     ...[i ? $s.get(i.templateId) : void 0, ...(i?.affixes ?? []).map((r) => as.get(r))].filter((r) => !!r && r.tier !== "minor").map((r) => ({ name: r.name, text: r.text, price: r.drawback })),
     ...[i?.enchant, i?.glyph].filter((r) => !!r).map((r) => ({ name: US(r), text: n(r) }))
@@ -26483,8 +26492,8 @@ const Uy = {
   unique: { label: "Unique", glyph: "★", tone: "special" },
   junk: { label: "Suggested junk", glyph: "🗑", tone: "bad" },
   none: { label: "", glyph: "", tone: "neutral" }
-}, Sl = 1.06, Cp = 0.92;
-function G8(e) {
+}, _l = 1.06, Ap = 0.92;
+function q8(e) {
   return !!($s.has(e.templateId) || e.enchant || e.glyph || e.edges?.length || e.affixes?.some((t) => as.get(t)?.tier !== "minor") || e.hasSeal);
 }
 function KS(e) {
@@ -26495,7 +26504,7 @@ function KS(e) {
   }
   return (e.enchant || e.glyph) && (t += 0.12), t += (e.edges?.length ?? 0) * 0.06, t;
 }
-function q8(e, t, n) {
+function Y8(e, t, n) {
   const s = n === void 0 ? e : { ...e, level: n }, a = ua(s), o = Rn(s), i = a.max + Math.max(0, t - o), r = (a.min + i) / 2;
   let l = s.accuracyMod ?? 1;
   s.edges?.includes("keen") ? l *= 1.15 : s.edges?.includes("vicious") && (l *= 1.1);
@@ -26504,7 +26513,7 @@ function q8(e, t, n) {
   let d = r * Math.pow(l, 0.6) / c;
   return d *= 1 + KS(s), s.cursed && s.cursedKnown && (d *= 0.6), d;
 }
-function Y8(e, t, n) {
+function z8(e, t, n) {
   const s = n === void 0 ? e : { ...e, level: n }, a = Ma(s), o = Rn(s);
   let i = (a.min + a.max) / 2 + (s.edges?.includes("tempered") ? 1 : 0) + 1;
   return t < o && (i /= Math.pow(1.4, o - t)), i *= 1 + KS(s), s.cursed && s.cursedKnown && (i *= 0.6), i;
@@ -26512,7 +26521,7 @@ function Y8(e, t, n) {
 function l0(e) {
   return Number.isInteger(e) ? String(e) : e.toFixed(1);
 }
-function z8(e, t, n, s) {
+function U8(e, t, n, s) {
   const a = [], o = ua(s ? e : { ...e, level: 0 }), i = (o.min + o.max) / 2, r = t ? ua(t) : null, l = r ? (r.min + r.max) / 2 : 0;
   a.push({ key: "dmg", label: "Damage", value: `${o.min}–${o.max}${s ? "" : "?"}`, vs: r ? `${r.min}–${r.max}` : void 0, dir: r ? Math.sign(Math.round((i - l) * 2)) : 0 });
   const c = Math.round((e.accuracyMod ?? 1) * 100), d = t ? Math.round((t.accuracyMod ?? 1) * 100) : 100;
@@ -26522,14 +26531,14 @@ function z8(e, t, n, s) {
   const f = Rn(e), m = t ? Rn(t) : 0;
   return a.push({ key: "str", label: "Strength", value: `${f}${n < f ? " ⚠" : ""}`, vs: t ? String(m) : void 0, dir: n < f ? -1 : Math.sign(m - f) }), a;
 }
-function U8(e, t, n, s) {
+function V8(e, t, n, s) {
   const a = Ma(s ? e : { ...e, level: 0 }), o = t ? Ma(t) : null, i = Rn(e), r = t ? Rn(t) : 0;
   return [
     { key: "dr", label: "Armor", value: `${a.min}–${a.max}${s ? "" : "?"}`, vs: o ? `${o.min}–${o.max}` : void 0, dir: o ? Math.sign(Math.round(a.min + a.max - o.min - o.max)) : 0 },
     { key: "str", label: "Strength", value: `${i}${n < i ? " ⚠" : ""}`, vs: t ? String(r) : void 0, dir: n < i ? -1 : Math.sign(r - i) }
   ];
 }
-function kd(e) {
+function wd(e) {
   const t = $s.get(e.templateId), n = t ? [t.name] : [];
   e.enchant && n.push(e.enchant[0].toUpperCase() + e.enchant.slice(1)), e.glyph && n.push(e.glyph[0].toUpperCase() + e.glyph.slice(1));
   for (const s of e.affixes ?? []) {
@@ -26539,7 +26548,7 @@ function kd(e) {
   for (const s of e.edges ?? []) n.push(s[0].toUpperCase() + s.slice(1));
   return n;
 }
-function AU(e) {
+function $U(e) {
   return [
     e.templateId,
     e.level,
@@ -26564,11 +26573,11 @@ function Ys(e, t, n) {
     return a.push("Artifact: a passive or charged power no other item gives."), o("unique");
   const i = ct(gt(t)), r = t.locked || t.favorite, l = G1(e, t);
   l.length && a.push(`Part of your ${l.map((v) => v.name).join(", ")} synergy.`);
-  const c = W8(e, t, n.known);
-  c.length && a.push(`Works with your ${c.map(em).join(" and ")}.`);
-  const d = $a(e), h = i >= 2 || G8(t) || l.length > 0 || c.length > 0;
+  const c = P8(e, t, n.known);
+  c.length && a.push(`Works with your ${c.map(tm).join(" and ")}.`);
+  const d = $a(e), h = i >= 2 || q8(t) || l.length > 0 || c.length > 0;
   if (t.category === "ring" || t.category === "wand") {
-    const v = t.category === "ring" ? Tc(e, t) : void 0, T = v ? e.equipment[v] ?? null : null, A = e.inventory.filter((U) => U.id !== t.id && U.templateId === t.templateId && n.known(U)), $ = Math.max(T?.templateId === t.templateId ? T.level : -99, ...A.map((U) => U.level)), H = [{ key: "lvl", label: "Level", value: s ? `+${t.level}` : "?", vs: T ? `+${T.level}` : void 0, dir: T && s && T.templateId === t.templateId ? Math.sign(t.level - T.level) : 0 }];
+    const v = t.category === "ring" ? Mc(e, t) : void 0, T = v ? e.equipment[v] ?? null : null, A = e.inventory.filter((U) => U.id !== t.id && U.templateId === t.templateId && n.known(U)), $ = Math.max(T?.templateId === t.templateId ? T.level : -99, ...A.map((U) => U.level)), H = [{ key: "lvl", label: "Level", value: s ? `+${t.level}` : "?", vs: T ? `+${T.level}` : void 0, dir: T && s && T.templateId === t.templateId ? Math.sign(t.level - T.level) : 0 }];
     if (i >= 4) return o("unique", 0, H);
     if (!s)
       return a.push("Unidentified: its level and any curse are hidden."), o("potential", 0, H);
@@ -26583,31 +26592,31 @@ function Ys(e, t, n) {
     if (!r && i <= 1 && F >= 2)
       return a.push("You already carry two copies of this wand at least as strong."), o("junk", 0, H);
     a.push(A.length ? "Another copy means more charges in the pack." : "A power you have no other way to use.");
-    const O = lc(e);
+    const O = rc(e);
     return a.push(`Only ${O === 1 ? "one wand gathers" : `${O} wands gather`} charge: your best, or those you attune to. The rest keep what they hold.`), o("sidegrade", 0, H);
   }
   if (yi(t)) {
     const v = e.equipment[t.category] ?? null;
     if (!v)
-      return a.push(`You wear no ${em(t)}.`), o("upgrade");
-    const T = i - ct(gt(v)), $ = [{ key: "props", label: "Does", value: kd(t).join(", "), vs: kd(v).join(", "), dir: Math.sign(T) }], H = [v, ...e.inventory.filter((j) => j.id !== t.id)].some((j) => j.templateId === t.templateId && ct(gt(j)) >= i);
+      return a.push(`You wear no ${tm(t)}.`), o("upgrade");
+    const T = i - ct(gt(v)), $ = [{ key: "props", label: "Does", value: wd(t).join(", "), vs: wd(v).join(", "), dir: Math.sign(T) }], H = [v, ...e.inventory.filter((j) => j.id !== t.id)].some((j) => j.templateId === t.templateId && ct(gt(j)) >= i);
     return v.templateId === t.templateId && T > 0 ? (a.push("The same piece as you wear, of a finer make."), o("upgrade", 0, $)) : H && i <= 1 && !r ? (a.push("You have another just as good, and two of a kind count once."), o("junk", 0, $)) : (a.push(`It does something else than your ${v.name}: not a straight swap.`), o(H ? "inferior" : "sidegrade", 0, $));
   }
-  const u = t.category === "weapon", f = u ? e.equipment.weapon : e.equipment.armor, m = (v, T, A = d) => u ? q8(v, A, T) : Y8(v, A, T), g = u ? z8(t, f, d, s) : U8(t, f, d, s), w = Rn(t), k = kd(t);
-  if (s && k.length && g.push({ key: "props", label: "Properties", value: k.join(", "), vs: f ? kd(f).join(", ") || "—" : void 0, dir: 0 }), u && f && Gn(t) !== Gn(f)) {
+  const u = t.category === "weapon", f = u ? e.equipment.weapon : e.equipment.armor, m = (v, T, A = d) => u ? Y8(v, A, T) : z8(v, A, T), g = u ? U8(t, f, d, s) : V8(t, f, d, s), w = Rn(t), k = wd(t);
+  if (s && k.length && g.push({ key: "props", label: "Properties", value: k.join(", "), vs: f ? wd(f).join(", ") || "—" : void 0, dir: 0 }), u && f && Gn(t) !== Gn(f)) {
     const v = Gn(t);
-    v && g.push({ key: "trait", label: "Weapon trait", value: am[v].name, vs: am[Gn(f)]?.name, dir: 0 });
+    v && g.push({ key: "trait", label: "Weapon trait", value: om[v].name, vs: om[Gn(f)]?.name, dir: 0 });
   }
   const S = f ? m(f) : 0, b = s ? m(t) : m(t, 0), x = S > 0 ? b / S : b > 0 ? 9 : 0;
   if (i >= 4)
-    return a.unshift(x >= Sl && d >= w ? "Legendary power, and stronger than what you wear." : "Legendary power: worth weighing on its own terms."), o(x >= Sl && d >= w ? "upgrade" : "unique", x, g);
+    return a.unshift(x >= _l && d >= w ? "Legendary power, and stronger than what you wear." : "Legendary power: worth weighing on its own terms."), o(x >= _l && d >= w ? "upgrade" : "unique", x, g);
   if (!s) {
     const v = f ? m(t, 3, Math.max(d, w)) / S : 9;
-    if (i <= 1 && !h && !r && v < Cp)
+    if (i <= 1 && !h && !r && v < Ap)
       return a.unshift(`Unidentified, but even at +3 it would be weaker than your ${f.name}.`), o("junk", x, g);
     a.unshift("Unidentified: its level, properties and any curse are hidden.");
     const T = f ? m(t, 2, Math.max(d, w)) / S : 9;
-    return x >= 0.85 || T >= Sl ? o("potential", x, g) : o(h ? "sidegrade" : "inferior", x, g);
+    return x >= 0.85 || T >= _l ? o("potential", x, g) : o(h ? "sidegrade" : "inferior", x, g);
   }
   const I = di(t);
   if (t.cursed && t.cursedKnown && I)
@@ -26616,33 +26625,33 @@ function Ys(e, t, n) {
     return a.unshift("Known to be cursed: it binds to you once worn."), o(i <= 1 && !r && !l.length ? "junk" : "inferior", x, g);
   if (!f)
     return a.unshift(`Your ${u ? "weapon" : "armor"} slot is empty.`), o(d >= w ? "upgrade" : "potential", x, g);
-  if (d < w && m(t, void 0, w) / S >= Sl)
+  if (d < w && m(t, void 0, w) / S >= _l)
     return a.unshift(`An upgrade once you have ${w} strength (you have ${d}).`), o("potential", x, g);
-  if (x >= Sl)
+  if (x >= _l)
     return a.unshift(`About ${Math.round((x - 1) * 100)}% stronger than your ${f.name}.`), o("upgrade", x, g);
-  if (x >= Cp)
+  if (x >= Ap)
     return a.unshift("About as strong as what you wear."), o("sidegrade", x, g);
   if (h)
     return a.unshift(k.length ? `Weaker, but carries ${k.join(", ")}.` : "Weaker, but worth keeping."), o("sidegrade", x, g);
   if (r)
     return a.unshift("Weaker than what you wear (kept: you marked it)."), o("inferior", x, g);
   const M = d < w ? m(t, void 0, w) / S : x;
-  return a.unshift(`About ${Math.round((1 - x) * 100)}% weaker than your ${f.name}, with nothing special.`), o(M < Cp && i <= 1 ? "junk" : "inferior", x, g);
+  return a.unshift(`About ${Math.round((1 - x) * 100)}% weaker than your ${f.name}, with nothing special.`), o(M < Ap && i <= 1 ? "junk" : "inferior", x, g);
 }
-function V8(e) {
+function K8(e) {
   return { upgrade: 6, unique: 5, potential: 4, sidegrade: 3, none: 2, inferior: 1, junk: 0 }[e.verdict] + Math.min(0.99, e.ratio / 10);
 }
-const dc = 16, Ac = 28, Vy = 2, Ky = 8, hc = "pack_strap", K8 = [
+const cc = 16, Cc = 28, Vy = 2, Ky = 8, dc = "pack_strap", X8 = [
   { id: "potions", label: "Potions" },
   { id: "scrolls", label: "Scrolls" },
   { id: "larder", label: "Food and oil" },
   { id: "throwing", label: "Throwing and seeds" },
   { id: "curios", label: "Curios" }
-], XS = 4, X8 = { healing: 5, larder: 5, kind: 3, seed: 12, thrown: 12 }, Z8 = /* @__PURE__ */ new Set([
+], XS = 4, Z8 = { healing: 5, larder: 5, kind: 3, seed: 12, thrown: 12 }, Q8 = /* @__PURE__ */ new Set([
   "lore_page",
   "amulet_of_yendor",
   "relic_shard",
-  hc,
+  dc,
   "scroll_upgrade",
   "potion_strength",
   "awakening_spark",
@@ -26653,7 +26662,7 @@ const dc = 16, Ac = 28, Vy = 2, Ky = 8, hc = "pack_strap", K8 = [
   "rune_storm"
 ]);
 function ZS(e) {
-  return e.category === "gold" || e.category === "key" || !!e.questId || Z8.has(e.templateId) || e.category !== "weapon" && pa.has(e.templateId);
+  return e.category === "gold" || e.category === "key" || !!e.questId || Q8.has(e.templateId) || e.category !== "weapon" && pa.has(e.templateId);
 }
 function ao(e) {
   if (ZS(e) || gi(e) || e.category === "wand") return null;
@@ -26675,29 +26684,29 @@ function ao(e) {
 function Xy(e, t) {
   const n = ao(t);
   if (!n) return 1 / 0;
-  const s = X8, a = t.templateId === "potion_healing" ? s.healing : n === "larder" ? s.larder : t.category === "thrown" && !t.templateId.startsWith("stone_") ? s.thrown : t.category === "seed" ? s.seed : s.kind;
+  const s = Z8, a = t.templateId === "potion_healing" ? s.healing : n === "larder" ? s.larder : t.category === "thrown" && !t.templateId.startsWith("stone_") ? s.thrown : t.category === "seed" ? s.seed : s.kind;
   return Math.max(1, a + (e.pouchBonus ?? 0));
 }
 function QS(e, t) {
   return e.reduce((n, s) => s.templateId === t ? n + Math.max(1, s.quantity) : n, 0);
 }
-function Mu(e, t) {
-  return ao(t) ? Math.max(0, Xy(e, t) - QS(e.inventory, t.templateId)) : !As(t) || $c(e.inventory, t) || Cu(e) > 0 ? 1 / 0 : 0;
+function Tu(e, t) {
+  return ao(t) ? Math.max(0, Xy(e, t) - QS(e.inventory, t.templateId)) : !As(t) || Ac(e.inventory, t) || Au(e) > 0 ? 1 / 0 : 0;
 }
-function Q8(e) {
+function J8(e) {
   return e.category === "seed" ? "seeds" : e.category === "key" ? "keys" : null;
 }
 function JS(e, t) {
   return e.stackable && t.stackable && e.templateId === t.templateId && e.keyDepth === t.keyDepth && e.questId === t.questId && e.loreId === t.loreId;
 }
-function $U(e) {
+function LU(e) {
   return e.category === "key" && typeof e.keyDepth == "number" ? `Floor ${e.keyDepth}` : null;
 }
-function J8(e) {
+function eW(e) {
   let t = 0;
   const n = [];
   for (const s of e.inventory) {
-    const a = Q8(s) || ao(s) ? n.find((o) => JS(o, s)) : void 0;
+    const a = J8(s) || ao(s) ? n.find((o) => JS(o, s)) : void 0;
     if (!a) {
       n.push(s);
       continue;
@@ -26711,49 +26720,49 @@ function J8(e) {
 function As(e) {
   return !ZS(e) && ao(e) === null;
 }
-function qr(e) {
+function Gr(e) {
   return Math.max(Ky, Zy(e) - (e.packDebt?.slots ?? 0));
 }
 function Zy(e) {
-  return Math.max(Ky, Math.min(Ac, e.packSlots ?? dc));
+  return Math.max(Ky, Math.min(Cc, e.packSlots ?? cc));
 }
-function Tu(e) {
+function Cu(e) {
   let t = 0;
   for (const n of e) As(n) && t++;
   return t;
 }
-function Cu(e) {
-  return qr(e) - Tu(e.inventory);
+function Au(e) {
+  return Gr(e) - Cu(e.inventory);
 }
-function $c(e, t) {
+function Ac(e, t) {
   if (t.stackable)
     return e.find((n) => JS(n, t));
 }
 function Qy(e, t) {
-  return Mu(e, t) > 0;
+  return Tu(e, t) > 0;
 }
-function Au(e, t) {
-  return Mu(e, t) >= Math.max(1, t.quantity);
+function $u(e, t) {
+  return Tu(e, t) >= Math.max(1, t.quantity);
 }
-function eW(e) {
-  return Zy(e) >= Ac && (e.pouchBonus ?? 0) >= XS;
+function tW(e) {
+  return Zy(e) >= Cc && (e.pouchBonus ?? 0) >= XS;
 }
-function tW(e, t, n = "Your") {
-  return t > 0 ? `🎒 ${n} gear bag grows to ${qr(e)} slots, and each pouch holds one more of a kind.` : `🎒 ${n} pouches each hold one more of a kind.`;
+function nW(e, t, n = "Your") {
+  return t > 0 ? `🎒 ${n} gear bag grows to ${Gr(e)} slots, and each pouch holds one more of a kind.` : `🎒 ${n} pouches each hold one more of a kind.`;
 }
 function ri(e, t) {
-  return ao(t) ? `Your pouch holds ${Xy(e, t)} of these.` : `Your gear bag is full (${qr(e)} slots).`;
+  return ao(t) ? `Your pouch holds ${Xy(e, t)} of these.` : `Your gear bag is full (${Gr(e)} slots).`;
 }
 function eI(e, t = Vy) {
   const n = Zy(e);
-  return e.packSlots = Math.min(Ac, n + t), e.packSlots - n;
+  return e.packSlots = Math.min(Cc, n + t), e.packSlots - n;
 }
 function mi(e, t, n = !0) {
-  if (t.templateId === hc) {
+  if (t.templateId === dc) {
     const o = Math.max(1, t.quantity);
     return e.pouchBonus = Math.max(e.pouchBonus ?? 0, Math.min(XS, (e.pouchBonus ?? 0) + o)), { kind: "strap", slots: eI(e, Vy * o) };
   }
-  const s = $c(e.inventory, t), a = n ? 1 / 0 : Mu(e, t);
+  const s = Ac(e.inventory, t), a = n ? 1 / 0 : Tu(e, t);
   if (a <= 0) return { kind: "full" };
   if (a < t.quantity) {
     t.quantity -= a;
@@ -26765,29 +26774,29 @@ function mi(e, t, n = !0) {
 function c0(e, t) {
   e.acquireSeq = (e.acquireSeq ?? 0) + 1, t.acquired = e.acquireSeq, e.inventory.push(t);
 }
-function nW(e) {
-  e.packSlots !== void 0 && (e.packSlots = Math.max(Ky, Math.min(Ac, dc + Math.round((e.packSlots - 24) / 2))));
+function sW(e) {
+  e.packSlots !== void 0 && (e.packSlots = Math.max(Ky, Math.min(Cc, cc + Math.round((e.packSlots - 24) / 2))));
 }
-function sW(e, t, n = 25) {
-  if (Array.isArray(e.inventory) && J8(e), e.packSlots !== void 0) return;
+function aW(e, t, n = 25) {
+  if (Array.isArray(e.inventory) && eW(e), e.packSlots !== void 0) return;
   const s = n === 10 ? t > 10 ? 3 : t > 6 ? 2 : t > 3 ? 1 : 0 : Math.floor((Math.min(t, 26) - 1) / 5);
-  e.packSlots = Math.min(Ac, dc + Vy * Math.max(0, s));
+  e.packSlots = Math.min(Cc, cc + Vy * Math.max(0, s));
   let a = e.acquireSeq ?? 0;
   for (const o of e.inventory) o.acquired === void 0 && (o.acquired = ++a);
   e.acquireSeq = a;
 }
-function aW(e, t, n) {
+function oW(e, t, n) {
   if (t === "junk") {
     if (n && e.locked) return !1;
     e.junk = n || void 0, n && (e.favorite = void 0);
   } else t === "locked" ? (e.locked = n || void 0, n && (e.junk = void 0)) : (e.favorite = n || void 0, n && (e.junk = void 0));
   return !0;
 }
-function Lc(e) {
+function $c(e) {
   return e.questId ? "Quest items cannot be sold." : e.cursed && e.cursedKnown ? "The merchant refuses visibly cursed goods." : e.locked ? "Locked: unlock it to sell." : e.category === "key" || e.templateId === "amulet_of_yendor" || e.templateId === "lore_page" ? "Not for sale." : null;
 }
 function Jy(e, t, n) {
-  const s = Lc(t);
+  const s = $c(t);
   if (s) return s;
   if (t.favorite) return "Favourite.";
   if (pa.has(t.templateId)) return "Class tool.";
@@ -26799,7 +26808,7 @@ function Jy(e, t, n) {
 function tI(e, t, n) {
   return t.locked || t.favorite ? !1 : Ys(e, t, n).verdict === "junk";
 }
-function LU(e, t, n = "all") {
+function DU(e, t, n = "all") {
   return e.inventory.filter((s) => {
     if (Jy(e, s, t)) return !1;
     const a = !!s.junk, o = tI(e, s, t);
@@ -26815,22 +26824,22 @@ function Ii(e) {
 function ro(e) {
   return e.locked ? "Locked: unlock it to salvage." : e.questId || e.category === "key" || e.templateId === "amulet_of_yendor" || e.templateId === "lore_page" ? "This cannot be salvaged." : pa.has(e.templateId) ? "Your class tool cannot be salvaged." : null;
 }
-function oW(e) {
+function iW(e) {
   return e.category === "wand" || e.templateId.startsWith("artifact_") || e.category !== "weapon" && pa.has(e.templateId);
 }
-const DU = [
+const EU = [
   { id: "gear", label: "Gear" },
   { id: "relics", label: "Wands and trinkets" },
   { id: "brews", label: "Potions and scrolls" },
   { id: "supplies", label: "Supplies" }
 ];
-function EU(e) {
-  return oW(e) ? 1 : gi(e) ? 0 : e.category === "potion" || e.category === "scroll" ? 2 : 3;
+function RU(e) {
+  return iW(e) ? 1 : gi(e) ? 0 : e.category === "potion" || e.category === "scroll" ? 2 : 3;
 }
-function RU(e, t) {
+function NU(e, t) {
   return e.inventory.filter((n) => ro(n) || n.favorite || un(n) && ct(gt(n)) >= 4 ? !1 : !!n.junk || tI(e, n, t)).map((n) => n.id);
 }
-function iW(e, t, n) {
+function rW(e, t, n) {
   if (t.favorite) return "a favourite";
   if (un(t) && ct(gt(t)) >= 2) return gt(t);
   if (t.junk) return null;
@@ -26838,36 +26847,36 @@ function iW(e, t, n) {
   const s = Ys(e, t, n).verdict;
   return s === "upgrade" || s === "potential" ? "may be better than what you wear" : s !== "junk" && !n.known(t) ? "unidentified" : null;
 }
-function rW(e, t, n, s, a) {
-  const o = t.filter((i) => (s === "salvage" ? ro(i) : Lc(i)) === null);
+function lW(e, t, n, s, a) {
+  const o = t.filter((i) => (s === "salvage" ? ro(i) : $c(i)) === null);
   return {
     ids: o.map((i) => i.id),
     gold: o.reduce((i, r) => i + (s === "salvage" ? Ii(r) : $o(r, a) * Math.max(1, r.quantity)), 0),
     kept: t.length - o.length,
-    slots: Tu(o),
+    slots: Cu(o),
     doubts: o.flatMap((i) => {
-      const r = iW(e, i, n);
+      const r = rW(e, i, n);
       return r ? [{ item: i, why: r }] : [];
     })
   };
 }
-function NU(e, t) {
-  let n = Cu(e);
+function jU(e, t) {
+  let n = Au(e);
   const s = /* @__PURE__ */ new Map();
   return t.filter((a) => {
-    if (As(a)) return $c(e.inventory, a) ? !0 : n-- > 0;
+    if (As(a)) return Ac(e.inventory, a) ? !0 : n-- > 0;
     const o = s.get(a.templateId) ?? 0;
-    return s.set(a.templateId, o + Math.max(1, a.quantity)), Mu(e, a) > o;
+    return s.set(a.templateId, o + Math.max(1, a.quantity)), Tu(e, a) > o;
   });
 }
-const lW = { enabled: !1, maxRarity: "common", duplicates: !0, inferior: !0 };
+const cW = { enabled: !1, maxRarity: "common", duplicates: !0, inferior: !0 };
 function d0(e, t, n) {
   const s = e.autoSalvage;
   if (!s?.enabled || !un(t) || ro(t) || ct(gt(t)) > ct(s.maxRarity) || Jy(e, t, n)) return !1;
   const a = Ys(e, t, n);
   return a.verdict !== "junk" ? !1 : a.reasons.some((i) => /copy|copies/i.test(i)) ? s.duplicates : s.inferior;
 }
-function cW(e) {
+function dW(e) {
   const t = e ?? {};
   return {
     enabled: t.enabled === !0,
@@ -26883,7 +26892,7 @@ const nI = {
   promptGearUpgrades: !1,
   promptUnreadScrolls: !1
 };
-function dW(e) {
+function hW(e) {
   const t = e ?? {};
   return {
     gold: t.gold !== !1,
@@ -26893,17 +26902,17 @@ function dW(e) {
     promptUnreadScrolls: t.promptUnreadScrolls === !0
   };
 }
-function hW(e) {
+function uW(e) {
   return e.category === "thrown" || e.templateId.includes("arrow") || e.templateId.includes("dart");
 }
-function uW(e) {
+function fW(e) {
   return e.category === "fuel" || e.templateId.startsWith("oil_flask");
 }
-function fW(e, t, n) {
+function pW(e, t, n) {
   const s = e.autoPickup ?? nI;
   if (t.category === "gold") return { auto: s.gold };
-  if (hW(t)) return { auto: s.arrows };
-  if (uW(t)) return { auto: s.oilFlasks };
+  if (uW(t)) return { auto: s.arrows };
+  if (fW(t)) return { auto: s.oilFlasks };
   if (s.promptUnreadScrolls && t.category === "scroll" && !n.known(t))
     return { auto: !1, promptReason: "Unread scroll" };
   if (s.promptGearUpgrades && gi(t)) {
@@ -26914,13 +26923,13 @@ function fW(e, t, n) {
   return { auto: !0 };
 }
 const sI = /* @__PURE__ */ new Set(["potion_healing", "potion_strength", "scroll_upgrade", "scroll_identify", "oil_flask", "oil_flask_large"]);
-function jU(e, t, n) {
+function FU(e, t, n) {
   if (!As(t) || !un(t)) return !1;
   if (t.category === "wand") return e.inventory.filter((a) => a.templateId === t.templateId).length < 2;
   const s = Ys(e, t, n).verdict;
   return s === "upgrade" || s === "potential" || s === "unique" || ct(gt(t)) >= 2;
 }
-function FU(e, t, n) {
+function HU(e, t, n) {
   let s = null, a = 1 / 0;
   for (const o of e.inventory) {
     if (o.id === n) continue;
@@ -26934,74 +26943,74 @@ function aI(e, t, n) {
   const s = un(t) ? Ys(e, t, n).verdict : "none";
   return s === "upgrade" || s === "potential" || s === "unique" ? 1 / 0 : (t.junk || s === "junk" ? 0 : s === "inferior" ? 1 : s === "none" ? 2 : 3) * 1e5 + $o(t) * Math.max(1, t.quantity);
 }
-const pW = Pe.sell.buybackSlots;
-function Dc(e, t) {
+const mW = Pe.sell.buybackSlots;
+function Lc(e, t) {
   for (let n = 0; n < e.quickslots.length; n++) e.quickslots[n] === t && (e.quickslots[n] = null);
 }
 function ew(e, t, n) {
   const s = e.buyback ?? (e.buyback = []);
-  for (s.push({ item: t, price: n }); s.length > pW; ) s.shift();
+  for (s.push({ item: t, price: n }); s.length > mW; ) s.shift();
 }
-function mW(e, t, n, s, a) {
+function gW(e, t, n, s, a) {
   const o = /* @__PURE__ */ new Set(), i = [];
   for (const r of t) {
     if (o.has(r)) return { ok: !1, reason: "The same item was listed twice." };
     o.add(r);
     const l = e.inventory.find((h) => h.id === r);
     if (!l) return { ok: !1, reason: "That item is no longer in your backpack." };
-    const c = s ? Jy(e, l, n) : Lc(l);
+    const c = s ? Jy(e, l, n) : $c(l);
     if (c) return { ok: !1, reason: `${l.name}: ${c}` };
     const d = Math.max(1, l.quantity);
     i.push({ item: l, quantity: d, price: $o(l, a) * d });
   }
   return i.length ? { ok: !0, value: { lines: i, total: i.reduce((r, l) => r + l.price, 0) } } : { ok: !1, reason: "Nothing to sell." };
 }
-function gW(e, t, n, s, a) {
-  const o = mW(e, n, s, a, t.merchant?.kind);
+function yW(e, t, n, s, a) {
+  const o = gW(e, n, s, a, t.merchant?.kind);
   if (!o.ok) return o;
   for (const i of o.value.lines) {
     const r = e.inventory.indexOf(i.item);
-    e.inventory.splice(r, 1), Dc(e, i.item.id), i.item.junk = void 0, ew(t, i.item, i.price);
+    e.inventory.splice(r, 1), Lc(e, i.item.id), i.item.junk = void 0, ew(t, i.item, i.price);
   }
   return o;
 }
-function yW(e, t, n) {
+function wW(e, t, n) {
   const s = e.inventory.find((r) => r.id === n);
   if (!s) return { ok: !1, reason: "That item is no longer in your backpack." };
-  const a = Lc(s);
+  const a = $c(s);
   if (a) return { ok: !1, reason: a };
   const o = $o(s, t.merchant?.kind);
   let i;
-  return s.stackable && s.quantity > 1 ? (s.quantity--, i = { ...s, quantity: 1, id: `${s.id}_s${t.buyback?.length ?? 0}_${s.quantity}` }) : (e.inventory.splice(e.inventory.indexOf(s), 1), Dc(e, s.id), i = s), i.junk = void 0, ew(t, i, o), { ok: !0, value: { item: s, price: o } };
+  return s.stackable && s.quantity > 1 ? (s.quantity--, i = { ...s, quantity: 1, id: `${s.id}_s${t.buyback?.length ?? 0}_${s.quantity}` }) : (e.inventory.splice(e.inventory.indexOf(s), 1), Lc(e, s.id), i = s), i.junk = void 0, ew(t, i, o), { ok: !0, value: { item: s, price: o } };
 }
-function wW(e, t, n, s, a) {
+function kW(e, t, n, s, a) {
   if (a) {
-    const r = Lc(a);
+    const r = $c(a);
     if (r) return `${a.name}: ${r}`;
   }
   const o = a ? $o(a, t.merchant?.kind) * Math.max(1, a.quantity) : 0;
   if (s + o < n.price) return `Not enough gold (need ${n.price}g).`;
-  if (n.item.templateId === hc) return eW(e) ? "Your bag and pouches are already as big as they get." : null;
+  if (n.item.templateId === dc) return tW(e) ? "Your bag and pouches are already as big as they get." : null;
   const i = a ? { ...e, inventory: e.inventory.filter((r) => r !== a) } : e;
-  return Au(i, n.item) ? null : `${ri(e, n.item)}${As(n.item) ? " Sell or salvage something first." : ""}`;
+  return $u(i, n.item) ? null : `${ri(e, n.item)}${As(n.item) ? " Sell or salvage something first." : ""}`;
 }
-function kW(e, t, n, s, a, o) {
+function bW(e, t, n, s, a, o) {
   const i = t.shopItems[n];
   if (!i || a !== void 0 && i.item.id !== a) return { ok: !1, reason: "That has already been sold." };
   const r = o === void 0 ? void 0 : e.inventory.find((d) => d.id === o);
   if (o !== void 0 && !r) return { ok: !1, reason: "That item is no longer in your backpack." };
-  const l = wW(e, t, i, s, r);
+  const l = kW(e, t, i, s, r);
   if (l) return { ok: !1, reason: l };
   let c = 0;
-  return r && (c = $o(r, t.merchant?.kind) * Math.max(1, r.quantity), e.inventory.splice(e.inventory.indexOf(r), 1), Dc(e, r.id), r.junk = void 0, ew(t, r, c)), t.shopItems.splice(n, 1), { ok: !0, value: { ware: i, pay: i.price - c, traded: r } };
+  return r && (c = $o(r, t.merchant?.kind) * Math.max(1, r.quantity), e.inventory.splice(e.inventory.indexOf(r), 1), Lc(e, r.id), r.junk = void 0, ew(t, r, c)), t.shopItems.splice(n, 1), { ok: !0, value: { ware: i, pay: i.price - c, traded: r } };
 }
-function bW(e, t, n, s) {
+function xW(e, t, n, s) {
   const a = t.buyback ?? [], o = a.findIndex((r) => r.item.id === n);
   if (o < 0) return { ok: !1, reason: "The merchant no longer has that." };
   const i = a[o];
-  return s < i.price ? { ok: !1, reason: `Not enough gold (need ${i.price}g).` } : Au(e, i.item) ? (a.splice(o, 1), mi(e, i.item, !0), { ok: !0, value: { item: i.item, price: i.price } }) : { ok: !1, reason: ri(e, i.item) };
+  return s < i.price ? { ok: !1, reason: `Not enough gold (need ${i.price}g).` } : $u(e, i.item) ? (a.splice(o, 1), mi(e, i.item, !0), { ok: !0, value: { item: i.item, price: i.price } }) : { ok: !1, reason: ri(e, i.item) };
 }
-function xW(e, t) {
+function vW(e, t) {
   const n = [];
   for (const a of new Set(t)) {
     const o = e.inventory.find((r) => r.id === a);
@@ -27013,16 +27022,16 @@ function xW(e, t) {
   if (!n.length) return { ok: !1, reason: "Nothing to salvage." };
   let s = 0;
   for (const a of n)
-    e.inventory.splice(e.inventory.indexOf(a), 1), Dc(e, a.id), s += Ii(a);
+    e.inventory.splice(e.inventory.indexOf(a), 1), Lc(e, a.id), s += Ii(a);
   return { ok: !0, value: { items: n, gold: s } };
 }
-function vW(e, t, n) {
+function _W(e, t, n) {
   const s = t.groundItems.findIndex((i) => i.item.id === n && i.x === e.x && i.y === e.y);
   if (s < 0) return { ok: !1, reason: "That item is not under you." };
   const { item: a } = t.groundItems[s], o = ro(a);
   return o ? { ok: !1, reason: o } : (t.groundItems.splice(s, 1), { ok: !0, value: { item: a, gold: Ii(a) } });
 }
-function _W(e, t, n, s, a) {
+function SW(e, t, n, s, a) {
   const o = t.groundItems.findIndex((d) => d.item.id === n && d.x === e.x && d.y === e.y);
   if (o < 0) return { ok: !1, reason: "That item is not under you." };
   const i = e.inventory.find((d) => d.id === s);
@@ -27034,24 +27043,24 @@ function _W(e, t, n, s, a) {
     if (d) return { ok: !1, reason: d };
   }
   const r = t.groundItems[o].item;
-  if (ao(r) && !Au({ ...e, inventory: e.inventory.filter((d) => d !== i) }, r)) return { ok: !1, reason: ri(e, r) };
+  if (ao(r) && !$u({ ...e, inventory: e.inventory.filter((d) => d !== i) }, r)) return { ok: !1, reason: ri(e, r) };
   const [l] = t.groundItems.splice(o, 1);
-  e.inventory.splice(e.inventory.indexOf(i), 1), Dc(e, i.id);
+  e.inventory.splice(e.inventory.indexOf(i), 1), Lc(e, i.id);
   const c = a === "salvage" ? Ii(i) : 0;
   return a === "drop" && t.groundItems.push({ x: e.x, y: e.y, item: i }), mi(e, l.item, !0), { ok: !0, value: { taken: l.item, given: i, gold: c } };
 }
 const h0 = { weapon: 1, armor: 2, ring: 3, wand: 4, potion: 5, scroll: 6, food: 7, fuel: 8, thrown: 9, misc: 10 };
-function Um(e) {
+function Vm(e) {
   return $o(e) * Math.max(1, e.quantity);
 }
-const bd = (e) => (e.min + e.max) / 2;
+const kd = (e) => (e.min + e.max) / 2;
 function oI(e, t, n) {
   const s = [], a = n(e), o = n(t), i = !a || !o, r = (d, h) => h ? d : { ...d, level: 0 };
   if (e.category === "weapon" && t.category === "weapon") {
-    const d = bd(ua(r(e, a))) - bd(ua(r(t, o)));
+    const d = kd(ua(r(e, a))) - kd(ua(r(t, o)));
     Math.abs(d) >= 0.05 && s.push({ label: "dmg", diff: Math.round(d * 10) / 10, better: d > 0, uncertain: i });
   } else if (e.category === "armor" && t.category === "armor") {
-    const d = bd(Ma(r(e, a))) - bd(Ma(r(t, o)));
+    const d = kd(Ma(r(e, a))) - kd(Ma(r(t, o)));
     Math.abs(d) >= 0.05 && s.push({ label: "DR", diff: Math.round(d * 10) / 10, better: d > 0, uncertain: i });
   } else if (e.maxCharges && t.maxCharges && e.category === t.category) {
     const d = (e.charges ?? 0) - (t.charges ?? 0);
@@ -27072,14 +27081,14 @@ function oI(e, t, n) {
       h && h.tier !== "minor" && !t.affixes?.includes(d) && s.push({ label: h.name, diff: 1, better: !0 });
     }
   a && e.enchant && e.enchant !== t.enchant && s.push({ label: e.enchant, diff: 1, better: !0 }), a && e.glyph && e.glyph !== t.glyph && s.push({ label: e.glyph, diff: 1, better: !0 });
-  const c = Um(e) - Um(t);
+  const c = Vm(e) - Vm(t);
   return c && s.push({ label: "g", diff: c, better: c > 0 }), s;
 }
 function iI(e) {
   return e.locked ? "Locked" : e.questId ? "Quest item" : e.templateId === "amulet_of_yendor" ? "The Crown" : null;
 }
-function HU(e, t, n) {
-  const s = $c(e.inventory, t), a = [];
+function BU(e, t, n) {
+  const s = Ac(e.inventory, t), a = [];
   for (const o of e.inventory) {
     if (!As(o) || o === s) continue;
     const i = un(o) ? Ys(e, o, n) : null;
@@ -27087,18 +27096,18 @@ function HU(e, t, n) {
       item: o,
       verdict: o.junk ? "junk" : i?.verdict ?? "none",
       spare: aI(e, o, n),
-      value: Um(o),
+      value: Vm(o),
       deltas: oI(t, o, n.known),
       blocked: iI(o)
     });
   }
   return a;
 }
-function BU(e, t, n) {
+function OU(e, t, n) {
   return n === "same" ? e.filter((s) => s.item.category === t.category) : n === "junk" ? e.filter((s) => s.verdict === "junk" || s.verdict === "inferior") : e;
 }
-function OU(e, t, n, s) {
-  const a = (l) => un(l.item) ? ct(gt(l.item)) : -1, o = (l) => un(l.item) ? V8(Ys(n, l.item, s)) : 0, i = (l, c) => +!!l.blocked - +!!c.blocked, r = {
+function WU(e, t, n, s) {
+  const a = (l) => un(l.item) ? ct(gt(l.item)) : -1, o = (l) => un(l.item) ? K8(Ys(n, l.item, s)) : 0, i = (l, c) => +!!l.blocked - +!!c.blocked, r = {
     suggested: (l, c) => l.spare - c.spare || l.value - c.value,
     rarity: (l, c) => a(l) - a(c) || l.value - c.value,
     type: (l, c) => (h0[l.item.category] ?? 99) - (h0[c.item.category] ?? 99) || l.value - c.value,
@@ -27107,13 +27116,13 @@ function OU(e, t, n, s) {
   };
   return [...e].sort((l, c) => i(l, c) || r[t](l, c) || l.item.id.localeCompare(c.item.id));
 }
-function WU(e) {
+function PU(e) {
   let t = null;
   for (const n of e) !n.blocked && Number.isFinite(n.spare) && (!t || n.spare < t.spare || n.spare === t.spare && n.value < t.value) && (t = n);
   return t;
 }
-function PU(e, t, n, s, a = "drop") {
-  const o = qr(e), i = Tu(e.inventory), r = { usedBefore: i, usedAfter: i, capacity: o, gold: 0 }, l = t.groundItems.find((g) => g.item.id === n && g.x === e.x && g.y === e.y);
+function GU(e, t, n, s, a = "drop") {
+  const o = Gr(e), i = Cu(e.inventory), r = { usedBefore: i, usedAfter: i, capacity: o, gold: 0 }, l = t.groundItems.find((g) => g.item.id === n && g.x === e.x && g.y === e.y);
   if (!l) return { ...r, ok: !1, reason: "That item is not under you." };
   const c = e.inventory.find((g) => g.id === s);
   if (!c) return { ...r, ok: !1, reason: "That item is no longer in your backpack." };
@@ -27124,13 +27133,13 @@ function PU(e, t, n, s, a = "drop") {
     if (g) return { ...r, ok: !1, reason: g };
   }
   const h = e.inventory.filter((g) => g !== c);
-  if (ao(l.item) && !Au({ ...e, inventory: h }, l.item)) return { ...r, ok: !1, reason: ri(e, l.item) };
-  const u = !!$c(h, l.item), f = i - (As(c) ? 1 : 0) + (As(l.item) && !u ? 1 : 0), m = a === "salvage" ? Ii(c) : 0;
+  if (ao(l.item) && !$u({ ...e, inventory: h }, l.item)) return { ...r, ok: !1, reason: ri(e, l.item) };
+  const u = !!Ac(h, l.item), f = i - (As(c) ? 1 : 0) + (As(l.item) && !u ? 1 : 0), m = a === "salvage" ? Ii(c) : 0;
   return { ok: !0, usedBefore: i, usedAfter: f, capacity: o, gold: m };
 }
-function SW(e, t, n) {
+function IW(e, t, n) {
   if (!gi(t)) return null;
-  const s = Ys(e, t, n), a = Uy[s.verdict], o = Tc(e, t), i = o ? e.equipment[o] ?? null : null, r = [];
+  const s = Ys(e, t, n), a = Uy[s.verdict], o = Mc(e, t), i = o ? e.equipment[o] ?? null : null, r = [];
   if (i)
     for (const l of oI(t, i, n.known)) {
       if (l.label === "g") continue;
@@ -27158,16 +27167,16 @@ function SW(e, t, n) {
   };
 }
 const rI = (e) => e.templateId === "awakening_spark" || l2.includes(e.templateId);
-function IW(e, t, n) {
-  return rI(t) ? t.templateId === "awakening_spark" ? TW(e, t, n) : MW(e, t, n) : null;
-}
 function MW(e, t, n) {
+  return rI(t) ? t.templateId === "awakening_spark" ? CW(e, t, n) : TW(e, t, n) : null;
+}
+function TW(e, t, n) {
   const s = n ? Is(e.hero, n) : void 0;
   if (!s) return { ok: !1, reason: `Select a weapon or armor to socket ${e.displayName(t)} into.` };
   const a = o6(s, { ...t });
   return a.ok ? (e.consume(t.id), e.recalc(), e.log(`🔮 Socketed ${Ws[a.rune].name} into ${e.displayName(s)}.`, "positive"), { ok: !0 }) : a;
 }
-function TW(e, t, n) {
+function CW(e, t, n) {
   const { hero: s } = e, a = n ? Is(s, n) : s.equipment.weapon ?? s.equipment.armor;
   if (!a || a.category !== "weapon" && a.category !== "armor" && a.category !== "ring")
     return { ok: !1, reason: "Select a weapon, armor, or ring to awaken with the Mythic Spark." };
@@ -27177,25 +27186,25 @@ function TW(e, t, n) {
 function tw(e) {
   return e.worn ?? { weapon: e.weaponId, ...e.offhandId === void 0 ? {} : { ring: e.offhandId } };
 }
-function CW(e, t) {
+function AW(e, t) {
   const n = tw(t);
-  return vr.every((s) => n[s] === void 0 || (e.equipment[s]?.id ?? null) === n[s]);
+  return xr.every((s) => n[s] === void 0 || (e.equipment[s]?.id ?? null) === n[s]);
 }
-function AW(e, t, n) {
+function $W(e, t, n) {
   const s = {
     name: n ?? `Set ${t + 1}`,
     weaponId: e.equipment.weapon?.id ?? null,
     offhandId: e.equipment.ring?.id ?? null,
-    worn: Object.fromEntries(vr.map((o) => [o, e.equipment[o]?.id ?? null]))
+    worn: Object.fromEntries(xr.map((o) => [o, e.equipment[o]?.id ?? null]))
   }, a = [...e.loadouts ?? []];
   return a[t] = s, e.loadouts = a, e.activeLoadout = t, s;
 }
-function $W(e, t) {
+function LW(e, t) {
   const n = t ?? (e.activeLoadout === 0 ? 1 : 0), s = (l) => ({ ok: !1, slot: n, reason: l }), a = e.loadouts?.[n];
   if (!a) return s(`Loadout ${n + 1} is not saved yet.`);
   const o = tw(a), i = /* @__PURE__ */ new Map();
-  for (const l of [...e.inventory, ...vr.map((c) => e.equipment[c])]) l && i.set(l.id, l);
-  const r = vr.filter((l) => {
+  for (const l of [...e.inventory, ...xr.map((c) => e.equipment[c])]) l && i.set(l.id, l);
+  const r = xr.filter((l) => {
     const c = o[l];
     return c !== void 0 && (e.equipment[l]?.id ?? null) !== c && (c === null || i.has(c));
   });
@@ -27204,7 +27213,7 @@ function $W(e, t) {
     if (c && ui(e, c))
       return c.cursedKnown = !0, s(`Cannot unequip cursed ${c.name}.`);
     const d = o[l] ? i.get(o[l]) : null;
-    if (d && !Rr(d, e.threeSlots).includes(l)) return s(`${d.name} does not fit in the ${l} slot.`);
+    if (d && !Er(d, e.threeSlots).includes(l)) return s(`${d.name} does not fit in the ${l} slot.`);
   }
   for (const l of r) {
     if (l === "armor" && o[l]) continue;
@@ -27214,19 +27223,19 @@ function $W(e, t) {
   for (const l of r) o[l] && Gy(e, o[l], l, (c) => e.inventory.push(c));
   return e.activeLoadout = n, { ok: !0, slot: n, weapon: e.equipment.weapon, offhand: e.equipment.ring, takesTurn: r.some((l) => l !== "weapon" && l !== "ring") };
 }
-const xd = 3, u0 = 3, vd = 2;
-function LW(e) {
+const bd = 3, u0 = 3, xd = 2;
+function DW(e) {
   if (!un(e)) return { scrap: 0, arcaneDust: 0 };
   const t = Math.max(1, e.quantity), n = ct(gt(e)), s = Math.max(1, e.tier ?? 1), a = Math.max(1, Math.floor((s + Math.max(0, e.level)) / 2) + (n >= 1 ? 1 : 0)) * t, i = !!(e.enchant || e.glyph || e.affixes?.length || n >= 2) ? Math.max(1, n) * t : 0;
   return { scrap: a, arcaneDust: i };
 }
-function Ap(e, t) {
-  const n = LW(t);
+function $p(e, t) {
+  const n = DW(t);
   if (n.scrap === 0 && n.arcaneDust === 0) return n;
   const s = e.salvageMaterials ?? (e.salvageMaterials = { scrap: 0, arcaneDust: 0 });
   return s.scrap += n.scrap, s.arcaneDust += n.arcaneDust, n;
 }
-function DW(e, t) {
+function EW(e, t) {
   if (t.category !== "weapon" && t.category !== "armor")
     return { ok: !1, reason: "Only weapons and armor can be reinforced with Scrap." };
   if (t.cursed && t.cursedKnown)
@@ -27234,20 +27243,20 @@ function DW(e, t) {
   if (t.level >= u0)
     return { ok: !1, reason: `${t.name} is already reinforced to +${u0} or higher.` };
   const n = e.salvageMaterials ?? { scrap: 0, arcaneDust: 0 };
-  return n.scrap < xd ? { ok: !1, reason: `Need ${xd} Scrap (have ${n.scrap}).` } : (n.scrap -= xd, e.salvageMaterials = n, t.level += 1, { ok: !0, cost: xd });
+  return n.scrap < bd ? { ok: !1, reason: `Need ${bd} Scrap (have ${n.scrap}).` } : (n.scrap -= bd, e.salvageMaterials = n, t.level += 1, { ok: !0, cost: bd });
 }
-function EW(e, t) {
+function RW(e, t) {
   if (!un(t)) return { ok: !1, reason: "That item cannot hold properties." };
   if (!t.identified) return { ok: !1, reason: "Identify it first." };
   const n = ty(t);
   if (n) return { ok: !1, reason: n };
   const s = e.salvageMaterials ?? { scrap: 0, arcaneDust: 0 };
-  if (s.arcaneDust < vd)
-    return { ok: !1, reason: `Need ${vd} Arcane Dust (have ${s.arcaneDust}).` };
+  if (s.arcaneDust < xd)
+    return { ok: !1, reason: `Need ${xd} Arcane Dust (have ${s.arcaneDust}).` };
   const a = w_(t);
-  return a ? (s.arcaneDust -= vd, e.salvageMaterials = s, { ok: !0, cost: vd, ...a }) : { ok: !1, reason: "There is nothing else it could become." };
+  return a ? (s.arcaneDust -= xd, e.salvageMaterials = s, { ok: !0, cost: xd, ...a }) : { ok: !1, reason: "There is nothing else it could become." };
 }
-const eh = {
+const Jd = {
   curio: {
     id: "curio",
     name: "Shady Curio Box",
@@ -27269,22 +27278,22 @@ const eh = {
     sparkChance: 0.45,
     description: "800g — Epic/Legendary gear or a 45% chance at a Mythic Awakening Spark."
   }
-}, RW = /* @__PURE__ */ new Set(["curio", "peddler"]);
-function NW(e, t, n) {
-  if (!Object.hasOwn(eh, n)) return "No such box.";
+}, NW = /* @__PURE__ */ new Set(["curio", "peddler"]);
+function jW(e, t, n) {
+  if (!Object.hasOwn(Jd, n)) return "No such box.";
   const s = fs(t);
-  return !RW.has(s.kind) || !my(t, e) ? "Nobody here sells sealed boxes." : s.wagers?.includes(n) ? "You have opened that one." : e.gold < eh[n].cost ? `Need ${eh[n].cost - e.gold}g more` : Cu(e) < 1 ? "Your gear bag is full." : null;
+  return !NW.has(s.kind) || !my(t, e) ? "Nobody here sells sealed boxes." : s.wagers?.includes(n) ? "You have opened that one." : e.gold < Jd[n].cost ? `Need ${Jd[n].cost - e.gold}g more` : Au(e) < 1 ? "Your gear bag is full." : null;
 }
-function jW(e, t, n, s) {
+function FW(e, t, n, s) {
   var i;
-  const a = NW(e, t, n);
+  const a = jW(e, t, n);
   if (a) return { ok: !1, reason: a };
-  const o = HW(e, n, new De(ve(`${t.seed}|merchant|box|${n}`)), s, t.depth, t.seed);
+  const o = BW(e, n, new De(ve(`${t.seed}|merchant|box|${n}`)), s, t.depth, t.seed);
   return o.ok && ((i = fs(t)).wagers ?? (i.wagers = [])).push(n), o;
 }
-const FW = Object.values(Qt).filter((e) => (e.category === "weapon" || e.category === "armor" || e.category === "ring" || e.category === "wand") && !e.alwaysIdentified && !e.exotic && e.templateId !== "mages_staff").map((e) => e.templateId);
-function HW(e, t, n, s, a, o = 1) {
-  const i = eh[t];
+const HW = Object.values(Qt).filter((e) => (e.category === "weapon" || e.category === "armor" || e.category === "ring" || e.category === "wand") && !e.alwaysIdentified && !e.exotic && e.templateId !== "mages_staff").map((e) => e.templateId);
+function BW(e, t, n, s, a, o = 1) {
+  const i = Jd[t];
   if (e.gold < i.cost)
     return { ok: !1, reason: `Not enough gold (need ${i.cost}g).` };
   e.gold -= i.cost;
@@ -27293,15 +27302,15 @@ function HW(e, t, n, s, a, o = 1) {
   if (r)
     l = J("awakening_spark", s(), { identified: !0 });
   else {
-    const d = n.pick(FW);
+    const d = n.pick(HW);
     if (l = J(d, s(), { identified: !0 }), da(l, Math.max(a, t === "mythic_coffer" ? 18 : t === "gilded" ? 12 : 6), "elite", o), t === "mythic_coffer") {
       const h = n.chance(0.35) ? "legendary" : "epic";
-      sc(l, h, n), h === "legendary" && (c = !0);
-    } else t === "gilded" && n.chance(0.3) && sc(l, "epic", n);
+      nc(l, h, n), h === "legendary" && (c = !0);
+    } else t === "gilded" && n.chance(0.3) && nc(l, "epic", n);
   }
   return mi(e, l, !0), { ok: !0, value: { tier: t, cost: i.cost, item: l, isSpark: r, jackpot: c } };
 }
-const GU = {
+const qU = {
   temper: { name: "Temper", icon: "⚒️", text: "+1 to one piece of gear. Dearer the finer it already is, and with each work here." },
   enchant: { name: "Enchant", icon: "✨", text: "Cut an enchantment of your choice into your weapon, or a glyph into your armor." },
   rework: { name: "Rework a property", icon: "🔧", text: "Change one property for another of its kind. What it becomes is the smith’s to find, not yours to choose; each piece takes this twice (four times in the Abyss)." },
@@ -27339,23 +27348,23 @@ const GU = {
   viscosity: "defers 30% of heavy hits over 3 turns",
   camouflage: "tall grass hides you"
 }, lI = ["danger", "prize", "way"], cI = /* @__PURE__ */ new Set(["refuel", "mend", "steady", "alms", "survey", "whisper"]);
-function qU(e, t) {
+function YU(e, t) {
   return e === "enchant" ? fs(t).enchants.map((n) => ({ id: n, name: n[0].toUpperCase() + n.slice(1), slot: pI(n) ? "armor" : "weapon", text: Dh[n] })) : e === "edge" ? Cg.map((n) => ({ id: n.id, name: `${n.icon} ${n.name}`, slot: n.slot, text: n.text })) : e === "imbue" ? dI(t).map((n) => ({ id: n, name: si[n].name, slot: "any", text: "Pick it to see what each piece would gain." })) : e === "attune" ? m2(t).map((n) => ({ id: n, name: Ws[n].name, slot: "any", text: `On a weapon: ${Ws[n].weaponDesc}. On armor: ${Ws[n].armorDesc}.` })) : [];
 }
 function dI(e) {
   const t = (s, a) => Ig.some((o) => o.theme === s && o.slot === a && o.tier === "notable"), n = Object.keys(si).filter((s) => t(s, "weapon") && t(s, "armor"));
   return new De(ve(`${e.seed}|imbue`)).shuffle(n).slice(0, Pe.services.imbue.themes);
 }
-function YU(e, t, n) {
+function zU(e, t, n) {
   return e === "enchant" ? (t.category === "armor" ? t.glyph : t.enchant) === n : e === "edge" ? !!t.edges?.includes(n) : e === "attune" && t.socketedRune === n;
 }
-const BW = (e) => (e.category === "weapon" || e.category === "armor" || e.category === "ring" || e.category === "wand") && !pa.has(e.templateId) && !eo(e) && !e.questId;
-function Vm(e, t) {
+const OW = (e) => (e.category === "weapon" || e.category === "armor" || e.category === "ring" || e.category === "wand") && !pa.has(e.templateId) && !eo(e) && !e.questId;
+function Km(e, t) {
   const n = t + Pe.services.sanitySpare;
   return yt(e) >= n ? null : `It wants no part of a mind this worn (needs ${n} sanity).`;
 }
-function Km(e, t, n) {
-  const s = fs(n), a = Pe.services, o = vc(n), i = (l) => s.done?.includes(l) ?? !1, r = i(`${e}:${t.id}`) ? "Once at each merchant." : null;
+function Xm(e, t, n) {
+  const s = fs(n), a = Pe.services, o = xc(n), i = (l) => s.done?.includes(l) ?? !1, r = i(`${e}:${t.id}`) ? "Once at each merchant." : null;
   switch (e) {
     case "refuel": {
       const l = Math.round(hn - kt(t));
@@ -27370,7 +27379,7 @@ function Km(e, t, n) {
     case "alms":
       return !i(e) && hI(t) ? { price: 0, refusal: null } : null;
     case "whisper":
-      return { price: 0, sanity: a.whisper.sanity, refusal: i(e) ? "It has told you all it knows." : Vm(t, a.whisper.sanity) };
+      return { price: 0, sanity: a.whisper.sanity, refusal: i(e) ? "It has told you all it knows." : Km(t, a.whisper.sanity) };
     default:
       return null;
   }
@@ -27379,30 +27388,30 @@ function hI(e) {
   const t = Pe.services.alms;
   if (e.gold >= t.purseUnder) return null;
   const n = (s) => e.inventory.some((a) => a.category === s);
-  return !e.singleLight && kt(e) < t.oilUnder && !n("fuel") ? "oil_flask" : bi(e) >= ch && !n("food") ? "ration" : null;
+  return !e.singleLight && kt(e) < t.oilUnder && !n("fuel") ? "oil_flask" : bi(e) >= lh && !n("food") ? "ration" : null;
 }
 const uI = /* @__PURE__ */ new Set(["poison", "bleeding", "burning", "weakness", "slow", "chill"]);
-function OW(e, t, n) {
+function WW(e, t, n) {
   const s = ct(gt(e)) + (n ? 1 : 0), a = h_[s];
   if (!a) return null;
   const o = new De(ve(`${t.seed}|merchant|${n ? "barter" : "exchange"}|${e.id}`)), i = e.category === "weapon" || e.category === "armor", r = (e.category === "ring" ? [...Mn] : e.category === "wand" ? [...Xn] : n ? Xo(e.category, t.depth) : Object.values(Qt).filter((c) => c.category === e.category && c.tier === e.tier && !c.alwaysIdentified && !c.exotic && !pa.has(c.templateId)).map((c) => c.templateId)).filter((c) => c !== e.templateId);
   if (!r.length) return null;
   const l = J(o.pick(r), `${e.id}_${n ? "b" : "x"}`, { identified: !0, level: 0, cursed: !1 });
-  return sc(l, a, o, { classic: t.classicGear }), l.cursed = !1, l.cursedKnown = !0, (i || !n) && (l.level = Math.max(n ? l.level : 0, e.level)), l.transmuted = !0, l;
+  return nc(l, a, o, { classic: t.classicGear }), l.cursed = !1, l.cursedKnown = !0, (i || !n) && (l.level = Math.max(n ? l.level : 0, e.level)), l.transmuted = !0, l;
 }
 function fI(e, t) {
   const n = e.category;
   if (n !== "weapon" && n !== "armor" || t.classicGear || e.questId || eo(e) || pa.has(e.templateId) || Zh.has(e.templateId) || Qt[e.templateId]?.alwaysIdentified) return;
-  const s = vm(t.region, n, e.tier), a = s.length ? s : wi.filter((o) => o.category === n && o.tier === e.tier && o.regions.length);
+  const s = _m(t.region, n, e.tier), a = s.length ? s : wi.filter((o) => o.category === n && o.tier === e.tier && o.regions.length);
   return a.length ? new De(ve(`${t.seed}|recast|${e.id}`)).pick(a) : void 0;
 }
-function WW(e, t) {
+function PW(e, t) {
   const n = J(t.id, e.id, { identified: !0 }), s = n.value / Math.max(1, Qt[e.templateId]?.value ?? n.value), { templateId: a, name: o, color: i, description: r, tier: l, strReq: c, minDmg: d, maxDmg: h, accuracyMod: u, delayMod: f, minDr: m, maxDr: g } = n;
-  Object.assign(e, { templateId: a, name: o, color: i, description: r, tier: l, strReq: c, minDmg: d, maxDmg: h, accuracyMod: u, delayMod: f, minDr: m, maxDr: g, value: Math.round(e.value * s), recast: !0 }), e.tradeoff && lm(e, e.tradeoff);
+  Object.assign(e, { templateId: a, name: o, color: i, description: r, tier: l, strReq: c, minDmg: d, maxDmg: h, accuracyMod: u, delayMod: f, minDr: m, maxDr: g, value: Math.round(e.value * s), recast: !0 }), e.tradeoff && cm(e, e.tradeoff);
   for (const w of e.affixes ?? []) as.get(w)?.apply?.(e);
   e.edges?.includes("vicious") && (e.maxDmg = (e.maxDmg ?? 4) + 1);
 }
-function PW(e) {
+function GW(e) {
   return [...en(e).map((n) => ({ item: n, worn: !0 })), ...e.inventory.map((n) => ({ item: n, worn: !1 }))];
 }
 function pI(e) {
@@ -27411,8 +27420,8 @@ function pI(e) {
 function mI(e, t, n, s) {
   const a = fs(n);
   if (a.closed || !Aa[a.kind].services.includes(e) || e === "restock") return [];
-  const o = vc(n), i = Pe.services, r = [];
-  for (const { item: l, worn: c } of PW(t)) {
+  const o = xc(n), i = Pe.services, r = [];
+  for (const { item: l, worn: c } of GW(t)) {
     const d = l.cursed && l.cursedKnown, h = s(l) ? d ? "The curse must be lifted first." : null : "Identify it first.";
     if (e === "temper") {
       if (!_4(a.kind, l)) continue;
@@ -27437,24 +27446,24 @@ function mI(e, t, n, s) {
       const f = ct(gt(l)), m = l.recast ? "It has been recast once already." : f >= 4 ? "No smith would melt that down." : null;
       r.push({ item: l, worn: c, price: Wt((i.recast.base + i.recast.perTier * (l.tier ?? 1) + i.recast.perRank * (s(l) ? f : 0)) * o), refusal: h ?? m });
     } else if (e === "transmute" || e === "barter") {
-      if (c || !BW(l)) continue;
+      if (c || !OW(l)) continue;
       const u = ct(gt(l)), f = e === "barter";
       if (f && (u < 2 || u > 3)) continue;
-      const m = l.locked ? "Locked: unlock it first." : l.favorite ? "Favourite." : null, g = f ? a.done?.includes("barter") ? "Once was enough." : Vm(t, i.barter.sanity) : l.transmuted ? "It has been exchanged once already." : null;
+      const m = l.locked ? "Locked: unlock it first." : l.favorite ? "Favourite." : null, g = f ? a.done?.includes("barter") ? "Once was enough." : Km(t, i.barter.sanity) : l.transmuted ? "It has been exchanged once already." : null;
       r.push({ item: l, worn: c, price: f ? 0 : Wt(D4(u) * o), ...f ? { sanity: i.barter.sanity } : {}, refusal: h ?? m ?? g });
     } else if (e === "charge") {
       if (l.category !== "wand" || !l.maxCharges || s(l) && (l.charges ?? 0) >= l.maxCharges) continue;
       r.push({ item: l, worn: c, price: h ? 0 : Wt($4(l) * o), refusal: h });
     } else if (e === "unname") {
       if (!d) continue;
-      r.push({ item: l, worn: c, price: 0, sanity: i.unname.sanity, refusal: Vm(t, i.unname.sanity) });
+      r.push({ item: l, worn: c, price: 0, sanity: i.unname.sanity, refusal: Km(t, i.unname.sanity) });
     } else if (e === "enchant") {
       if (l.category !== "weapon" && l.category !== "armor") continue;
       const u = l.category === "weapon" ? l.enchant : l.glyph;
       r.push({ item: l, worn: c, price: Wt(M4(l.tier, !!u) * o), refusal: h });
     } else if (e === "rework") {
       if (!ey(l)) continue;
-      r.push({ item: l, worn: c, price: Wt(T4(ct(gt(l)), l.retunes) * o), refusal: h ?? ty(l, n.depth > 25 ? 4 : uu) });
+      r.push({ item: l, worn: c, price: Wt(T4(ct(gt(l)), l.retunes) * o), refusal: h ?? ty(l, n.depth > 25 ? 4 : fu) });
     } else if (e === "identify") {
       if (s(l) || l.questId) continue;
       r.push({ item: l, worn: c, price: Wt(Pe.services.identify.price * o), refusal: null });
@@ -27469,9 +27478,9 @@ function mI(e, t, n, s) {
   return r;
 }
 function gI(e) {
-  return Wt(E4(e.depth, fs(e).restocks) * vc(e));
+  return Wt(E4(e.depth, fs(e).restocks) * xc(e));
 }
-function GW(e, t) {
+function qW(e, t) {
   const n = e.shopItems.find((i) => i.item.id === t);
   if (!n || n.held || fs(e).closed) return null;
   const { share: s, min: a } = Pe.services.hold, o = Math.max(a, Math.ceil(n.price * s));
@@ -27479,9 +27488,9 @@ function GW(e, t) {
 }
 function yI(e) {
   const { base: t, perFloor: n } = Pe.services.scout;
-  return Wt((t + n * e.depth) * vc(e));
+  return Wt((t + n * e.depth) * xc(e));
 }
-const qW = {
+const YW = {
   treasure: "a treasure room",
   chasm_vault: "a vault across a chasm",
   barricade_vault: "a vault behind a barricade",
@@ -27504,17 +27513,17 @@ function wI(e, t) {
     return `${n}: ${e.enemies.length} foes and ${h} ${h === 1 ? "trap" : "traps"}. Nothing out of the ordinary.`;
   }
   if (t === "prize") {
-    const l = [...new Set(e.rooms.map((h) => h.kind && qW[h.kind]).filter(Boolean))], c = e.chests.filter((h) => !h.opened).length, d = [...l, ...c ? [`${c} ${c === 1 ? "chest" : "chests"}`] : []];
+    const l = [...new Set(e.rooms.map((h) => h.kind && YW[h.kind]).filter(Boolean))], c = e.chests.filter((h) => !h.opened).length, d = [...l, ...c ? [`${c} ${c === 1 ? "chest" : "chests"}`] : []];
     return d.length ? `${n}: ${d.join(", ")}.` : `${n}: little worth the walk.`;
   }
   const s = e.exit.x - e.entrance.x, a = e.exit.y - e.entrance.y, o = Math.abs(a) * 2 > Math.abs(s) ? a < 0 ? "north" : "south" : "", i = Math.abs(s) * 2 > Math.abs(a) ? s < 0 ? "west" : "east" : "", r = Et(e, e.entrance.x, e.entrance.y, e.exit.x, e.exit.y, {}).length;
   return `${n}: the way down lies ${o}${o && i ? "-" : ""}${i} of where you arrive${r ? `, about ${r} steps` : ""}.`;
 }
-function YW(e, t, n) {
+function zW(e, t, n) {
   const s = fs(t);
-  return s.closed ? [] : [...Km("alms", e, t) && s.kind !== "lampless" ? ["alms"] : [], ...Aa[s.kind].services].map((i) => {
+  return s.closed ? [] : [...Xm("alms", e, t) && s.kind !== "lampless" ? ["alms"] : [], ...Aa[s.kind].services].map((i) => {
     if (cI.has(i)) {
-      const d = Km(i, e, t);
+      const d = Xm(i, e, t);
       return { id: i, targets: [], from: d.refusal ? null : d.price, refusal: d.refusal, ...d.sanity ? { sanity: d.sanity } : {} };
     }
     if (i === "restock") return { id: i, targets: [], from: gI(t) };
@@ -27523,11 +27532,11 @@ function YW(e, t, n) {
     return { id: i, targets: r, from: l.length ? Math.min(...l) : null, ...c ? { sanity: c } : {} };
   });
 }
-function Xm(e, t) {
+function Zm(e, t) {
   e.sanity = Math.max(0, yt(e) - t);
 }
-function zW(e, t, n, s) {
-  const { hero: a } = e, o = fs(t), i = (d) => ({ ok: !1, reason: d }), r = Km(s.service, s.service === "alms" ? { ...a, gold: n } : a, t);
+function UW(e, t, n, s) {
+  const { hero: a } = e, o = fs(t), i = (d) => ({ ok: !1, reason: d }), r = Xm(s.service, s.service === "alms" ? { ...a, gold: n } : a, t);
   if (!r) return i("There is nothing to do.");
   if (r.refusal) return i(r.refusal);
   if (s.price !== r.price) return i("The price has changed.");
@@ -27557,7 +27566,7 @@ function zW(e, t, n, s) {
     case "survey":
     case "whisper": {
       if (c(s.service), s.service === "whisper") {
-        Xm(a, l.whisper.sanity), e.log(`👁️ It tells you, in your own voice (−${l.whisper.sanity} sanity).`, "danger");
+        Zm(a, l.whisper.sanity), e.log(`👁️ It tells you, in your own voice (−${l.whisper.sanity} sanity).`, "danger");
         const h = e.peekNext?.() ?? null;
         if (h) for (const u of lI) e.log(`👁️ ${wI(h, u)}`, "info");
       }
@@ -27568,10 +27577,10 @@ function zW(e, t, n, s) {
   }
   return { ok: !0, value: { paid: r.price } };
 }
-function UW(e, t, n, s) {
+function VW(e, t, n, s) {
   const a = fs(t), o = (u) => ({ ok: !1, reason: u });
   if (s.service === "hold") {
-    const u = GW(t, String(s.itemId ?? ""));
+    const u = qW(t, String(s.itemId ?? ""));
     if (u === null) return o("That can not be held.");
     if (s.price !== u) return o("The price has changed.");
     if (n < u) return o(`Not enough gold (need ${u}g).`);
@@ -27580,7 +27589,7 @@ function UW(e, t, n, s) {
   }
   const i = s.service === "alms" && a.kind !== "lampless";
   if (a.closed || !i && !Aa[a.kind].services.includes(s.service)) return o("This merchant does not do that.");
-  if (cI.has(s.service)) return zW(e, t, n, s);
+  if (cI.has(s.service)) return UW(e, t, n, s);
   if (s.service === "scout") {
     const u = lI.find((w) => w === s.enchant);
     if (!u) return o("Ask about one thing.");
@@ -27611,7 +27620,7 @@ function UW(e, t, n, s) {
       return !a.enchants.includes(u) || pI(u) !== (l.category === "armor") ? o("That enchantment is not on offer for this.") : (l.category === "armor" ? l.glyph : l.enchant) === u ? o("It already carries that.") : (l.category === "armor" ? l.glyph = u : l.enchant = u, e.recalc(), e.events.emit({ type: "item_upgraded", itemId: l.id, itemName: e.displayName(l), level: l.level, kind: "enchant", x: e.hero.x, y: e.hero.y }), e.log(`✨ Runes settle into ${h}: ${u[0].toUpperCase()}${u.slice(1)}.`, "positive"), { ok: !0, value: { paid: r.price } });
     }
     case "rework": {
-      const u = w_(l, t.depth > 25 ? 4 : uu);
+      const u = w_(l, t.depth > 25 ? 4 : fu);
       return u ? (e.recalc(), e.events.emit({ type: "item_upgraded", itemId: l.id, itemName: e.displayName(l), level: l.level, kind: "enchant", x: e.hero.x, y: e.hero.y }), e.log(`🔧 ${h}: ${u.from.name} is worked into ${u.to.name}. ${u.to.text}`, "positive"), { ok: !0, value: { paid: r.price } }) : o("There is nothing else it could become.");
     }
     case "imbue": {
@@ -27621,7 +27630,7 @@ function UW(e, t, n, s) {
       return e.recalc(), e.events.emit({ type: "item_upgraded", itemId: l.id, itemName: e.displayName(l), level: l.level, kind: "enchant", x: e.hero.x, y: e.hero.y }), e.log(`⚒️ ${h} takes the work: ${u.name}. ${u.text}`, "positive"), { ok: !0, value: { paid: r.price, upgraded: !0 } };
     }
     case "edge": {
-      const u = Jh.get(c);
+      const u = eu.get(c);
       return !u || u.slot !== l.category ? o("Choose an edge that fits it.") : iv(l, c) ? (l.honed = !0, e.recalc(), e.events.emit({ type: "item_upgraded", itemId: l.id, itemName: h, level: l.level, kind: "enchant", x: e.hero.x, y: e.hero.y }), e.log(`🗡️ The smith sets a ${u.name} edge on ${h}. ${u.text}`, "positive"), { ok: !0, value: { paid: r.price, upgraded: !0 } }) : o("It already carries that.");
     }
     case "charge": {
@@ -27636,19 +27645,19 @@ function UW(e, t, n, s) {
     }
     case "recast": {
       const u = fI(l, t);
-      return u ? (WW(l, u), e.recalc(), e.events.emit({ type: "item_upgraded", itemId: l.id, itemName: e.displayName(l), level: l.level, kind: "enchant", x: e.hero.x, y: e.hero.y }), e.log(`🔥 ${h} goes into the fire and comes out ${e.displayName(l)}. ${u.innate.text}`, "positive"), { ok: !0, value: { paid: r.price } }) : o("There is no pattern here for that.");
+      return u ? (PW(l, u), e.recalc(), e.events.emit({ type: "item_upgraded", itemId: l.id, itemName: e.displayName(l), level: l.level, kind: "enchant", x: e.hero.x, y: e.hero.y }), e.log(`🔥 ${h} goes into the fire and comes out ${e.displayName(l)}. ${u.innate.text}`, "positive"), { ok: !0, value: { paid: r.price } }) : o("There is no pattern here for that.");
     }
     case "transmute":
     case "barter": {
-      const u = s.service === "barter", f = OW(l, t, u);
+      const u = s.service === "barter", f = WW(l, t, u);
       if (!f) return o("There is nothing to give you for that.");
       const m = e.hero.inventory.indexOf(l);
       e.hero.inventory.splice(m, 1);
       for (let g = 0; g < e.hero.quickslots.length; g++) e.hero.quickslots[g] === l.id && (e.hero.quickslots[g] = null);
-      return mi(e.hero, f, !0), u && ((a.done ?? (a.done = [])).push("barter"), Xm(e.hero, Pe.services.barter.sanity)), e.log(u ? `⚖️ It takes ${h} from your hands without touching them, and ${e.displayName(f)} is there instead (−${Pe.services.barter.sanity} sanity).` : `♻️ ${h} goes under the counter. ${e.displayName(f)} comes up.`, "loot"), { ok: !0, value: { paid: r.price } };
+      return mi(e.hero, f, !0), u && ((a.done ?? (a.done = [])).push("barter"), Zm(e.hero, Pe.services.barter.sanity)), e.log(u ? `⚖️ It takes ${h} from your hands without touching them, and ${e.displayName(f)} is there instead (−${Pe.services.barter.sanity} sanity).` : `♻️ ${h} goes under the counter. ${e.displayName(f)} comes up.`, "loot"), { ok: !0, value: { paid: r.price } };
     }
     case "unname":
-      return l.cursed = !1, l.cursedKnown = !0, Xm(e.hero, Pe.services.unname.sanity), e.recalc(), e.log(`🌑 It says a word you can't keep hold of, and the curse on ${l.name} is not there any more (−${Pe.services.unname.sanity} sanity).`, "positive"), { ok: !0, value: { paid: 0 } };
+      return l.cursed = !1, l.cursedKnown = !0, Zm(e.hero, Pe.services.unname.sanity), e.recalc(), e.log(`🌑 It says a word you can't keep hold of, and the curse on ${l.name} is not there any more (−${Pe.services.unname.sanity} sanity).`, "positive"), { ok: !0, value: { paid: 0 } };
     case "identify":
       return l.identified = !0, l.cursedKnown = !0, (l.category === "potion" || l.category === "scroll") && e.identifyTemplate(l.templateId), e.log(`🔎 Identified: ${e.displayName(l)}.`, "positive"), { ok: !0, value: { paid: r.price } };
     case "bargain": {
@@ -27659,7 +27668,7 @@ function UW(e, t, n, s) {
       return l.cursed = !1, l.cursedKnown = !0, e.recalc(), e.log(`🕊️ The curse on ${l.name} breaks.`, "positive"), { ok: !0, value: { paid: r.price } };
   }
 }
-const VW = [0, 15, 11, 8, 6], KW = [
+const KW = [0, 15, 11, 8, 6], XW = [
   [],
   ["creak", "footsteps", "shadow"],
   ["whisper", "footsteps", "shadow", "creak", "breath"],
@@ -27673,7 +27682,7 @@ const VW = [0, 15, 11, 8, 6], KW = [
   shadow: ["Your shadow moves a little after you do.", "The dark at the edge of the light seems closer than it was.", "A shadow slides along the wall and does not come back."],
   silhouette: ["Someone is standing at the edge of your sight. No one is.", "A tall shape watches from the dark. When you look, it is only the dark."]
 }, p0 = (e, t, n) => ve(`${e}:${t}:${n}`);
-function XW(e, t, n) {
+function ZW(e, t, n) {
   const s = [];
   for (let i = -6; i <= 6; i++) for (let r = -6; r <= 6; r++) {
     const l = Math.max(Math.abs(r), Math.abs(i));
@@ -27685,54 +27694,54 @@ function XW(e, t, n) {
   const a = Math.max(...s.map((i) => i.d)), o = s.filter((i) => i.d >= Math.max(2, a - 1));
   return o[n % o.length];
 }
-function ZW(e, t, n) {
-  const s = ca(yt(t)), a = VW[s];
+function QW(e, t, n) {
+  const s = ca(yt(t)), a = KW[s];
   if (!a || n <= 0 || n % a !== 0 || e.enemies.some((h) => h.hp > 0 && !h.isAlly && h.aiState === "hunting" && Math.max(Math.abs(h.x - t.x), Math.abs(h.y - t.y)) <= 3)) return null;
-  const o = Math.floor(n / a), i = KW[s];
+  const o = Math.floor(n / a), i = XW[s];
   let r = i[(o + p0(e.seed, 0, 1) % i.length) % i.length];
   const l = p0(e.seed, n, 2);
   let c = null;
-  if ((r === "shadow" || r === "silhouette") && (c = XW(e, t, l), c || (r = "whisper")), !c) {
+  if ((r === "shadow" || r === "silhouette") && (c = ZW(e, t, l), c || (r = "whisper")), !c) {
     const h = l % 8 * Math.PI / 4;
     c = { x: t.x + Math.round(Math.cos(h) * 3), y: t.y + Math.round(Math.sin(h) * 3) };
   }
   const d = o % 3 === 0 ? `🕯️ ${f0[r][(l >>> 3) % f0[r].length]}` : void 0;
   return { kind: r, x: c.x, y: c.y, tier: s, text: d };
 }
-function QW(e, t, n = "You") {
+function JW(e, t, n = "You") {
   const { floor: s } = e, a = e.heroes().filter((r) => r.id !== t.id), o = xA(s, t, a);
   if (o.bit && !s.spokeDark && (s.spokeDark = !0, e.log(`🕯️ ${Lg(s).line}`, "info")), o.worse) {
     const r = vA(o.worse, n);
     e.log(r.text, r.tone);
   } else o.better === "composed" && e.log(`✨ ${n === "You" ? "Your mind steadies" : `${n}'s mind steadies`}. The dark is only dark again.`, "positive");
-  JW(e, t, n);
-  const i = ZW(s, t, e.turn);
+  eP(e, t, n);
+  const i = QW(s, t, e.turn);
   return i && (e.events.emit({ type: "psyche", heroId: t.id, cue: i.kind, tier: i.tier, x: i.x, y: i.y }), i.text && n === "You" && e.log(i.text, "info")), Tj(e, t, o.outlook, n), ZF(e, t, a), o;
 }
-const _d = { sanityUnder: 20, sanity: 25, ward: 15, oil: 150 };
-function JW(e, t, n = "You") {
-  if (!(kt(t) <= 0 && !t.singleLight) && yt(t) >= _d.sanityUnder) return !1;
+const vd = { sanityUnder: 20, sanity: 25, ward: 15, oil: 150 };
+function eP(e, t, n = "You") {
+  if (!(kt(t) <= 0 && !t.singleLight) && yt(t) >= vd.sanityUnder) return !1;
   const a = t.inventory.find((r) => r.templateId === "keepers_charm");
   if (!a || t.hp <= 0) return !1;
   Ka(t, a);
-  const o = t.singleLight ? 0 : Math.round(jt(t, _d.oil)), i = Math.round(xn(t, _d.sanity));
-  return t.sanityWard = Math.max(t.sanityWard ?? 0, _d.ward), e.log(`🪢 ${n === "You" ? "Your" : `${n}'s`} Keeper's Charm catches light by itself and is gone (${[o > 0 ? `+${o} oil` : "", i > 0 ? `+${i} sanity` : ""].filter(Boolean).join(", ")}).`, "positive"), !0;
+  const o = t.singleLight ? 0 : Math.round(jt(t, vd.oil)), i = Math.round(xn(t, vd.sanity));
+  return t.sanityWard = Math.max(t.sanityWard ?? 0, vd.ward), e.log(`🪢 ${n === "You" ? "Your" : `${n}'s`} Keeper's Charm catches light by itself and is gone (${[o > 0 ? `+${o} oil` : "", i > 0 ? `+${i} sanity` : ""].filter(Boolean).join(", ")}).`, "positive"), !0;
 }
-function eP(e, t) {
+function tP(e, t) {
   const n = Math.round(xn(e, xt.mealRestore));
   n > 0 && t(`🍞 Something warm in you. The dark backs off a step (+${n} sanity).`, "positive");
 }
-function tP(e, t, n, s = 1) {
-  const a = cA(e), o = Math.round((t.templateId === "oil_flask_large" ? cm * 1.5 : cm) * s * a.mult * Nt(e, "oilGain")), i = jt(e, o);
+function nP(e, t, n, s = 1) {
+  const a = cA(e), o = Math.round((t.templateId === "oil_flask_large" ? dm * 1.5 : dm) * s * a.mult * Nt(e, "oilGain")), i = jt(e, o);
   n(i > 0 ? `🔥 You top up your torch with ${t.name} (+${Math.round(i)} oil).` : `You pour ${t.name} into an already full torch.`, "positive");
   const r = s$(e, t.templateId);
   return r && n(r, "positive"), a.heal > 0 && e.hp < e.maxHp && (e.hp = Math.min(e.maxHp, e.hp + a.heal), n(`✨ The blessed oil mends you (+${a.heal} HP).`, "positive")), Be(e, "ks_ashen_vigil") && (Mt(e.statuses, "bleeding"), Mt(e.statuses, "poison"), e.shield = Math.max(e.shield, e.shield + 6), n("🕯️ Ashen Vigil: bleeding and poison fade, and you gain +6 shielding.", "positive")), i;
 }
-function nP(e, t, n, s, a, o = 1) {
+function sP(e, t, n, s, a, o = 1) {
   let i = 2;
   s.emit({ type: "gesture", actorId: e.id, kind: "eat", x: e.x, y: e.y, color: t.color });
   const r = R$(e, vv(t.templateId, o));
-  eP(e, a);
+  tP(e, a);
   const l = lA(e);
   o *= l.healMult * X1(e) * ev(e) * Nt(e, "mend");
   const c = Ke(e, "grave_salt");
@@ -27758,7 +27767,7 @@ function nP(e, t, n, s, a, o = 1) {
     for (const u of e.inventory) u.category === "wand" && u.maxCharges && (u.charges = Math.min(u.maxCharges, (u.charges ?? 0) + 1));
   } else t.templateId === "food_ash_flatbread" ? (Mt(e.statuses, "slow"), Mt(e.statuses, "rooted"), d(Math.round(Math.max(3, e.maxHp * 0.12) * o))) : t.templateId === "trail_jerky" ? (i = 0.5, Q(e.statuses, "haste", 2, 1, "trail jerky"), d(Math.round(3 * o))) : t.templateId === "ration" && c || (t.templateId === "ration" ? Q(e.statuses, "healing", Math.max(2, Math.round(6 * o)), Math.max(1, Math.round(e.maxHp * 0.03)), "ration") : d(Math.round(Math.max(2, e.maxHp * 0.08) * o)));
   t.templateId === "mystery_meat" && n.chance(0.35) ? (Q(e.statuses, "poison", 4, 1, "raw meat"), a("Ugh! The raw mystery meat upsets your stomach!", "danger")) : t.templateId === "trail_jerky" ? a("You chew the Trail Jerky on the move (+Haste, 0.5 turn)!", "positive") : t.templateId === "meat_pie" && !c ? a("You feast on the Spiced Meat Pie — Well Fed!", "positive") : t.templateId === "honeyed_stew" ? a(c ? "The Honeyed Stew warms your bones and cures toxins, but Grave Salt prevents its healing." : "The Honeyed Stew warms your bones, curing toxins and restoring HP!", "positive") : a(`You eat the ${t.name}. That tastes good!`, "positive"), r > 0 && a(`🍞 That fills you up (−${Math.round(r)} hunger).`, "positive");
-  const h = oh(e, "hearty_meal");
+  const h = ah(e, "hearty_meal");
   if (h > 0) {
     const u = (f) => {
       if (f <= 0 || e.hp >= e.maxHp) return;
@@ -27776,20 +27785,20 @@ function nP(e, t, n, s, a, o = 1) {
   }
   return i;
 }
-function sP(e) {
+function aP(e) {
   const t = e.heroClass === "duelist" && e.subclass === "champion" ? 4 : 2;
   e.maxWeaponCharges = t, e.weaponCharges = Number.isFinite(e.weaponCharges) ? Math.max(0, Math.min(t, e.weaponCharges)) : t, (!Number.isFinite(e.weaponChargeAccum) || e.weaponChargeAccum < 0) && (e.weaponChargeAccum = 0);
 }
-const kI = 5, aP = 3;
-function oP(e, t, n, s, a) {
+const kI = 5, oP = 3;
+function iP(e, t, n, s, a) {
   Q(t.statuses, "invisibility", kI, 1, "smoke bomb"), a.emit({ type: "explosion", x: n, y: s, radius: 2, color: "#94a3b8" }), N(n, s, t.x, t.y) > 1 && a.emit({ type: "explosion", x: t.x, y: t.y, radius: 1, color: "#94a3b8" });
   const o = N(n, s, t.x, t.y) >= 3;
   let i = 0;
   for (const r of e.enemies)
-    r.hp <= 0 || r.isAlly || ((N(r.x, r.y, n, s) <= 2 || N(r.x, r.y, t.x, t.y) <= 2) && Q(r.statuses, "blindness", aP, 1, "smoke bomb"), !(r.aiState === "hunting" || r.aiState === "investigating") || N(r.x, r.y, t.x, t.y) > 10) || (i++, o ? (r.aiState = "investigating", r.targetX = n, r.targetY = s) : (r.aiState = "wandering", r.targetX = null, r.targetY = null), a.emit({ type: "enemy_alert", enemyId: r.id, state: "lost", x: r.x, y: r.y }));
+    r.hp <= 0 || r.isAlly || ((N(r.x, r.y, n, s) <= 2 || N(r.x, r.y, t.x, t.y) <= 2) && Q(r.statuses, "blindness", oP, 1, "smoke bomb"), !(r.aiState === "hunting" || r.aiState === "investigating") || N(r.x, r.y, t.x, t.y) > 10) || (i++, o ? (r.aiState = "investigating", r.targetX = n, r.targetY = s) : (r.aiState = "wandering", r.targetX = null, r.targetY = null), a.emit({ type: "enemy_alert", enemyId: r.id, state: "lost", x: r.x, y: r.y }));
   return i;
 }
-function iP(e, t, n = !1) {
+function rP(e, t, n = !1) {
   const { hero: s } = e;
   if (t.used) return !1;
   if (t.isMimic) {
@@ -27874,28 +27883,28 @@ function bI(e, t, n, s, a = 0) {
     l(`${t.name} is too heavy to budge.`, "info");
     return;
   }
-  const d = t.x + n, h = t.y + s, u = E(o, d, h), f = (2 + Math.floor(o.depth / 3)) * (c ? KC(i) : 1), m = c ? XC(i, um) : um, g = (M) => {
+  const d = t.x + n, h = t.y + s, u = E(o, d, h), f = (2 + Math.floor(o.depth / 3)) * (c ? KC(i) : 1), m = c ? XC(i, fm) : fm, g = (M) => {
     const v = c && M ? ZC(i) : 0;
     v <= 0 || (i.shield += v, l(`🛡️ The stagger braces ${r === "Your kick" ? "you" : r}: +${v} shielding.`, "positive"));
   }, w = (M, v, T) => `${Math.max(0, v - Math.max(0, M.hp))} damage${M.hp <= 0 ? ", defeated" : T ? ", staggered" : ""}`, k = e.foeAt(d, h), S = t.hp;
   if (!u || Ft(u.type) || u.type === y.DoorClosed || e.heroAt(d, h)) {
     const M = u?.type === y.DoorClosed ? "the door" : !u || Ft(u.type) ? "the wall" : "a hero";
     e.hurt(t, f, "slam");
-    const v = Jf(t, e.turn, m);
+    const v = ep(t, e.turn, m);
     l(`${r} slams ${t.name} into ${M} (${w(t, S, v)}).`, "combat"), g(v);
     return;
   }
   if (k) {
     const M = Math.max(1, f - 1), v = k.hp;
     e.hurt(t, M, "slam"), k.hp > 0 && e.hurt(k, M, "slam");
-    const T = Jf(t, e.turn, m), A = Jf(k, e.turn, m);
+    const T = ep(t, e.turn, m), A = ep(k, e.turn, m);
     l(`${r} knocks ${t.name} (${w(t, S, T)}) into ${k.name} (${w(k, v, A)}).`, "combat"), g(T || A);
     return;
   }
   const b = t.x, x = t.y, I = o.tiles[x * o.width + b]?.type === y.Ledge;
   t.x = d, t.y = h, e.events.emit({ type: "actor_moved", actorId: t.id, fromX: b, fromY: x, toX: d, toY: h, shoved: !0 }), u.type === y.Chasm ? (l(`${r} sends ${t.name} tumbling into the chasm!`, "positive"), e.hurt(t, t.hp + 999, "the chasm")) : u.type === y.Lava ? (Q(t.statuses, "burning", 5, 2 + Math.floor(o.depth / 4), "lava"), e.hurt(t, f * 2, "lava"), l(`${r} shoves ${t.name} into lava (${w(t, S, !1)}).`, "positive")) : u.type === y.TrapHidden || u.type === y.TrapRevealed ? (l(`${r} shoves ${t.name} onto a trap!`, "positive"), e.springTrap(t, d, h)) : u.type === y.Basin ? (Q(t.statuses, "rooted", 2, 1, "the basin"), l(`${r} sinks ${t.name} into the basin: stuck for a while!`, "positive"), e.hurt(t, Math.max(1, f - 1), "basin")) : I && u.type !== y.Ledge ? (l(`${r} knocks ${t.name} off the ledge! It hits the ground hard.`, "positive"), e.hurt(t, f, "fall")) : u.type === y.Ice && a < Tv ? (a === 0 && l(`❄️ ${r} sends ${t.name} skidding across the ice.`, "combat"), bI(e, t, n, s, a + 1)) : aO(o, t, e.heroes, e.events) ? l(`🌊 ${r} puts ${t.name} in the current, and it is carried off.`, "combat") : a === 0 && l(`${r} knocks ${t.name} back.`, "combat");
 }
-function rP(e, t, n, s) {
+function lP(e, t, n, s) {
   const { floor: a, hero: o, rng: i, events: r, log: l, who: c } = e;
   switch (t.templateId) {
     case "stone_blink": {
@@ -27911,22 +27920,22 @@ function rP(e, t, n, s) {
       for (let d = -1; d <= 1; d++)
         for (let h = -1; h <= 1; h++) {
           const u = E(a, n + h, s + d);
-          (u?.type === y.Barricade || u?.type === y.DoorClosed) && (u.type = y.Embers), kr(a, n + h, s + d, r, (m, g) => l(m, g));
+          (u?.type === y.Barricade || u?.type === y.DoorClosed) && (u.type = y.Embers), wr(a, n + h, s + d, r, (m, g) => l(m, g));
           const f = e.foeAt(n + h, s + d);
           f && e.hurt(f, i.int(10 + a.depth * 2, 18 + a.depth * 3), "Stone of Bursting");
         }
       return l("💥 Stone of Bursting detonates in a thunderous shockwave!", "combat"), !0;
     case "potion_purification":
-      return cu(a, n, s, 2), l("Purifying vapors cleanse the surrounding air.", "positive"), !0;
+      return du(a, n, s, 2), l("Purifying vapors cleanse the surrounding air.", "positive"), !0;
     case "oil_flask":
     case "oil_flask_large": {
-      const d = t.templateId === "oil_flask_large" ? 2 : 1, h = uh(a, n, s, d, Bg);
+      const d = t.templateId === "oil_flask_large" ? 2 : 1, h = hh(a, n, s, d, Bg);
       return Wg(a, r).length ? l(`🔥 The ${t.name} shatters in flame, igniting a blazing slick!`, "combat") : h > 0 ? (r.emit({ type: "explosion", x: n, y: s, radius: d, color: "#a16207" }), l(`🛢️ The ${t.name} shatters, coating the floor in a slippery oil slick!`, "positive")) : l(`The ${t.name} shatters harmlessly.`, "info"), !0;
     }
   }
   return !1;
 }
-function lP(e, t, n, s) {
+function cP(e, t, n, s) {
   if (t.templateId === "throwing_bola" && n.hp > 0)
     Q(n.statuses, "rooted", 3, 1, "bola"), e.log(`🕸️ ${e.whose} Weighted Bola tangles ${n.name}, rooting them in place!`, "combat");
   else if (t.templateId === "caltrops" && n.hp > 0)
@@ -27936,16 +27945,16 @@ function lP(e, t, n, s) {
   else return !1;
   return !0;
 }
-const cP = /* @__PURE__ */ new Set(["throwing_stone", "fishing_spear"]);
-function dP(e, t, n, s, a) {
+const dP = /* @__PURE__ */ new Set(["throwing_stone", "fishing_spear"]);
+function hP(e, t, n, s, a) {
   const o = E(e, t, n);
   return o && (o.type === y.Chasm || o.type === y.Lava) ? (a(`The ${s.name} ${o.type === y.Lava ? "is swallowed by the lava" : "tumbles into the chasm"}.`, "info"), !1) : (e.groundItems.push({ x: t, y: n, item: s }), !0);
 }
 const xI = /* @__PURE__ */ new Set([y.Crate, y.Pillar, y.Brazier, y.Bookshelf, y.Barricade]);
-function hP(e) {
+function uP(e) {
   return xI.has(e);
 }
-const uP = {
+const fP = {
   [y.Crate]: "A sturdy crate blocks the way. A mace or greataxe could smash it open.",
   [y.Pillar]: "A stone pillar blocks the way. A mace or greataxe could crack it apart.",
   [y.Brazier]: "A brazier blocks the way. A mace or greataxe could knock it over.",
@@ -27961,18 +27970,18 @@ function vI(e, t, n) {
   }
   switch (a) {
     case y.Crate:
-      return uh(e, t, n, 1), yr(e, t, n), "💥 The crate bursts into splinters: oil spills across the floor and smoke rises.";
+      return hh(e, t, n, 1), gr(e, t, n), "💥 The crate bursts into splinters: oil spills across the floor and smoke rises.";
     case y.Barricade:
       return "🪓 The barricade gives way in a crash of planks.";
     case y.Bookshelf:
-      return yr(e, t, n, 2), "📚 The bookshelf splits apart in a spray of splinters and loose pages.";
+      return gr(e, t, n, 2), "📚 The bookshelf splits apart in a spray of splinters and loose pages.";
     case y.Pillar:
-      return yr(e, t, n, 2), "🪨 The pillar cracks and crumbles into rubble, kicking up dust.";
+      return gr(e, t, n, 2), "🪨 The pillar cracks and crumbles into rubble, kicking up dust.";
     default:
-      return En(e, t, n, 1), uh(e, t, n, 1), "🔥 The brazier topples: coals scatter and the oil catches fire!";
+      return En(e, t, n, 1), hh(e, t, n, 1), "🔥 The brazier topples: coals scatter and the oil catches fire!";
   }
 }
-function fP(e, t, n, s) {
+function pP(e, t, n, s) {
   const a = [];
   for (let o = -s; o <= s; o++)
     for (let i = -s; i <= s; i++) {
@@ -27986,14 +27995,14 @@ function fP(e, t, n, s) {
     }
   return a;
 }
-function $u(e, t) {
+function Lu(e, t) {
   if (!t.intact) return;
   t.intact = !1;
   const { floor: n } = e;
   if (t.kind === "explosive") {
     e.events.emit({ type: "explosion", x: t.x, y: t.y, radius: 2, color: "#f97316" }), n.plainSenses || Jt(n, t.x, t.y, Bn.explosion, e.events), En(n, t.x, t.y, 1);
-    for (const i of fP(n, t.x, t.y, 1)) e.log(i, "combat");
-    for (const i of n.weakWalls ?? []) N(i.x, i.y, t.x, t.y) <= 1 && kr(n, i.x, i.y, e.events, e.log);
+    for (const i of pP(n, t.x, t.y, 1)) e.log(i, "combat");
+    for (const i of n.weakWalls ?? []) N(i.x, i.y, t.x, t.y) <= 1 && wr(n, i.x, i.y, e.events, e.log);
     const s = nw(n.depth);
     let a = 0;
     for (const i of [...n.enemies])
@@ -28008,14 +28017,14 @@ function $u(e, t) {
         const i = E(n, t.x + o, t.y + a);
         i && (i.fire > 0 || i.type === y.Lava) && (s = !0);
       }
-    uh(n, t.x, t.y, 1, Bg);
+    hh(n, t.x, t.y, 1, Bg);
     for (const a of n.enemies)
       a.hp > 0 && N(a.x, a.y, t.x, t.y) <= 1 && (Q(a.statuses, "crippled", 5, 1, "Oil slick"), Q(a.statuses, "slow", 5, 1, "Oil slick"));
     s ? (e.events.emit({ type: "explosion", x: t.x, y: t.y, radius: 2, color: "#fb923c" }), En(n, t.x, t.y, 2), Wg(n, e.events), e.log("🔥 The spilled oil catches fire in a blazing inferno!", "combat")) : (e.events.emit({ type: "explosion", x: t.x, y: t.y, radius: 1, color: "#a16207" }), e.log("🛢️ Oil splashes across the floor, slowing nearby foes! Light it with fire!", "positive"));
   }
   if (t.kind === "explosive")
     for (const s of n.barrels ?? [])
-      s.intact && s.id !== t.id && N(s.x, s.y, t.x, t.y) <= 1 && $u(e, s);
+      s.intact && s.id !== t.id && N(s.x, s.y, t.x, t.y) <= 1 && Lu(e, s);
 }
 function _I(e, t, n, s, a, o) {
   let { x: i, y: r } = t;
@@ -28027,15 +28036,15 @@ function _I(e, t, n, s, a, o) {
   }
   return { x: i, y: r, smashed: !1 };
 }
-function pP(e, t, n, s) {
+function mP(e, t, n, s) {
   const { x: a, y: o, smashed: i } = _I(e.floor, t, n, s, e.enemyAt, e.heroAt);
   (a !== t.x || o !== t.y) && e.events.emit({ type: "barrel_rolled", kind: t.kind, fromX: t.x, fromY: t.y, toX: a, toY: o, smashed: i }), t.x = a, t.y = o;
   const r = t.kind === "explosive" ? "Powder Keg" : "Oil Barrel";
-  return i ? (e.log(`The ${r} smashes on impact!`, "combat"), $u(e, t)) : e.log(`The ${r} rolls across the floor.`, "info"), i;
+  return i ? (e.log(`The ${r} smashes on impact!`, "combat"), Lu(e, t)) : e.log(`The ${r} rolls across the floor.`, "info"), i;
 }
-const nw = (e) => 12 + e * 3, mP = ["throwing_stone", "throwing_knife", "fishing_spear", "throwing_hatchet"];
-function gP(e) {
-  for (const t of mP) {
+const nw = (e) => 12 + e * 3, gP = ["throwing_stone", "throwing_knife", "fishing_spear", "throwing_hatchet"];
+function yP(e) {
+  for (const t of gP) {
     const n = e.inventory.find((s) => s.templateId === t);
     if (n) return n;
   }
@@ -28049,18 +28058,18 @@ function SI(e, t, n) {
     for (const r of s) N(r.x, r.y, i.x, i.y) <= 1 && o.add(r);
   return [...o];
 }
-function yP(e, t, n) {
+function wP(e, t, n) {
   return e.plainSenses || !E(e, n.x, n.y)?.visible ? !1 : li(t.x, t.y, n.x, n.y).slice(1, -1).every(
     ({ x: s, y: a }) => E(e, s, a)?.visible && !e.enemies.some((o) => o.hp > 0 && o.x === s && o.y === a)
-  ) && kg(e, t.x, t.y, n.x, n.y);
+  ) && bg(e, t.x, t.y, n.x, n.y);
 }
-function wP(e, t, n = 7) {
+function kP(e, t, n = 7) {
   let s = null;
   const a = nw(e.depth);
   for (const o of e.barrels ?? []) {
     if (!o.intact || o.kind !== "explosive" || !E(e, o.x, o.y)?.visible) continue;
     const i = N(o.x, o.y, t.x, t.y);
-    if (i < 3 || i > n || !st(e, t.x, t.y, o.x, o.y) || !yP(e, t, o)) continue;
+    if (i < 3 || i > n || !st(e, t.x, t.y, o.x, o.y) || !wP(e, t, o)) continue;
     const r = SI(e, o.x, o.y), l = (h) => r.some((u) => N(u.x, u.y, h.x, h.y) <= 1);
     if (l(t)) continue;
     const c = e.enemies.filter((h) => h.hp > 0 && E(e, h.x, h.y)?.visible && l(h));
@@ -28075,25 +28084,25 @@ function m0(e, t, n, s, a) {
   const o = e.barrels?.find((i) => i.intact && i.x === t && i.y === n);
   o && (o.struck = !0);
 }
-function kP(e) {
+function bP(e) {
   for (const t of e.floor.barrels ?? []) {
     if (!t.intact) continue;
     const n = E(e.floor, t.x, t.y);
-    (t.struck || n && (n.fire > 0 || n.type === y.Lava)) && $u(e, t);
+    (t.struck || n && (n.fire > 0 || n.type === y.Lava)) && Lu(e, t);
   }
 }
-const bP = new Set(sh.filter((e) => ha[e].windy)), xP = 4, vP = 60;
-function _P(e, t, n, s) {
+const xP = new Set(nh.filter((e) => ha[e].windy)), vP = 4, _P = 60;
+function SP(e, t, n, s) {
   const a = Array.isArray(e) ? e : [e];
-  if (!bP.has(t.region)) {
+  if (!xP.has(t.region)) {
     for (const o of a) o.gusting = !1;
     t.gustTurns = 0;
     return;
   }
   if ((t.gustTurns ?? 0) > 0)
     t.gustTurns = (t.gustTurns ?? 0) - 1;
-  else if (ve(`${t.seed}|gust|${n}`) % vP === 0) {
-    t.gustTurns = xP;
+  else if (ve(`${t.seed}|gust|${n}`) % _P === 0) {
+    t.gustTurns = vP;
     const o = a.some((r) => Ke(r, "glass_lantern"));
     let i = 0;
     for (const r of t.sconces ?? [])
@@ -28102,33 +28111,33 @@ function _P(e, t, n, s) {
   }
   for (const o of a) o.gusting = (t.gustTurns ?? 0) > 0;
 }
-const SP = {
+const IP = {
   [y.Fungus]: 1,
   [y.Crystal]: 2,
   // TODO #19: a mirror relays light into the corners beside it
   [y.Mirror]: 2
-}, Ki = 9, IP = 6;
-function MP(e, t, n) {
-  for (const s of TP(e, t, n))
+}, Vi = 9, MP = 6;
+function TP(e, t, n) {
+  for (const s of CP(e, t, n))
     e.tiles[s].visible = !0, e.tiles[s].explored = !0;
 }
-function TP(e, t, n) {
+function CP(e, t, n) {
   const s = [];
-  for (let a = n - Ki; a <= n + Ki; a++)
-    for (let o = t - Ki; o <= t + Ki; o++) {
-      const i = E(e, o, a), r = i ? SP[i.type] : void 0;
-      if (!(!r || N(o, a, t, n) > Ki || !st(e, t, n, o, a, Ki)))
+  for (let a = n - Vi; a <= n + Vi; a++)
+    for (let o = t - Vi; o <= t + Vi; o++) {
+      const i = E(e, o, a), r = i ? IP[i.type] : void 0;
+      if (!(!r || N(o, a, t, n) > Vi || !st(e, t, n, o, a, Vi)))
         for (let l = -r; l <= r; l++)
           for (let c = -r; c <= r; c++)
             E(e, o + c, a + l) && s.push((a + l) * e.width + o + c);
     }
   return s;
 }
-function CP(e, t, n, s) {
-  const a = E(t, n, s);
-  return !a || a.type !== y.PuffShroom ? !1 : (a.type = y.Floor, e.sporeTurns = IP, !0);
-}
 function AP(e, t, n, s) {
+  const a = E(t, n, s);
+  return !a || a.type !== y.PuffShroom ? !1 : (a.type = y.Floor, e.sporeTurns = MP, !0);
+}
+function $P(e, t, n, s) {
   const a = Math.sign(n.x - t.x), o = Math.sign(n.y - t.y), i = a && o ? [{ x: a, y: -o }, { x: -a, y: o }] : a ? [{ x: 0, y: 1 }, { x: 0, y: -1 }] : [{ x: 1, y: 0 }, { x: -1, y: 0 }];
   for (const r of i) {
     const l = E(e, n.x + r.x, n.y + r.y);
@@ -28137,7 +28146,7 @@ function AP(e, t, n, s) {
   }
   return null;
 }
-function $P(e, t, n) {
+function LP(e, t, n) {
   let s = 0;
   for (const a of t) {
     const o = E(e, a.x, a.y);
@@ -28147,23 +28156,23 @@ function $P(e, t, n) {
   }
   return s;
 }
-const $p = 40, g0 = 10;
-function LP(e, t, n) {
+const Lp = 40, g0 = 10;
+function DP(e, t, n) {
   if (e.modifier !== "blackout") return !1;
-  const s = (t % $p + $p) % $p;
+  const s = (t % Lp + Lp) % Lp;
   if (s >= g0)
     return s === g0 && n("🌑 The braziers flicker back to life.", "info"), !1;
   s === 0 && n("🌑 Every brazier gutters out. Only your own flame is left.", "danger");
   for (const a of e.sconces ?? []) a.lit = !1;
   return !0;
 }
-const DP = 12;
-function EP(e, t, n, s) {
+const EP = 12;
+function RP(e, t, n, s) {
   if (!s) return;
   const a = E(e, t, n);
-  !a || a.type === y.Wall || (a.trail || (e.trailIdx ?? (e.trailIdx = [])).push(n * e.width + t), a.trail = DP);
+  !a || a.type === y.Wall || (a.trail || (e.trailIdx ?? (e.trailIdx = [])).push(n * e.width + t), a.trail = EP);
 }
-function RP(e) {
+function NP(e) {
   const t = e.trailIdx;
   if (!t || t.length === 0) return;
   let n = 0;
@@ -28173,16 +28182,16 @@ function RP(e) {
   }
   t.length = n;
 }
-function NP(e, t) {
+function jP(e, t) {
   const n = zs(e), s = n.bossCounterplays ?? (n.bossCounterplays = []);
   s.includes(t) || s.push(t);
 }
-function jP(e, t) {
+function FP(e, t) {
   if (!(t > 0)) return;
   const n = zs(e);
   n.healingConsumed = (n.healingConsumed ?? 0) + t;
 }
-function FP(e, t) {
+function HP(e, t) {
   if (!(t > 0)) return;
   const n = zs(e);
   n.torchOilUsed = (n.torchOilUsed ?? 0) + t;
@@ -28190,24 +28199,24 @@ function FP(e, t) {
 function an(e) {
   return e.floors[e.currentDepth]?.depth ?? e.currentDepth;
 }
-function HP(e, t) {
+function BP(e, t) {
   const n = zs(e), s = n.milestones ?? (n.milestones = []);
   s.push(`F${an(e)}: ${t}`), s.length > 40 && s.shift();
 }
-function BP(e) {
+function OP(e) {
   const t = zs(e);
   t.telegraphsEvaded = (t.telegraphsEvaded ?? 0) + 1;
 }
-function OP(e, t) {
+function WP(e, t) {
   if (!t.flank && !t.opening && !t.recovery) return;
   const n = zs(e), s = n.tacticalHits ?? (n.tacticalHits = { flanks: 0, openings: 0, counters: 0 });
   t.flank && s.flanks++, t.opening && s.openings++, t.recovery && s.counters++;
 }
-function Il(e, t, n = 1) {
+function Sl(e, t, n = 1) {
   const s = zs(e);
   s[t] = (s[t] ?? 0) + n;
 }
-function WP(e) {
+function PP(e) {
   zs(e).flawless = !0;
 }
 function sw(e, t) {
@@ -28222,7 +28231,7 @@ function y0(e, t) {
   const n = zs(e), s = n.floors[n.floors.length - 1];
   s && s.depth === t && s.turn === e.turn || (n.floors.push(sw(e, t)), n.floors.length > 120 && n.floors.splice(1, n.floors.length - 120));
 }
-function PP(e, t, n) {
+function GP(e, t, n) {
   if (!(n > 0)) return;
   const s = zs(e), a = (t || "unknown").trim().toLowerCase().slice(0, 40) || "unknown";
   s.damageBySource[a] = (s.damageBySource[a] ?? 0) + n, s.recentHarm || (s.recentHarm = []), s.recentHarm.push({
@@ -28233,7 +28242,7 @@ function PP(e, t, n) {
     hpAfter: e.hero.hp
   }), s.recentHarm.length > 6 && s.recentHarm.splice(0, s.recentHarm.length - 6);
 }
-function GP(e) {
+function qP(e) {
   const n = [...zs(e).floors, sw(e, an(e))], s = [];
   for (let a = 0; a < n.length - 1; a++) {
     const o = n[a], i = n[a + 1];
@@ -28249,17 +28258,17 @@ function GP(e) {
   }
   return s;
 }
-function zU(e, t = 6) {
+function UU(e, t = 6) {
   const n = zs(e), s = Object.entries(n.damageBySource).sort((r, l) => l[1] - r[1]), a = s.reduce((r, [, l]) => r + l, 0);
   if (a <= 0) return [];
   const o = s.slice(0, t), i = s.slice(t).reduce((r, [, l]) => r + l, 0);
   return i > 0 && o.push(["other", i]), o.map(([r, l]) => ({ source: r, amount: l, share: l / a }));
 }
-const qP = [5, 10, 15, 25];
-function zl(e) {
-  return qP.includes(e ?? 25) ? e ?? 25 : 25;
+const YP = [5, 10, 15, 25];
+function Yl(e) {
+  return YP.includes(e ?? 25) ? e ?? 25 : 25;
 }
-function YP(e) {
+function zP(e) {
   return e === 5 ? 1.5 : e === 10 ? 1.35 : e === 15 ? 1.15 : 1;
 }
 function ws(e) {
@@ -28275,19 +28284,19 @@ const II = [
 function MI(e) {
   return II.find((t) => t.stage === e) ?? null;
 }
-function UU(e, t) {
+function VU(e, t) {
   const n = MI(t);
   return !!(n && e >= n.depth);
 }
-function zP(e) {
-  return Nr[Tn[vn(e.depth)].bossKind].name;
+function UP(e) {
+  return Rr[Tn[vn(e.depth)].bossKind].name;
 }
-function VU(e) {
+function KU(e) {
   if (e.status !== "dead" || ws(e.config)) return null;
   const t = e.floors[e.currentDepth]?.enemies.find((n) => n.isBoss && n.hp > 0 && n.alerted);
   return (t && II.find((n) => Tn[vn(n.depth)].bossKind === t.kind)) ?? null;
 }
-const Ml = {
+const Il = {
   icon: "🕯️",
   title: "One Ember Left",
   /** Leaving this floor by the stairs down wins. */
@@ -28297,9 +28306,9 @@ const Ml = {
   armor: "leather_armor",
   goal: "Leave Floor 3 before your torch goes out. Nothing refills it."
 };
-function UP(e) {
+function VP(e) {
   const t = /* @__PURE__ */ new Map();
-  for (const n of GP(e)) {
+  for (const n of qP(e)) {
     const s = t.get(n.depth);
     if (s) {
       s.turns += n.turns, s.returns++;
@@ -28310,10 +28319,10 @@ function UP(e) {
   }
   return [...t.values()];
 }
-function KU(e) {
+function XU(e) {
   return e.match || e.status !== "victory" || e.ascending ? !1 : e.settings.bossRush ? !e.settings.endlessRush && (e.rush?.stage ?? 0) >= 4 : e.settings.maxDepth === 25 && !e.settings.endless;
 }
-const Lu = [
+const Du = [
   { id: "first_blood", icon: "🩸", name: "First Blood", desc: "Defeat your first dungeon monster." },
   { id: "hoarder", icon: "💰", name: "Dungeon Hoarder", desc: "Carry 500 or more gold in a single run." },
   { id: "mire_slayer", icon: "🟢", name: "Cistern Conqueror", desc: "Defeat the Mire Sovereign on Floor 5.", spoiler: !0 },
@@ -28383,7 +28392,7 @@ function TI(e) {
   n.kills >= 1 && t.push("first_blood"), n.gold >= 500 && t.push("hoarder"), a || (e.floors[5]?.bossDefeated && t.push("mire_slayer"), e.floors[10]?.bossDefeated && t.push("gaol_slayer"), e.floors[15]?.bossDefeated && t.push("colossus_slayer"), e.floors[20]?.bossDefeated && t.push("king_slayer"), e.hasAmulet && t.push("heart_slayer"), n.deepestFloor >= 10 && t.push("deep_10"), n.deepestFloor >= 20 && t.push("deep_20")), s.endless && n.deepestFloor >= 30 && t.push("endless_30"), s.endless && n.deepestFloor >= 40 && t.push("endless_40"), s.endless && n.deepestFloor >= 50 && t.push("endless_50"), a && s.endlessRush && (e.rush?.stage ?? 0) >= 10 && t.push("endless_rush_10"), n.level >= 15 && t.push("level_15"), n.kills >= 100 && t.push("slayer_100"), (i?.quests ?? 0) >= 1 && t.push("quest_done"), (i?.quests ?? 0) >= 3 && t.push("questmaster"), i?.flawless && t.push("flawless_duel"), i?.rescues && t.push("rescuer");
   const r = Object.values(e.floors ?? {});
   r.some((c) => c?.chamber?.entered) && t.push("wall_reader");
-  const l = new Set([...n.inventory, ...en(n)].filter((c) => sm(c.templateId)).map((c) => c.templateId)).size;
+  const l = new Set([...n.inventory, ...en(n)].filter((c) => am(c.templateId)).map((c) => c.templateId)).size;
   l >= 1 && t.push("relic_bearer"), l >= 3 && t.push("reliquarian"), r.some((c) => c?.chamber?.defeated) && t.push("lairbreaker"), r.some((c) => c?.questNpc?.kind === "kindle" && c.questNpc.rewardClaimed) && t.push("lamplighter"), r.some((c) => c?.questNpc?.kind === "gather" && c.questNpc.rewardClaimed) && t.push("last_verse");
   for (const c of i?.bossCounterplays ?? [])
     t.includes(c) || t.push(c);
@@ -28391,17 +28400,17 @@ function TI(e) {
     if (a)
       t.push("rush_champion");
     else {
-      t.push(`win_${n.heroClass}`), e.ascending && t.push("true_ascender"), e.ending && Lu.some((d) => d.id === `ending_${e.ending}`) && t.push(`ending_${e.ending}`), s.seed.startsWith("DAILY-") && t.push("daily_win"), s.heroic && t.push("heroic_win"), s.maxDepth === 10 && t.push("short_win");
+      t.push(`win_${n.heroClass}`), e.ascending && t.push("true_ascender"), e.ending && Du.some((d) => d.id === `ending_${e.ending}`) && t.push(`ending_${e.ending}`), s.seed.startsWith("DAILY-") && t.push("daily_win"), s.heroic && t.push("heroic_win"), s.maxDepth === 10 && t.push("short_win");
       const c = s.challenges?.length ?? 0;
       c >= 1 && t.push("challenger"), c >= 3 && t.push("gauntlet"), (s.ascensionLevel ?? 0) >= 1 && t.push("ascension_win"), (s.ascensionLevel ?? 0) >= 5 && t.push("ascension_5"), (i?.potions ?? 0) === 0 && t.push("teetotal_win"), (i?.upgrades ?? 0) === 0 && t.push("pure_win"), s.maxDepth >= 25 && e.turn < 15e3 && t.push("speedrunner"), s.challenges?.includes("silent_depths") && t.push("silent_win"), s.challenges?.includes("iron_expedition") && t.push("iron_win"), s.challenges?.includes("forgotten") && t.push("forgotten_win");
     }
   return t;
 }
-function VP(e) {
+function KP(e) {
   const t = /^Slain by (.+?) on Floor \d+/i.exec(e.trim());
   return (t ? t[1] : e || "unknown").trim().toLowerCase().slice(0, 40) || "unknown";
 }
-class KP {
+class XP {
   constructor() {
     Fe(this, "listeners", /* @__PURE__ */ new Set());
     Fe(this, "effectAudience");
@@ -28431,7 +28440,7 @@ class KP {
     this.listeners.clear();
   }
 }
-class Lp {
+class Dp {
   constructor(t = []) {
     Fe(this, "entries");
     this.entries = t.map((n) => ({ ...n }));
@@ -28480,7 +28489,7 @@ class Lp {
     return n;
   }
 }
-function XP(e, t, n) {
+function ZP(e, t, n) {
   const { width: s, height: a, tiles: o } = e, i = new Uint8Array(s * a), r = n * s + t;
   if (t < 0 || n < 0 || t >= s || n >= a || !Se(o[r].type, !1)) return !1;
   const l = [r];
@@ -28497,14 +28506,14 @@ function XP(e, t, n) {
   }
   return !1;
 }
-function ZP(e, t, n) {
+function QP(e, t, n) {
   const s = z_(e, t, n) === "a" ? e.twin.b : e.twin.a;
   return Ca(s.x - t, s.y - n);
 }
 function aw(e) {
   return Ca(e.gateX - e.leverX, e.gateY - e.leverY);
 }
-function Du(e, t, n) {
+function Eu(e, t, n) {
   if (e.treasuries?.some((a) => a.gateX === t && a.gateY === n && !a.opened))
     return "This ornate treasury gate is sealed. Slay the key-bearing elite on this floor to claim the Crystal Key.";
   const s = e.puzzles?.find((a) => a.gateX === t && a.gateY === n && a.kind === "sluice");
@@ -28518,28 +28527,28 @@ function CI(e, t, n, s) {
   }
   return null;
 }
-function QP({ floor: e, events: t, log: n }, s, a, o) {
+function JP({ floor: e, events: t, log: n }, s, a, o) {
   const i = e.treasuries?.find((l) => !l.opened && l.gateX === s && l.gateY === a), r = E(e, s, a);
   !i || !r || (i.opened = !0, r.type = y.DoorOpen, t.emit({ type: "door_toggled", x: s, y: a, open: !0 }), n("💎 You unlock the sealed treasury vault with the Crystal Key!", "positive"));
 }
-function Zm(e, t) {
+function Qm(e, t) {
   const n = t.floodRoomId === void 0 ? void 0 : e.rooms[t.floodRoomId];
   return n ? Ca(n.x + Math.floor(n.w / 2) - t.leverX, n.y + Math.floor(n.h / 2) - t.leverY) : null;
 }
 function AI(e, t) {
-  const n = Zm(e, t);
+  const n = Qm(e, t);
   return `Step on the valve to drain the vault two rooms ${aw(t)}.${n ? ` The water will run into a room to the ${n}: wet footing, and no fire will hold there.` : ""}`;
 }
-function JP(e, t, n) {
+function e7(e, t, n) {
   const s = E(e, t, n)?.type;
-  if (s === y.VaultGate) return { title: "Vault Gate", detail: Du(e, t, n) };
+  if (s === y.VaultGate) return { title: "Vault Gate", detail: Eu(e, t, n) };
   if (s !== y.LeverOff && s !== y.LeverOn) return null;
   const a = e.puzzles?.find((o) => o.leverX === t && o.leverY === n);
-  return a?.kind === "sluice" ? { title: "Sluice Valve", detail: a.solved ? `The vault two rooms to the ${aw(a)} has drained.` : AI(e, a) } : e.twin && z_(e, t, n) ? { title: "Twin Lever", detail: e.twin.done ? "Both levers are down." : s === y.LeverOff ? `One of a pair. The other is to the ${ZP(e, t, n)}. A different hero must pull each.` : "This one is down. A different hero must pull the other." } : e.rooms.some((o) => o.kind === "boss" && o.id === E(e, t, n)?.roomId) ? { title: "Drain Valve", detail: s === y.LeverOff ? "Step onto it to drain this half of the cistern." : "Open. If the water rises again it will need another turn." } : { title: "Iron Lever", detail: s === y.LeverOff ? "Step onto it to open a vault gate." : "The lever has been pulled." };
+  return a?.kind === "sluice" ? { title: "Sluice Valve", detail: a.solved ? `The vault two rooms to the ${aw(a)} has drained.` : AI(e, a) } : e.twin && z_(e, t, n) ? { title: "Twin Lever", detail: e.twin.done ? "Both levers are down." : s === y.LeverOff ? `One of a pair. The other is to the ${QP(e, t, n)}. A different hero must pull each.` : "This one is down. A different hero must pull the other." } : e.rooms.some((o) => o.kind === "boss" && o.id === E(e, t, n)?.roomId) ? { title: "Drain Valve", detail: s === y.LeverOff ? "Step onto it to drain this half of the cistern." : "Open. If the water rises again it will need another turn." } : { title: "Iron Lever", detail: s === y.LeverOff ? "Step onto it to open a vault gate." : "The lever has been pulled." };
 }
-function e7({ floor: e, log: t }) {
+function t7({ floor: e, log: t }) {
   for (const n of e.puzzles ?? [])
-    n.kind !== "sluice" || n.solved || (!n.gateSeen && E(e, n.gateX, n.gateY)?.visible && (n.gateSeen = !0, t(Du(e, n.gateX, n.gateY), "info")), !n.valveSeen && E(e, n.leverX, n.leverY)?.visible && (n.valveSeen = !0, t(AI(e, n), "info")));
+    n.kind !== "sluice" || n.solved || (!n.gateSeen && E(e, n.gateX, n.gateY)?.visible && (n.gateSeen = !0, t(Eu(e, n.gateX, n.gateY), "info")), !n.valveSeen && E(e, n.leverX, n.leverY)?.visible && (n.valveSeen = !0, t(AI(e, n), "info")));
 }
 function w0({ floor: e, events: t, log: n }, s, a, o) {
   const i = E(e, s, a);
@@ -28558,7 +28567,7 @@ function w0({ floor: e, events: t, log: n }, s, a, o) {
       c.roomId !== r.floodRoomId || c.type !== y.Floor || (c.type = y.Water, c.fire = 0);
   const l = E(e, r.gateX, r.gateY);
   if (l?.type === y.VaultGate && (l.type = y.DoorOpen, t.emit({ type: "door_toggled", x: r.gateX, y: r.gateY, open: !0 })), r.kind === "sluice") {
-    const c = `The vault two rooms to the ${aw(r)} drains and opens!${Zm(e, r) ? ` The room to the ${Zm(e, r)} floods.` : ""}`;
+    const c = `The vault two rooms to the ${aw(r)} drains and opens!${Qm(e, r) ? ` The room to the ${Qm(e, r)} floods.` : ""}`;
     n(c, "positive");
   } else
     n("⚙️ You pull the iron lever — a distant vault gate grinds open!", "positive");
@@ -28566,17 +28575,17 @@ function w0({ floor: e, events: t, log: n }, s, a, o) {
 }
 const Eh = "spd_txn";
 let Ua = null, k0 = null;
-function Qm(e) {
+function Jm(e) {
   for (const [t, n] of e) n === null ? localStorage.removeItem(t) : localStorage.setItem(t, n);
 }
-function Dp() {
+function Ep() {
   if (typeof localStorage > "u" || k0 === localStorage) return !1;
   k0 = localStorage;
   let e = null;
   try {
     if (e = localStorage.getItem(Eh), !e) return !1;
     const t = JSON.parse(e);
-    t.v === 1 && Array.isArray(t.set) && Qm(t.set.filter((n) => Array.isArray(n) && typeof n[0] == "string" && (n[1] === null || typeof n[1] == "string")));
+    t.v === 1 && Array.isArray(t.set) && Jm(t.set.filter((n) => Array.isArray(n) && typeof n[0] == "string" && (n[1] === null || typeof n[1] == "string")));
   } catch {
   }
   try {
@@ -28587,13 +28596,13 @@ function Dp() {
 }
 const at = {
   getItem(e) {
-    return Dp(), Ua?.has(e) ? Ua.get(e) ?? null : localStorage.getItem(e);
+    return Ep(), Ua?.has(e) ? Ua.get(e) ?? null : localStorage.getItem(e);
   },
   setItem(e, t) {
-    Dp(), Ua ? Ua.set(e, t) : localStorage.setItem(e, t);
+    Ep(), Ua ? Ua.set(e, t) : localStorage.setItem(e, t);
   },
   removeItem(e) {
-    Dp(), Ua ? Ua.set(e, null) : localStorage.removeItem(e);
+    Ep(), Ua ? Ua.set(e, null) : localStorage.removeItem(e);
   }
 };
 function ow(e) {
@@ -28615,7 +28624,7 @@ function ow(e) {
   }
   let s = !0;
   try {
-    Qm(t);
+    Jm(t);
   } catch {
     s = !1;
   }
@@ -28628,7 +28637,7 @@ function ow(e) {
       s = !0;
       for (const a of t)
         try {
-          Qm([a]);
+          Jm([a]);
         } catch {
           s = !1;
         }
@@ -28636,12 +28645,12 @@ function ow(e) {
   }
   return s;
 }
-const ts = "floors", $I = 1, LI = 1, Fn = /* @__PURE__ */ new Map(), Sd = /* @__PURE__ */ new Map();
+const ts = "floors", $I = 1, LI = 1, Fn = /* @__PURE__ */ new Map(), _d = /* @__PURE__ */ new Map();
 function iw(e, t) {
-  const s = (Sd.get(e) ?? Promise.resolve()).then(t, t), a = () => {
-    Sd.get(e) === s && Sd.delete(e);
+  const s = (_d.get(e) ?? Promise.resolve()).then(t, t), a = () => {
+    _d.get(e) === s && _d.delete(e);
   };
-  return s.then(a, a), Sd.set(e, s), s;
+  return s.then(a, a), _d.set(e, s), s;
 }
 function Rh(e) {
   e === void 0 ? Fn.clear() : Fn.delete(e);
@@ -28649,13 +28658,13 @@ function Rh(e) {
 function ta(e, t) {
   return `f:${encodeURIComponent(e)}:${t}`;
 }
-function t7(e) {
+function n7(e) {
   return `f:${encodeURIComponent(e)}:`;
 }
-function Id(e) {
+function Sd(e) {
   return `${e?.config?.seed ?? ""}\0${e?.config?.runId ?? ""}\0${e?.config?.heroClass ?? ""}`;
 }
-function n7(e) {
+function s7(e) {
   if (!e || typeof e != "object") return !1;
   const t = e.floors;
   if (!t || typeof t != "object" || Array.isArray(t)) return !1;
@@ -28669,18 +28678,18 @@ function n7(e) {
   }
   return !0;
 }
-function lr(e) {
+function rr(e) {
   return !!e && typeof e == "object" && e._splitFloors === $I && Array.isArray(e.floorDepths);
 }
-function s7(e) {
+function a7(e) {
   return e !== null && typeof e == "object" && ("corruptText" in e || "corruptSplitSave" in e);
 }
-const Jm = /* @__PURE__ */ new WeakSet(), b0 = /* @__PURE__ */ new WeakMap();
+const eg = /* @__PURE__ */ new WeakSet(), b0 = /* @__PURE__ */ new WeakMap();
 function x0(e) {
-  Jm.add(e);
+  eg.add(e);
 }
 function DI(e) {
-  if (Jm.has(e)) {
+  if (eg.has(e)) {
     const r = b0.get(e);
     if (r !== void 0) return r;
   }
@@ -28697,9 +28706,9 @@ function DI(e) {
     n = Math.imul(n ^ t.charCodeAt(o), 16777619);
   n ^= n >>> 16, n = Math.imul(n ^ s, 2246822507) >>> 0, n ^= n >>> 13, s ^= s >>> 16, s = Math.imul(s ^ n, 3266489909) >>> 0, s ^= s >>> 13;
   const i = `${n.toString(36)}-${s.toString(36)}`;
-  return Jm.has(e) && b0.set(e, i), i;
+  return eg.has(e) && b0.set(e, i), i;
 }
-function a7(e) {
+function o7(e) {
   const { floors: t, ...n } = e, s = Object.keys(t).map((i) => Number(i)).sort((i, r) => i - r), a = {};
   for (const i of s)
     a[i] = DI(t[i]);
@@ -28776,7 +28785,7 @@ function _0(e, t, n) {
 function vo(e, t) {
   typeof e.delete == "function" && e.delete(t);
 }
-function Ep(e, t) {
+function Rp(e, t) {
   if (t.length < 3 || typeof document < "u" && document.visibilityState === "hidden") {
     for (const a of t) e.put(a.record(), a.key);
     return;
@@ -28787,8 +28796,8 @@ function Ep(e, t) {
   };
   s(0);
 }
-function o7(e, t, n, s, a, o, i, r) {
-  const l = a7(a), { envelope: c, floorDepths: d, floorHashes: h, floorMap: u } = l, f = Id(a), m = new Set(d), g = Fn.get(n), w = Fn.get(s);
+function i7(e, t, n, s, a, o, i, r) {
+  const l = o7(a), { envelope: c, floorDepths: d, floorHashes: h, floorMap: u } = l, f = Sd(a), m = new Set(d), g = Fn.get(n), w = Fn.get(s);
   if (!o && g && g.runKey === f) {
     const k = d.filter((b) => g.hashes.get(b) !== h[b]), S = [];
     for (const b of g.hashes.keys())
@@ -28796,7 +28805,7 @@ function o7(e, t, n, s, a, o, i, r) {
     return new Promise((b) => {
       try {
         const x = e.transaction([t, ts], "readwrite"), I = x.objectStore(t), M = x.objectStore(ts);
-        Ep(M, k.map((T) => ({ key: ta(n, T), record: () => v0(n, T, u[T], h[T], a) })));
+        Rp(M, k.map((T) => ({ key: ta(n, T), record: () => v0(n, T, u[T], h[T], a) })));
         for (const T of S)
           vo(M, ta(n, T));
         I.put(c, n), x.oncomplete = () => {
@@ -28820,12 +28829,12 @@ function o7(e, t, n, s, a, o, i, r) {
       const M = e.transaction([t, ts], "readwrite"), v = M.objectStore(t), T = M.objectStore(ts), A = v.get(n), $ = o ? v.get(s) : null;
       let H = $ ? 2 : 1;
       const j = (Y, P) => {
-        const de = lr(Y), fe = de && !P && Id(Y) === f && !!Y.floorHashes ? d.filter((ie) => Y.floorHashes[ie] !== h[ie]) : d, ae = /* @__PURE__ */ new Set();
+        const de = rr(Y), fe = de && !P && Sd(Y) === f && !!Y.floorHashes ? d.filter((ie) => Y.floorHashes[ie] !== h[ie]) : d, ae = /* @__PURE__ */ new Set();
         if (de)
           for (const ie of Y.floorDepths) m.has(ie) || ae.add(ie);
         if (g)
           for (const ie of g.hashes.keys()) m.has(ie) || ae.add(ie);
-        Ep(T, fe.map((ie) => ({ key: ta(n, ie), record: () => v0(n, ie, u[ie], h[ie], a) })));
+        Rp(T, fe.map((ie) => ({ key: ta(n, ie), record: () => v0(n, ie, u[ie], h[ie], a) })));
         for (const ie of ae)
           vo(T, ta(n, ie));
         v.put(c, n);
@@ -28836,9 +28845,9 @@ function o7(e, t, n, s, a, o, i, r) {
           return;
         }
         const de = performance.now();
-        if (!lr(Y)) {
+        if (!rr(Y)) {
           const ot = /* @__PURE__ */ new Set();
-          if (lr(P))
+          if (rr(P))
             for (const et of P.floorDepths) ot.add(et);
           if (w)
             for (const et of w.hashes.keys()) ot.add(et);
@@ -28846,7 +28855,7 @@ function o7(e, t, n, s, a, o, i, r) {
           v.put(Y, s), S = !0, b = Y.config ? r(Y) : null, x = performance.now() - de, I = null, j(Y, !1);
           return;
         }
-        const X = Id(Y), fe = new Set(Y.floorDepths), ae = lr(P), ee = ae && Id(P) === X && !!P.floorHashes ? P.floorHashes : {}, se = Y.floorDepths.filter((ot) => {
+        const X = Sd(Y), fe = new Set(Y.floorDepths), ae = rr(P), ee = ae && Sd(P) === X && !!P.floorHashes ? P.floorHashes : {}, se = Y.floorDepths.filter((ot) => {
           const et = Y.floorHashes?.[ot];
           return !et || ee[ot] !== et;
         }), z = /* @__PURE__ */ new Set();
@@ -28856,7 +28865,7 @@ function o7(e, t, n, s, a, o, i, r) {
           for (const ot of w.hashes.keys()) fe.has(ot) || z.add(ot);
         const q = (ot, et) => {
           if (!et) {
-            Ep(T, [...ot].map(([ht, tt]) => ({ key: ta(s, ht), record: () => ({ ...tt, slot: s }) })));
+            Rp(T, [...ot].map(([ht, tt]) => ({ key: ta(s, ht), record: () => ({ ...tt, slot: s }) })));
             for (const ht of z)
               vo(T, ta(s, ht));
             v.put(Y, s), S = !0, b = Y.config ? r(Y) : null, x = performance.now() - de;
@@ -28912,7 +28921,7 @@ function S0(e, t, n) {
           a({ status: "empty" });
           return;
         }
-        if (!lr(c)) {
+        if (!rr(c)) {
           a({ status: "ok", state: c });
           return;
         }
@@ -28962,7 +28971,7 @@ function RI(e, t, n, s) {
     s();
     return;
   }
-  const a = /* @__PURE__ */ new Set(), o = n.map((c) => t7(c));
+  const a = /* @__PURE__ */ new Set(), o = n.map((c) => n7(c));
   for (const c of n) {
     const d = Fn.get(c);
     if (d)
@@ -28979,7 +28988,7 @@ function RI(e, t, n, s) {
   for (const c of n) {
     const d = e.get(c);
     d.onsuccess = () => {
-      if (lr(d.result))
+      if (rr(d.result))
         for (const h of d.result.floorDepths) a.add(ta(c, h));
       l();
     }, d.onerror = l;
@@ -28998,7 +29007,7 @@ function RI(e, t, n, s) {
       l();
     }
 }
-function i7(e, t, n, s) {
+function r7(e, t, n, s) {
   const a = e.objectStoreNames.contains(ts);
   return new Promise((o) => {
     try {
@@ -29013,7 +29022,7 @@ function i7(e, t, n, s) {
     }
   });
 }
-function r7(e, t, n, s, a) {
+function l7(e, t, n, s, a) {
   const o = e.objectStoreNames.contains(ts);
   return new Promise((i) => {
     try {
@@ -29031,15 +29040,15 @@ function r7(e, t, n, s, a) {
 function rw(e = typeof navigator > "u" ? void 0 : navigator) {
   return e ? /Android|iPhone|iPad|iPod|Mobile/i.test(e.userAgent) || /Macintosh/i.test(e.userAgent) && e.maxTouchPoints > 1 : !1;
 }
-function XU(e) {
+function ZU(e) {
   return /Intel.*(?:HD|UHD|Iris|Graphics|Haswell|Broadwell|Skylake|Kaby Lake|Coffee Lake|Comet Lake|Bay Trail|Gemini Lake|Apollo Lake)|SwiftShader|llvmpipe|Software|Mali|Adreno|PowerVR/i.test(e);
 }
-function ZU(e, t) {
+function QU(e, t) {
   return !e && !/Mali|Adreno|PowerVR/i.test(t);
 }
-let Md = null;
-function QU() {
-  if (Md !== null) return Md;
+let Id = null;
+function JU() {
+  if (Id !== null) return Id;
   if (typeof document > "u") return "";
   try {
     const e = document.createElement("canvas");
@@ -29047,12 +29056,12 @@ function QU() {
     const t = e.getContext("webgl2", { antialias: !1, depth: !1, stencil: !1 }) ?? e.getContext("webgl", { antialias: !1, depth: !1, stencil: !1 });
     if (!t) return "";
     const n = t.getExtension("WEBGL_debug_renderer_info");
-    return Md = String((n ? t.getParameter(n.UNMASKED_RENDERER_WEBGL) : t.getParameter(t.RENDERER)) || ""), Md;
+    return Id = String((n ? t.getParameter(n.UNMASKED_RENDERER_WEBGL) : t.getParameter(t.RENDERER)) || ""), Id;
   } catch {
     return "";
   }
 }
-class JU {
+class eV {
   constructor() {
     Fe(this, "el", null);
     Fe(this, "visible", !1);
@@ -29088,16 +29097,16 @@ class JU {
     this.hide(), this.el = null;
   }
 }
-const l7 = "shattered_dungeon_3d", c7 = 2, to = "saves", Nh = "meta";
+const c7 = "shattered_dungeon_3d", d7 = 2, to = "saves", Nh = "meta";
 let zo = null, I0 = !1;
-function d7() {
+function h7() {
   I0 || typeof navigator > "u" || (I0 = !0, navigator.storage?.persist?.().catch(() => {
   }));
 }
-function Ec() {
-  return typeof indexedDB > "u" ? Promise.resolve(null) : (d7(), zo || (zo = new Promise((e) => {
+function Dc() {
+  return typeof indexedDB > "u" ? Promise.resolve(null) : (h7(), zo || (zo = new Promise((e) => {
     try {
-      const t = indexedDB.open(l7, c7);
+      const t = indexedDB.open(c7, d7);
       t.onupgradeneeded = () => {
         const n = t.result;
         n.objectStoreNames.contains(to) || n.createObjectStore(to), n.objectStoreNames.contains(Nh) || n.createObjectStore(Nh), n.objectStoreNames.contains(ts) || n.createObjectStore(ts);
@@ -29116,45 +29125,45 @@ function Ec() {
     }
   }), zo));
 }
-const _o = (e) => `previous:${e}`, eg = (e) => `spd_mark_${e}`;
-function Rp(e) {
+const _o = (e) => `previous:${e}`, tg = (e) => `spd_mark_${e}`;
+function Np(e) {
   try {
-    const t = JSON.parse(at.getItem(eg(e)) ?? "null");
+    const t = JSON.parse(at.getItem(tg(e)) ?? "null");
     return t && [t.at, t.floor, t.turn].every((n) => Number.isFinite(n)) && typeof t.heroClass == "string" ? t : null;
   } catch {
     return null;
   }
 }
-function Ul(e, t) {
+function zl(e, t) {
   try {
-    t?.hero ? at.setItem(eg(e), JSON.stringify({ at: Date.now(), floor: an(t), turn: t.turn, heroClass: t.hero.heroClass })) : at.removeItem(eg(e));
+    t?.hero ? at.setItem(tg(e), JSON.stringify({ at: Date.now(), floor: an(t), turn: t.turn, heroClass: t.hero.heroClass })) : at.removeItem(tg(e));
   } catch {
   }
 }
-function Np(e, t) {
+function jp(e, t) {
   return !!(e?.config && t.config) && e.turn === t.turn && e.currentDepth === t.currentDepth && e.config.seed === t.config.seed && e.config.heroClass === t.config.heroClass && (e.config.runId ?? "") === (t.config.runId ?? "");
 }
-const h7 = 40, u7 = 16, Vl = /* @__PURE__ */ new Map(), Td = (e) => ({
+const u7 = 40, f7 = 16, Ul = /* @__PURE__ */ new Map(), Md = (e) => ({
   config: { seed: e.config.seed, heroClass: e.config.heroClass, ...e.config.runId !== void 0 ? { runId: e.config.runId } : {} },
   turn: e.turn,
   currentDepth: e.currentDepth
 });
-function f7(e, t) {
-  if (!e?.backup || e.cost < u7) return !0;
+function p7(e, t) {
+  if (!e?.backup || e.cost < f7) return !0;
   const { last: n, backup: s } = e;
-  return n.config.seed !== t.config.seed || n.config.heroClass !== t.config.heroClass || (n.config.runId ?? "") !== (t.config.runId ?? "") || s.config.seed !== t.config.seed || s.config.heroClass !== t.config.heroClass || (s.config.runId ?? "") !== (t.config.runId ?? "") || n.currentDepth !== t.currentDepth ? !0 : t.turn < n.turn || t.turn - s.turn >= h7;
+  return n.config.seed !== t.config.seed || n.config.heroClass !== t.config.heroClass || (n.config.runId ?? "") !== (t.config.runId ?? "") || s.config.seed !== t.config.seed || s.config.heroClass !== t.config.heroClass || (s.config.runId ?? "") !== (t.config.runId ?? "") || n.currentDepth !== t.currentDepth ? !0 : t.turn < n.turn || t.turn - s.turn >= u7;
 }
-const p7 = (e) => Math.round(Math.min(4e3, Math.max(400, e * 30)));
-function cr(e, t) {
+const m7 = (e) => Math.round(Math.min(4e3, Math.max(400, e * 30)));
+function lr(e, t) {
   return iw(e, async () => {
-    const n = await Ec();
+    const n = await Dc();
     if (n) {
-      const s = Vl.get(e), a = !t.config || f7(s, t);
+      const s = Ul.get(e), a = !t.config || p7(s, t);
       let o = s?.backup ?? null, i = s?.cost ?? 0;
-      if (n.objectStoreNames.contains(ts) && n7(t)) {
-        const r = await o7(n, to, e, _o(e), t, a, Np, Td);
+      if (n.objectStoreNames.contains(ts) && s7(t)) {
+        const r = await i7(n, to, e, _o(e), t, a, jp, Md);
         if (r.ok)
-          return r.backupUpdated && (o = r.backup ?? null, i = r.cost ?? i), t.config && Vl.set(e, { last: Td(t), backup: o, cost: i }), Ul(e, t), !0;
+          return r.backupUpdated && (o = r.backup ?? null, i = r.cost ?? i), t.config && Ul.set(e, { last: Md(t), backup: o, cost: i }), zl(e, t), !0;
       } else if (await new Promise((l) => {
         try {
           const c = n.transaction(to, "readwrite"), d = c.objectStore(to);
@@ -29162,7 +29171,7 @@ function cr(e, t) {
             const h = d.get(e);
             h.onsuccess = () => {
               const u = performance.now(), f = h.result;
-              f != null && !Np(f, t) && (d.put(f, _o(e)), o = f.config ? Td(f) : null, i = performance.now() - u), d.put(t, e);
+              f != null && !jp(f, t) && (d.put(f, _o(e)), o = f.config ? Md(f) : null, i = performance.now() - u), d.put(t, e);
             };
           } else d.put(t, e);
           c.oncomplete = () => l(!0), c.onerror = () => l(!1), c.onabort = () => l(!1);
@@ -29170,16 +29179,16 @@ function cr(e, t) {
           l(!1);
         }
       }))
-        return t.config && Vl.set(e, { last: Td(t), backup: o, cost: i }), Ul(e, t), !0;
+        return t.config && Ul.set(e, { last: Md(t), backup: o, cost: i }), zl(e, t), !0;
     }
     try {
       const s = `spd_save_${e}`, a = at.getItem(s);
       let o = !1;
       try {
-        o = a !== null && Np(JSON.parse(a), t);
+        o = a !== null && jp(JSON.parse(a), t);
       } catch {
       }
-      return a !== null && !o && at.setItem(`spd_save_${_o(e)}`, a), at.setItem(s, JSON.stringify(t)), Ul(e, t), !0;
+      return a !== null && !o && at.setItem(`spd_save_${_o(e)}`, a), at.setItem(s, JSON.stringify(t)), zl(e, t), !0;
     } catch {
       return !1;
     }
@@ -29187,10 +29196,10 @@ function cr(e, t) {
 }
 function M0(e, t) {
   return iw(e, async () => {
-    Vl.delete(e), Rh(e), Ul(e, null);
-    const n = `corrupt-${Date.now()}-${e}`, s = await Ec();
+    Ul.delete(e), Rh(e), zl(e, null);
+    const n = `corrupt-${Date.now()}-${e}`, s = await Dc();
     if (s) {
-      await r7(s, to, e, n, t);
+      await l7(s, to, e, n, t);
       return;
     }
     try {
@@ -29219,12 +29228,12 @@ function T0(e) {
   }
 }
 function C0(e) {
-  if (!e || typeof e != "object" || s7(e)) return !1;
+  if (!e || typeof e != "object" || a7(e)) return !1;
   const t = e.floors;
   return !(t !== void 0 && (!t || typeof t != "object" || Array.isArray(t) || Object.keys(t).length === 0 || Number.isInteger(e.currentDepth) && !(e.currentDepth in t)));
 }
-async function tg(e, t = !1) {
-  const n = t ? _o(e) : e, s = await Ec();
+async function ng(e, t = !1) {
+  const n = t ? _o(e) : e, s = await Dc();
   if (s) {
     const a = await S0(s, to, n);
     if (a.status === "ok") return a.state;
@@ -29240,18 +29249,18 @@ async function tg(e, t = !1) {
   }
   return T0(n);
 }
-function dr(e) {
+function cr(e) {
   return iw(e, async () => {
-    Vl.delete(e), Rh(e), Rh(_o(e)), Ul(e, null);
-    const t = await Ec();
-    t && await i7(t, to, e, _o(e));
+    Ul.delete(e), Rh(e), Rh(_o(e)), zl(e, null);
+    const t = await Dc();
+    t && await r7(t, to, e, _o(e));
     try {
       at.removeItem(`spd_save_${e}`), at.removeItem(`spd_save_${_o(e)}`);
     } catch {
     }
   });
 }
-const NI = "spd_seed_bookmarks", m7 = 40;
+const NI = "spd_seed_bookmarks", g7 = 40;
 function jI() {
   try {
     const e = JSON.parse(at.getItem(NI) ?? "[]");
@@ -29267,15 +29276,15 @@ function FI(e) {
   }
   return e;
 }
-function eV(e) {
+function tV(e) {
   const t = jI().filter((n) => n.seed !== e.seed || n.heroClass !== e.heroClass);
-  return FI([{ ...e, note: e.note.replace(/\s+/g, " ").trim().slice(0, 120) }, ...t].slice(0, m7));
+  return FI([{ ...e, note: e.note.replace(/\s+/g, " ").trim().slice(0, 120) }, ...t].slice(0, g7));
 }
-function tV(e, t) {
+function nV(e, t) {
   return FI(jI().filter((n) => n.seed !== e || n.heroClass !== t));
 }
-async function g7() {
-  const e = await Ec();
+async function y7() {
+  const e = await Dc();
   if (e)
     return new Promise((t) => {
       try {
@@ -29326,12 +29335,12 @@ const A0 = {
   steadyFlame: !1,
   unsettlingVolume: 0.7
 };
-function y7() {
+function w7() {
   const e = typeof window < "u" && typeof window.matchMedia == "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   return { ...A0, gfxQuality: rw() ? "medium" : A0.gfxQuality, reduceMotion: e };
 }
 function lw() {
-  const e = y7();
+  const e = w7();
   try {
     const t = at.getItem("spd_prefs");
     return t ? { ...e, ...JSON.parse(t) } : e;
@@ -29339,13 +29348,13 @@ function lw() {
     return e;
   }
 }
-function w7(e) {
+function k7(e) {
   try {
     at.setItem("spd_prefs", JSON.stringify(e));
   } catch {
   }
 }
-const k7 = Lu, jp = (e) => Array.isArray(e) ? e.filter((t) => typeof t == "string") : [];
+const b7 = Du, Fp = (e) => Array.isArray(e) ? e.filter((t) => typeof t == "string") : [];
 let Qo = null;
 function HI() {
   const e = (() => {
@@ -29358,10 +29367,10 @@ function HI() {
   if (Qo && Qo.raw === e) return Qo;
   let t;
   try {
-    const n = e ? JSON.parse(e) : {}, s = Array.isArray(n.enemies) ? [...new Set(n.enemies.map((o) => ah(o)))] : [], a = {};
+    const n = e ? JSON.parse(e) : {}, s = Array.isArray(n.enemies) ? [...new Set(n.enemies.map((o) => sh(o)))] : [], a = {};
     if (n.bosses && typeof n.bosses == "object")
       for (const [o, i] of Object.entries(n.bosses)) a[o] = { slain: Math.max(0, Number(i?.slain) || 0), fell: Math.max(0, Number(i?.fell) || 0) };
-    t = { enemies: s, items: jp(n.items), legendaries: jp(n.legendaries), chambers: jp(n.chambers), bosses: a };
+    t = { enemies: s, items: Fp(n.items), legendaries: Fp(n.legendaries), chambers: Fp(n.chambers), bosses: a };
   } catch {
     t = { enemies: [], items: [], legendaries: [], chambers: [], bosses: {} };
   }
@@ -29437,21 +29446,21 @@ function $0(e, t) {
   const a = { ...n, bosses: s };
   return (e.length || t) && BI(a), a;
 }
-const Fp = { runs: 0, wins: 0, kills: 0, turns: 0, deathsByCause: {}, bestDepthByClass: {}, winsByClass: {} };
-function Rc() {
+const Hp = { runs: 0, wins: 0, kills: 0, turns: 0, deathsByCause: {}, bestDepthByClass: {}, winsByClass: {} };
+function Ec() {
   try {
     const e = at.getItem("spd_lifetime");
-    return e ? { ...Fp, ...JSON.parse(e) } : { ...Fp };
+    return e ? { ...Hp, ...JSON.parse(e) } : { ...Hp };
   } catch {
-    return { ...Fp };
+    return { ...Hp };
   }
 }
-function b7(e) {
-  const t = Rc();
+function x7(e) {
+  const t = Ec();
   if (t.runs += 1, t.kills += e.kills, t.turns += e.turns, t.bestDepthByClass = { ...t.bestDepthByClass, [e.heroClass]: Math.max(t.bestDepthByClass[e.heroClass] ?? 0, e.deepest) }, e.outcome === "victory")
     t.wins += 1, t.winsByClass = { ...t.winsByClass, [e.heroClass]: (t.winsByClass[e.heroClass] ?? 0) + 1 };
   else {
-    const n = VP(e.cause);
+    const n = KP(e.cause);
     t.deathsByCause = { ...t.deathsByCause, [n]: (t.deathsByCause[n] ?? 0) + 1 };
   }
   try {
@@ -29482,10 +29491,10 @@ function uw() {
   const e = /* @__PURE__ */ new Date(), t = e.getUTCFullYear(), n = String(e.getUTCMonth() + 1).padStart(2, "0"), s = String(e.getUTCDate()).padStart(2, "0");
   return `${t}-${n}-${s}`;
 }
-function nV() {
+function sV() {
   return `DAILY-${uw()}`;
 }
-function x7(e = uw()) {
+function v7(e = uw()) {
   try {
     const t = at.getItem(`spd_daily_${e}`);
     return (t ? JSON.parse(t) : []).sort((s, a) => a.depth - s.depth || s.turns - a.turns || a.score - s.score);
@@ -29493,8 +29502,8 @@ function x7(e = uw()) {
     return [];
   }
 }
-function v7(e) {
-  const t = x7(e.dateKey);
+function _7(e) {
+  const t = v7(e.dateKey);
   t.push(e), t.sort((s, a) => a.depth - s.depth || s.turns - a.turns || a.score - s.score);
   const n = t.slice(0, 10);
   try {
@@ -29525,7 +29534,7 @@ function WI() {
     return [];
   }
 }
-function Hp(e) {
+function Bp(e) {
   const t = WI();
   if (t.includes(e)) return { isNew: !1 };
   try {
@@ -29534,10 +29543,10 @@ function Hp(e) {
   }
   return { isNew: !0 };
 }
-function sV() {
+function aV() {
   return /* @__PURE__ */ new Set([...WI(), ...fw().map((e) => `page:${e}`)]);
 }
-const _7 = [
+const S7 = [
   { id: "tint_crimson", requiresAchievement: "first_blood", name: "Crimson Cloak", icon: "🔴", tintHex: "#a32a2a" },
   { id: "tint_emerald", requiresAchievement: "mire_slayer", name: "Emerald Cloak", icon: "🟢", tintHex: "#1f7a55" },
   { id: "tint_gold", requiresAchievement: "heart_slayer", name: "Gilded Cloak", icon: "🟡", tintHex: "#c79a2e" },
@@ -29547,7 +29556,7 @@ const _7 = [
   { id: "tint_watch", requiresAchievement: "ending_tenth_watch", name: "Watchman's Cloak", icon: "🕯️", tintHex: "#7a5b34" }
 ];
 function L0(e, t) {
-  const n = _7.find((s) => s.id === e);
+  const n = S7.find((s) => s.id === e);
   return n && t.includes(n.requiresAchievement) ? n.tintHex : null;
 }
 function PI() {
@@ -29558,7 +29567,7 @@ function PI() {
     return 0;
   }
 }
-function S7(e) {
+function I7(e) {
   const t = PI(), n = Math.min(5, Math.max(t, e + 1));
   try {
     at.setItem("spd_unlocked_ascension", String(n));
@@ -29574,7 +29583,7 @@ function GI() {
     return [];
   }
 }
-function I7(e, t = !1) {
+function M7(e, t = !1) {
   const n = GI(), s = t ? [e, `${e}:heroic`] : [e], a = [...n, ...s.filter((o) => !n.includes(o))];
   try {
     at.setItem("spd_class_wins", JSON.stringify(a));
@@ -29583,22 +29592,22 @@ function I7(e, t = !1) {
   return a;
 }
 const qI = "spd_hearth_v1";
-function Eu() {
+function Ru() {
   try {
     const e = at.getItem(qI), t = e ? JSON.parse(e) : null;
     return !t || typeof t != "object" ? e0() : {
       embers: Math.max(0, Math.floor(Number(t.embers) || 0)),
       earned: Math.max(0, Math.floor(Number(t.earned) || 0)),
-      unlocked: _l(t.unlocked, (n) => Cc.has(n)),
-      altKits: _l(t.altKits, (n) => n in OS),
-      trophies: _l(t.trophies, (n) => cc.some((s) => s.id === n)),
+      unlocked: vl(t.unlocked, (n) => Tc.has(n)),
+      altKits: vl(t.altKits, (n) => n in OS),
+      trophies: vl(t.trophies, (n) => lc.some((s) => s.id === n)),
       memorials: (Array.isArray(t.memorials) ? t.memorials : []).filter((n) => n && typeof n.id == "string" && typeof n.heroName == "string" && Number.isFinite(n.score) && Number.isFinite(n.turns)).slice(0, GS),
       weaponMastery: Object.fromEntries(
         Object.entries(t.weaponMastery ?? {}).filter(([n, s]) => n in rv && Number(s) > 0).map(([n, s]) => [n, Math.floor(Number(s))])
       ),
-      endlessMilestones: _l(t.endlessMilestones, (n) => WS.some((s) => s.id === n)),
+      endlessMilestones: vl(t.endlessMilestones, (n) => WS.some((s) => s.id === n)),
       charterCount: Math.max(0, Math.floor(Number(t.charterCount) || 0)),
-      charters: _l(t.charters, (n) => Jd.some((s) => s.id === n))
+      charters: vl(t.charters, (n) => Qd.some((s) => s.id === n))
     };
   } catch {
     return e0();
@@ -29611,15 +29620,15 @@ function YI(e) {
   }
 }
 function jh(e) {
-  const t = Eu(), n = { ...t, embers: t.embers + Math.max(0, e), earned: t.earned + Math.max(0, e) };
+  const t = Ru(), n = { ...t, embers: t.embers + Math.max(0, e), earned: t.earned + Math.max(0, e) };
   return YI(n), n;
 }
 function Fh(e) {
-  let t = D8(Eu(), e.mastery);
+  let t = E8(Ru(), e.mastery);
   for (const n of e.bosses) t = t0(t, n);
-  return e.endlessMilestones?.length && (t = A8(t, e.endlessMilestones)), e.memorial && (t = L8(t0(t, "trophy_ascender"), e.memorial)), YI(t), t;
+  return e.endlessMilestones?.length && (t = $8(t, e.endlessMilestones)), e.memorial && (t = D8(t0(t, "trophy_ascender"), e.memorial)), YI(t), t;
 }
-function M7(e) {
+function T7(e) {
   try {
     const t = at.getItem(`spd_endless_${e}`), n = t ? JSON.parse(t) : [];
     return Array.isArray(n) ? n : [];
@@ -29627,8 +29636,8 @@ function M7(e) {
     return [];
   }
 }
-function T7(e, t) {
-  const n = [...M7(e), t].sort((s, a) => a.depth - s.depth || a.score - s.score).slice(0, 5);
+function C7(e, t) {
+  const n = [...T7(e), t].sort((s, a) => a.depth - s.depth || a.score - s.score).slice(0, 5);
   try {
     at.setItem(`spd_endless_${e}`, JSON.stringify(n));
   } catch {
@@ -29636,7 +29645,7 @@ function T7(e, t) {
   return n;
 }
 const zI = "spd_endless_hall_v1";
-function C7() {
+function A7() {
   try {
     const e = at.getItem(zI), t = e ? JSON.parse(e) : [];
     return Array.isArray(t) ? t.filter((n) => n && typeof n.seed == "string" && Number.isFinite(n.depth) && Number.isFinite(n.score)) : [];
@@ -29645,20 +29654,20 @@ function C7() {
   }
 }
 function UI(e) {
-  const t = [...C7(), e].sort((n, s) => s.depth - n.depth || s.score - n.score).slice(0, 15);
+  const t = [...A7(), e].sort((n, s) => s.depth - n.depth || s.score - n.score).slice(0, 15);
   try {
     at.setItem(zI, JSON.stringify(t));
   } catch {
   }
   return t;
 }
-const pw = "spd_expedition_journal_v1", uc = ["sewers", "prison", "caves", "metropolis", "halls"];
+const pw = "spd_expedition_journal_v1", hc = ["sewers", "prison", "caves", "metropolis", "halls"];
 function D0() {
   const e = _a().includes("heart_slayer");
   return {
     completedExpedition: e,
     discoveredMaxDepth: e ? 25 : null,
-    discoveredRegions: e ? [...uc] : ["sewers"],
+    discoveredRegions: e ? [...hc] : ["sewers"],
     deepestReached: e ? 25 : 1
   };
 }
@@ -29672,7 +29681,7 @@ function mw() {
     }
     const t = D0();
     if (!e) return t;
-    const n = JSON.parse(e), s = Array.isArray(n.discoveredRegions) ? n.discoveredRegions.filter((l) => uc.includes(l)) : t.discoveredRegions;
+    const n = JSON.parse(e), s = Array.isArray(n.discoveredRegions) ? n.discoveredRegions.filter((l) => hc.includes(l)) : t.discoveredRegions;
     s.includes("sewers") || s.unshift("sewers");
     const a = !!n.completedExpedition || t.completedExpedition, o = typeof n.discoveredMaxDepth == "number" && n.discoveredMaxDepth > 0 ? n.discoveredMaxDepth : a ? 25 : null, i = Math.max(
       t.deepestReached,
@@ -29696,7 +29705,7 @@ function VI(e) {
     la = null;
   }
 }
-function Ru(e, t = []) {
+function Nu(e, t = []) {
   const n = (() => {
     try {
       return at.getItem(pw);
@@ -29707,13 +29716,13 @@ function Ru(e, t = []) {
   if (n && la && la.raw === n && s <= la.journal.deepestReached) {
     let l = !0;
     for (const c of t)
-      if (uc.includes(c) && !la.regions.has(c)) {
+      if (hc.includes(c) && !la.regions.has(c)) {
         l = !1;
         break;
       }
     if (l) return la.journal;
   }
-  const a = mw(), o = [.../* @__PURE__ */ new Set([...a.discoveredRegions, ...t.filter((l) => uc.includes(l))])], i = Math.max(a.deepestReached, s);
+  const a = mw(), o = [.../* @__PURE__ */ new Set([...a.discoveredRegions, ...t.filter((l) => hc.includes(l))])], i = Math.max(a.deepestReached, s);
   if (i === a.deepestReached && o.length === a.discoveredRegions.length) return a;
   const r = { ...a, deepestReached: i, discoveredRegions: o };
   return VI(r), r;
@@ -29721,11 +29730,11 @@ function Ru(e, t = []) {
 function KI(e) {
   const t = mw();
   if (e < 25)
-    return Ru(e);
+    return Nu(e);
   const n = {
     completedExpedition: !0,
     discoveredMaxDepth: Math.max(t.discoveredMaxDepth ?? 0, e),
-    discoveredRegions: [...uc],
+    discoveredRegions: [...hc],
     deepestReached: Math.max(t.deepestReached, e)
   };
   return VI(n), n;
@@ -29734,21 +29743,21 @@ function XI() {
   const e = mw();
   return e.completedExpedition && e.discoveredMaxDepth != null;
 }
-function A7(e) {
+function $7(e) {
   return e >= 25 && !XI() ? "Full descent" : `${e} floors`;
 }
-function ng(e) {
+function sg(e) {
   return !!e?.showConventionalDepth && XI();
 }
-const $7 = 3, L7 = 400, D7 = 0.45, E0 = 4, E7 = 7;
-function R7(e) {
-  return e.outcome === "dead" && !e.side && e.entry !== "seeded" && !!e.name && e.depth >= $7 && e.depth <= 24 && (e.turns ?? 0) >= L7 && !!(e.heroClass && e.heroClass in on);
+const L7 = 3, D7 = 400, E7 = 0.45, E0 = 4, R7 = 7;
+function N7(e) {
+  return e.outcome === "dead" && !e.side && e.entry !== "seeded" && !!e.name && e.depth >= L7 && e.depth <= 24 && (e.turns ?? 0) >= D7 && !!(e.heroClass && e.heroClass in on);
 }
-function N7(e, t, n = []) {
-  const s = e.filter((i) => R7(i) && !n.includes(i.id)).slice(0, 12);
+function j7(e, t, n = []) {
+  const s = e.filter((i) => N7(i) && !n.includes(i.id)).slice(0, 12);
   if (!s.length) return [];
   const a = new De(ve(`${t}|legacy`));
-  if (!a.chance(D7)) return [];
+  if (!a.chance(E7)) return [];
   const o = [];
   for (const i of a.shuffle([...s]).slice(0, a.chance(0.2) ? 2 : 1))
     o.some((r) => r.depth === i.depth) || o.push({
@@ -29761,10 +29770,10 @@ function N7(e, t, n = []) {
     });
   return o;
 }
-function j7(e) {
+function F7(e) {
   return (Array.isArray(e) ? e : []).filter((t) => !!t && typeof t.id == "string" && typeof t.name == "string" && Number.isInteger(t.depth) && t.heroClass in on && typeof t.slainBy == "string").slice(0, 2);
 }
-function Bp(e, t, n) {
+function Op(e, t, n) {
   const s = (t.legacy ?? []).find((r) => r.depth === e.depth);
   if (!s || e.legacy || e.branch || t.bossRush || t.endless) return null;
   const a = new De((e.seed ^ ve(`legacy:${s.id}`)) >>> 0), o = hs(e), i = Da(e);
@@ -29781,22 +29790,22 @@ function Bp(e, t, n) {
       k && !S && l.push({ x: g, y: m });
     }
     if (!l.length) continue;
-    const c = a.pick(l), d = a.next(), h = d < 0.14 && e.depth >= E7 ? "shade" : d < 0.45 ? "apparition" : "remains";
+    const c = a.pick(l), d = a.next(), h = d < 0.14 && e.depth >= R7 ? "shade" : d < 0.45 ? "apparition" : "remains";
     e.legacy = { kind: h, who: s, x: c.x, y: c.y, roomId: r.id };
     const u = a.next(), f = u < 0.45 ? J("oil_flask", n(), { identified: !0 }) : u < 0.75 ? J("ration", n(), { identified: !0 }) : J("gold", n(), { quantity: 8 + e.depth * 2 });
     if (e.groundItems.push({ x: c.x, y: c.y, item: f }), h === "shade") {
       const m = l.filter((w) => N(w.x, w.y, c.x, c.y) >= 1 && N(w.x, w.y, c.x, c.y) <= 3), g = m.length ? a.pick(m) : null;
-      g ? e.enemies.push(F7(e, s, n(), g.x, g.y, t.difficulty)) : e.legacy.kind = "remains";
+      g ? e.enemies.push(H7(e, s, n(), g.x, g.y, t.difficulty)) : e.legacy.kind = "remains";
     }
     return e.legacy;
   }
   return null;
 }
-function F7(e, t, n, s, a, o) {
+function H7(e, t, n, s, a, o) {
   const i = St(iy[e.region], n, s, a, o);
   return i.aiState = "sleeping", i.name = `What Is Left of ${t.name}`, t.heroClass === "warrior" || t.heroClass === "cleric" ? i.maxHp = i.hp = Math.round(i.maxHp * 1.2) : t.heroClass === "rogue" || t.heroClass === "duelist" ? i.moveSpeed = +(i.moveSpeed * 1.15).toFixed(2) : i.maxDmg = Math.round(i.maxDmg * 1.12), i.description = `It stands the way ${t.name} stood. It does not have the rest of them.`, i;
 }
-const H7 = {
+const B7 = {
   warrior: "The shield is on top, set down carefully.",
   mage: "The stone round them is scorched in a neat half circle.",
   rogue: "They are sitting with their back to the wall, facing the door.",
@@ -29804,15 +29813,15 @@ const H7 = {
   duelist: "One glove is off.",
   cleric: "The psalter is open at the last page."
 };
-function B7(e) {
+function O7(e) {
   const t = on[e.who.heroClass].name, n = e.who.slainBy, s = [`Bones, a burnt-out torch, and a name scratched in the floor: ${e.who.name}, ${t}.`];
-  return e.kind === "apparition" ? s.push("For a moment somebody pale is standing over them, looking down. You have seen that stance before.") : e.kind === "shade" ? s.push("The bones are too few. Something in this room is wearing the rest.") : s.push(H7[e.who.heroClass]), s.push(n.startsWith("the ") || /^(poison|burning|bleeding|fire|lava|starvation|toxic gas)$/.test(n) ? `Under the name, smaller: “It was ${n}.”` : `Under the name, smaller: “Mind the ${n}.”`), s;
+  return e.kind === "apparition" ? s.push("For a moment somebody pale is standing over them, looking down. You have seen that stance before.") : e.kind === "shade" ? s.push("The bones are too few. Something in this room is wearing the rest.") : s.push(B7[e.who.heroClass]), s.push(n.startsWith("the ") || /^(poison|burning|bleeding|fire|lava|starvation|toxic gas)$/.test(n) ? `Under the name, smaller: “It was ${n}.”` : `Under the name, smaller: “Mind the ${n}.”`), s;
 }
-function O7(e, t) {
+function W7(e, t) {
   const n = e.floor.legacy;
   if (!(!n || n.met || N(t.x, t.y, n.x, n.y) > E0) && !(!E(e.floor, n.x, n.y)?.visible || !st(e.floor, t.x, t.y, n.x, n.y, E0 + 1))) {
     n.met = !0;
-    for (const s of B7(n)) e.log(`🦴 ${s}`, "info");
+    for (const s of O7(n)) e.log(`🦴 ${s}`, "info");
     if (n.kind === "apparition") {
       const s = [{ pose: "walk", path: [{ x: n.x, y: n.y }, { x: n.x, y: n.y }], delay: 0, secs: 3 }];
       e.events.emit({ type: "echo", echo: "legacy", x: n.x, y: n.y, figures: s });
@@ -29830,10 +29839,10 @@ const ZI = [
   { id: "abyss_touched", name: "Abyss-Touched", icon: "🌀", gives: "A Scroll of Teleportation and a flask of lumen oil, already known.", takes: "6 less maximum health.", by: { badge: "endless_30" }, hint: "Reach Floor 30 in the Endless Depths." },
   { id: "bell_ringer", name: "Echo-Bound", icon: "🔔", gives: "A Potion of Haste and a Scroll of Absolution, both already known.", takes: "Two fewer gear bag slots all run.", by: { badge: "flawless_duel" }, hint: "Win the Ashen Fencing Master's flawless duel." }
 ], bo = new Map(ZI.map((e) => [e.id, e]));
-function W7(e) {
+function P7(e) {
   return ZI.filter((t) => "badge" in t.by ? e.badges.includes(t.by.badge) : "met" in t.by ? e.met.includes(t.by.met) : e.endings.includes(t.by.ending)).map((t) => t.id);
 }
-function P7(e, t, n) {
+function G7(e, t, n) {
   const s = t.origin ? bo.get(t.origin) : void 0;
   if (!s) return [];
   const a = [], o = (r, l = 1) => {
@@ -29870,7 +29879,7 @@ function P7(e, t, n) {
   }
   return a;
 }
-function G7(e, t) {
+function q7(e, t) {
   const { state: n } = e, s = n.bounty;
   if (!s || s.status !== "active" || s.depth !== n.currentDepth || n.status !== "playing") return !1;
   const a = A_(s, e.floor(), e.hero(), e.turn, t);
@@ -29883,7 +29892,7 @@ function G7(e, t) {
   const i = e.reward(J(s.rewardItem, e.allocId(), { identified: !0 }), s.rewardGold);
   return n.bountiesDone = (n.bountiesDone ?? 0) + 1, e.log(`${o.icon} Bounty complete — ${o.name}! ${i}.`, "loot"), !0;
 }
-function q7(e, t) {
+function Y7(e, t) {
   const { state: n } = e, s = n.abyssalContract;
   if (!s || s.status !== "active" || n.status !== "playing" || s.depth !== e.depth) return;
   const a = e.hero();
@@ -29897,8 +29906,8 @@ function q7(e, t) {
     e.gainGold(s.rewardGold), n.score += ay(s.depth).scoreBonus, e.log(`🌀 ${s.name} fulfilled! ${e.reward(s)}.`, "loot");
   }
 }
-const Op = 2;
-function Y7(e, t) {
+const Wp = 2;
+function z7(e, t) {
   var i;
   const n = Rk.find((r) => r.id === t);
   e.journal(t);
@@ -29907,12 +29916,12 @@ function Y7(e, t) {
   const o = e.readers();
   if (o.length && a && n && Rk.every((r) => r.region !== n.region || r === n || s.includes(r.id))) {
     for (const r of o)
-      r.maxHp += Op, r.hp = Math.min(r.maxHp, r.hp + Op);
-    e.log(`✨ Region Lore Complete (${Tn[n.region].name})! Permanent +${Op} Max HP bonus!`, "positive");
+      r.maxHp += Wp, r.hp = Math.min(r.maxHp, r.hp + Wp);
+    e.log(`✨ Region Lore Complete (${Tn[n.region].name})! Permanent +${Wp} Max HP bonus!`, "positive");
   }
   return n?.title ?? "Lore Page";
 }
-function z7(e, t) {
+function U7(e, t) {
   const n = [
     ["spear", "hand_axe", "sword", "mace"],
     ["sword", "mace", "longsword", "sai"],
@@ -29933,9 +29942,9 @@ function z7(e, t) {
   }
   return i;
 }
-const U7 = 31, V7 = 23;
-function K7(e, t = 1) {
-  const n = U7, s = V7, a = [];
+const V7 = 31, K7 = 23;
+function X7(e, t = 1) {
+  const n = V7, s = K7, a = [];
   for (let h = 0; h < s; h++)
     for (let u = 0; u < n; u++) {
       const f = u === 0 || h === 0 || u === n - 1 || h === s - 1;
@@ -29981,23 +29990,23 @@ function K7(e, t = 1) {
     torches: c,
     seed: t
   };
-  return Mm(d, i, t, "arcanist", !1), d;
+  return Tm(d, i, t, "arcanist", !1), d;
 }
-const Wp = (e) => `${e} turn${e === 1 ? "" : "s"}`;
-function X7(e) {
-  return e.fire > 0 ? { title: "Fire", detail: `Burns here for ${Wp(e.fire)}, longer if it finds grass, wood, oil or gas. It lights the dark. Water and frost put it out.` } : e.toxicGas > P2 ? { title: "Toxic Gas", detail: "Thick enough to hurt. It thins by itself, a shut door stops it, and any flame sets the whole cloud off at once." } : e.toxicGas > gr ? { title: "Thin Gas", detail: "Too thin to hurt, thick enough to burn." } : (e.oil ?? 0) > 0 ? { title: "Oil Slick", detail: `Slows whoever stands in it. Soaks away in ${Wp(e.oil)}, or goes up all at once at a spark.` } : (e.steam ?? 0) > 0 ? { title: "Steam", detail: `Hides whatever is in it and behind it, both ways, for ${Wp(e.steam)}.` } : e.type === y.Embers ? { title: "Embers", detail: "Burned ground. Nothing here is left to catch." } : null;
+const Pp = (e) => `${e} turn${e === 1 ? "" : "s"}`;
+function Z7(e) {
+  return e.fire > 0 ? { title: "Fire", detail: `Burns here for ${Pp(e.fire)}, longer if it finds grass, wood, oil or gas. It lights the dark. Water and frost put it out.` } : e.toxicGas > P2 ? { title: "Toxic Gas", detail: "Thick enough to hurt. It thins by itself, a shut door stops it, and any flame sets the whole cloud off at once." } : e.toxicGas > mr ? { title: "Thin Gas", detail: "Too thin to hurt, thick enough to burn." } : (e.oil ?? 0) > 0 ? { title: "Oil Slick", detail: `Slows whoever stands in it. Soaks away in ${Pp(e.oil)}, or goes up all at once at a spark.` } : (e.steam ?? 0) > 0 ? { title: "Steam", detail: `Hides whatever is in it and behind it, both ways, for ${Pp(e.steam)}.` } : e.type === y.Embers ? { title: "Embers", detail: "Burned ground. Nothing here is left to catch." } : null;
 }
-const Z7 = 45, Q7 = 110;
-function J7(e) {
+const Q7 = 45, J7 = 110;
+function e9(e) {
   return ["body", "lamp", "door", "hush"].filter((t, n) => e > 5 * (n + 1));
 }
-const e9 = (e) => e > 15 ? 2 : e > 5 ? 1 : 0, Pp = (e, t, n) => !E(e, t, n)?.visible, t9 = (e) => e.floor.enemies.some((t) => t.hp > 0 && !t.isAlly && t.aiState === "hunting" && e.heroes.some((n) => N(n.x, n.y, t.x, t.y) <= 9)), n9 = {
+const t9 = (e) => e > 15 ? 2 : e > 5 ? 1 : 0, Gp = (e, t, n) => !E(e, t, n)?.visible, n9 = (e) => e.floor.enemies.some((t) => t.hp > 0 && !t.isAlly && t.aiState === "hunting" && e.heroes.some((n) => N(n.x, n.y, t.x, t.y) <= 9)), s9 = {
   body: ({ floor: e }) => {
-    const t = e.carrion?.find((n) => Pp(e, n.x, n.y));
+    const t = e.carrion?.find((n) => Gp(e, n.x, n.y));
     return t ? (e.carrion = e.carrion.filter((n) => n !== t), "🩶 Behind you, something you killed is no longer lying where it fell. Nothing dragged it.") : null;
   },
   lamp: ({ floor: e, heroes: t }) => {
-    const n = t[0], s = e.sconces?.find((a) => a.lit && !a.vigil && e.rooms[a.roomId]?.kind !== "boss" && Pp(e, a.fx, a.fy) && N(n.x, n.y, a.fx, a.fy) > 6 && !e.rituals?.some((o) => o.roomId === a.roomId && !o.done) && !e.questNpc?.kindleIds?.includes(a.id));
+    const n = t[0], s = e.sconces?.find((a) => a.lit && !a.vigil && e.rooms[a.roomId]?.kind !== "boss" && Gp(e, a.fx, a.fy) && N(n.x, n.y, a.fx, a.fy) > 6 && !e.rituals?.some((o) => o.roomId === a.roomId && !o.done) && !e.questNpc?.kindleIds?.includes(a.id));
     return s ? (s.lit = !1, `🩶 To the ${Ca(s.fx - n.x, s.fy - n.y)}, a lamp you left burning goes out. There was no draught.`) : null;
   },
   door: ({ floor: e, heroes: t }) => {
@@ -30011,60 +30020,60 @@ const e9 = (e) => e > 15 ? 2 : e > 5 ? 1 : 0, Pp = (e, t, n) => !E(e, t, n)?.vis
     return null;
   },
   hush: ({ floor: e }) => {
-    const t = e.enemies.filter((n) => n.hp > 0 && !n.isAlly && !n.isBoss && n.kind !== "hollow" && n.aiState === "wandering" && !Pp(e, n.x, n.y));
+    const t = e.enemies.filter((n) => n.hp > 0 && !n.isAlly && !n.isBoss && n.kind !== "hollow" && n.aiState === "wandering" && !Gp(e, n.x, n.y));
     if (t.length < 2) return null;
     for (const n of t) te(n.statuses, "paralysis") || Q(n.statuses, "paralysis", 2, 1, "the hush");
     return "🩶 Every creature in sight stops where it is and turns its head the same way: toward the stairs. Then they go on.";
   }
 };
-function s9(e) {
+function a9(e) {
   const { floor: t } = e;
   if (t.plainSenses || !e.heroes.length || t.depth % 5 === 0) return !1;
   const n = t.odd ?? (t.odd = { t: 0, done: [] });
   if (n.t++ === 0 && t.depth > 1 && t.depth % 5 === 1) {
-    const i = ha[sh[sh.indexOf(t.region) - 1]]?.border?.sign;
+    const i = ha[nh[nh.indexOf(t.region) - 1]]?.border?.sign;
     i && e.log(`🪧 ${i}`, "info");
   }
-  const s = J7(t.depth).filter((i) => !n.done.includes(i));
-  if (!s.length || n.done.length >= e9(t.depth)) return !1;
-  const a = ve(`${t.seed}:${t.depth}:odd:${n.done.length}`) >>> 0, o = (n.done.length ? Q7 * (n.done.length + 1) : Z7) + a % 60;
-  if (n.t < o || (n.t - o) % 6 !== 0 || t9(e)) return !1;
+  const s = e9(t.depth).filter((i) => !n.done.includes(i));
+  if (!s.length || n.done.length >= t9(t.depth)) return !1;
+  const a = ve(`${t.seed}:${t.depth}:odd:${n.done.length}`) >>> 0, o = (n.done.length ? J7 * (n.done.length + 1) : Q7) + a % 60;
+  if (n.t < o || (n.t - o) % 6 !== 0 || n9(e)) return !1;
   for (let i = 0; i < s.length; i++) {
-    const r = s[(a + i) % s.length], l = n9[r](e);
+    const r = s[(a + i) % s.length], l = s9[r](e);
     if (l)
       return n.done.push(r), e.log(l, "info"), e.events.emit({ type: "region_fx", kind: "odd", x: e.heroes[0].x, y: e.heroes[0].y }), !0;
   }
   return !1;
 }
-const a9 = { heal: "🩹", charges: "⚡", ward: "🛡️", traversal: "🧭", defense: "⛨", wide: "🔆", long: "🕯️" };
-function o9(e, t) {
+const o9 = { heal: "🩹", charges: "⚡", ward: "🛡️", traversal: "🧭", defense: "⛨", wide: "🔆", long: "🕯️" };
+function i9(e, t) {
   return e <= 1 || e > Math.min(25, t) ? null : us(e, t) ? { kind: "antechamber", depth: e } : vn(e) !== vn(e - 1) ? { kind: "region", depth: e, region: vn(e) } : null;
 }
-const i9 = 6, r9 = {
+const r9 = 6, l9 = {
   wide: { label: "Polished Reflector", summary: "Your torch lights one tile farther." },
   long: { label: "Trimmed Wick", summary: "Your torch burns a fifth less oil." }
 };
 function R0(e, t, n, s) {
   e.packDebt && --e.packDebt.floors <= 0 && (e.packDebt = void 0, s("📜 Your debt is paid: the tied-up pack slots are yours again.", "positive"));
   const a = e.torchCraft ?? (e.torchCraft = { floors: 0 });
-  kt(e) > 0 && a.floors++, e.prepOffer = o9(t, n) ?? (!a.pick && a.floors >= i9 ? { kind: "torch", depth: t } : void 0);
+  kt(e) > 0 && a.floors++, e.prepOffer = i9(t, n) ?? (!a.pick && a.floors >= r9 ? { kind: "torch", depth: t } : void 0);
 }
-function l9(e) {
-  const t = e.kind === "torch" ? r9 : e.kind === "antechamber" ? EL : RL[e.region];
-  return Object.entries(t).map(([n, s]) => ({ id: n, icon: a9[n] ?? "✦", ...s }));
+function c9(e) {
+  const t = e.kind === "torch" ? l9 : e.kind === "antechamber" ? EL : RL[e.region];
+  return Object.entries(t).map(([n, s]) => ({ id: n, icon: o9[n] ?? "✦", ...s }));
 }
 function N0(e, t) {
   e.weaponCharges = Math.min(e.maxWeaponCharges, e.weaponCharges + t);
   for (const n of [e.equipment.weapon, ...e.inventory])
     n?.maxCharges && (n.charges = Math.min(n.maxCharges, (n.charges ?? 0) + t));
 }
-function Cd(e, t) {
+function Td(e, t) {
   e.maxHp += t, e.hp += t;
 }
-function c9(e, t) {
+function d9(e, t) {
   const { hero: n, floor: s } = e, a = n.prepOffer;
   if (!a) return !1;
-  const o = l9(a).find((i) => i.id === t);
+  const o = c9(a).find((i) => i.id === t);
   if (t && !o) return !1;
   if (n.prepOffer = void 0, !o) return !0;
   if (a.kind === "antechamber") {
@@ -30081,38 +30090,38 @@ function c9(e, t) {
         jt(n, 30);
         for (const l of s.tiles) l.type === y.TrapHidden && (l.type = y.TrapRevealed);
       } else a.region === "caves" ? jt(n, 70) : a.region === "metropolis" ? (jt(n, 30), N0(n, 1)) : (jt(n, 30), r("potion_levitation"));
-    else a.region === "prison" ? (Cd(n, 4), n.shield += 8) : a.region === "caves" ? (Cd(n, 4), r("potion_purification")) : a.region === "metropolis" ? (Cd(n, 5), n.shield += 8) : Cd(n, 8);
+    else a.region === "prison" ? (Td(n, 4), n.shield += 8) : a.region === "caves" ? (Td(n, 4), r("potion_purification")) : a.region === "metropolis" ? (Td(n, 5), n.shield += 8) : Td(n, 8);
   }
   return e.log(`${o.icon} ${o.label}: ${o.summary}`, "positive"), !0;
 }
-function aV(e) {
+function oV(e) {
   return e.prepOffer?.kind === "torch" ? "long" : e.prepOffer?.kind === "antechamber" ? e.hp < e.maxHp * 0.7 ? "heal" : "ward" : kt(e) < hn * 0.3 ? "traversal" : "defense";
 }
-function d9(e, t, n, s, a, o) {
+function h9(e, t, n, s, a, o) {
   if (t.bookshelfSearched) return "searched";
   if (t.bookshelfSearched = !0, !a.chance(0.3)) return "empty";
   const i = a.pick(["scroll_identify", "scroll_remove_curse", "scroll_magic_mapping", "scroll_teleport", "scroll_lullaby"]);
   return e.groundItems.push({ x: n, y: s, item: J(i, o()) }), "scroll";
 }
-const Hh = 3, h9 = 120;
-class Xi extends Error {
+const Hh = 3, u9 = 120;
+class Ki extends Error {
 }
 function j0(e) {
-  if (!e || typeof e != "object") throw new Xi("Save is empty.");
+  if (!e || typeof e != "object") throw new Ki("Save is empty.");
   const t = e, n = typeof t.version == "number" ? t.version : 1;
-  if (n > Hh) throw new Xi(`Save is from a newer version (${n}).`);
+  if (n > Hh) throw new Ki(`Save is from a newer version (${n}).`);
   const s = t.config;
-  if (!s || typeof s.seed != "string" || typeof s.heroClass != "string") throw new Xi("Save has no run settings.");
+  if (!s || typeof s.seed != "string" || typeof s.heroClass != "string") throw new Ki("Save has no run settings.");
   const a = t.hero;
   if (!a || typeof a.hp != "number" || typeof a.x != "number" || !Array.isArray(a.inventory))
-    throw new Xi("Save has no hero.");
+    throw new Ki("Save has no hero.");
   const o = t.currentDepth, i = t.floors;
   if (typeof o != "number" || !i || !i[o] || !Array.isArray(i[o].tiles))
-    throw new Xi("Save is missing the current floor.");
-  if (t.status !== "playing" && t.status !== "victory" && t.status !== "dead") throw new Xi("Save has no run status.");
-  return n < 2 && zT(a), t.log = Array.isArray(t.log) ? t.log : [], t.scheduler = Array.isArray(t.scheduler) ? t.scheduler : [], t.identifiedTemplates = Array.isArray(t.identifiedTemplates) ? t.identifiedTemplates : [], t.discoveredEnemies = Array.isArray(t.discoveredEnemies) ? t.discoveredEnemies : [], t.visitedRegions = Array.isArray(t.visitedRegions) ? t.visitedRegions : ["sewers"], t.itemNotes = t.itemNotes && typeof t.itemNotes == "object" ? t.itemNotes : {}, t.partialClues = t.partialClues && typeof t.partialClues == "object" ? t.partialClues : {}, BT(a), sP(a), typeof a.torchFuel != "number" && (a.torchFuel = kt(a), a.hunger = 0), a.torchStance = a.torchStance ?? "bright", _A(a), $h([a, i]), n < 3 && nW(a), sW(a, o, s.maxDepth), n < 3 && JO(a), jT(i), t.discoveredEnemies = t.discoveredEnemies.map((r) => ah(r)), Array.isArray(t.runAchievements) && (t.runAchievements = t.runAchievements.map((r) => W1[r] ?? r)), t.version = Hh, t;
+    throw new Ki("Save is missing the current floor.");
+  if (t.status !== "playing" && t.status !== "victory" && t.status !== "dead") throw new Ki("Save has no run status.");
+  return n < 2 && zT(a), t.log = Array.isArray(t.log) ? t.log : [], t.scheduler = Array.isArray(t.scheduler) ? t.scheduler : [], t.identifiedTemplates = Array.isArray(t.identifiedTemplates) ? t.identifiedTemplates : [], t.discoveredEnemies = Array.isArray(t.discoveredEnemies) ? t.discoveredEnemies : [], t.visitedRegions = Array.isArray(t.visitedRegions) ? t.visitedRegions : ["sewers"], t.itemNotes = t.itemNotes && typeof t.itemNotes == "object" ? t.itemNotes : {}, t.partialClues = t.partialClues && typeof t.partialClues == "object" ? t.partialClues : {}, BT(a), aP(a), typeof a.torchFuel != "number" && (a.torchFuel = kt(a), a.hunger = 0), a.torchStance = a.torchStance ?? "bright", _A(a), Ah([a, i]), n < 3 && sW(a), aW(a, o, s.maxDepth), n < 3 && JO(a), jT(i), t.discoveredEnemies = t.discoveredEnemies.map((r) => sh(r)), Array.isArray(t.runAchievements) && (t.runAchievements = t.runAchievements.map((r) => W1[r] ?? r)), t.version = Hh, t;
 }
-const u9 = /* @__PURE__ */ new Set(["poison", "burning", "bleeding", "clinging acid", "toxic gas", "starvation", "the dark", "fire"]), F0 = (e) => `${e.runId ?? e.seed}|${e.heroClass}`;
+const f9 = /* @__PURE__ */ new Set(["poison", "burning", "bleeding", "clinging acid", "toxic gas", "starvation", "the dark", "fire"]), F0 = (e) => `${e.runId ?? e.seed}|${e.heroClass}`;
 function H0(e) {
   const t = JSON.parse(JSON.stringify({ ...e, tiles: null }));
   return t.tiles = e.tiles.map((n) => n.trap ? { ...n, trap: { ...n.trap } } : { ...n }), t;
@@ -30144,19 +30153,19 @@ class Ms {
     /** What the action being resolved was, when it wasn't a plain step or wait (Echo elites repeat it, #2607). */
     Fe(this, "actedAs");
     var A;
-    if (this.events = new KP(), this.events.subscribe(($) => {
-      $.type === "floor_changed" && this.state && y0(this.state, $.depth), $.type === "telegraph_evaded" && this.state && $.heroId === this.state.hero.id && BP(this.state), this.state?.chronicle && N6(this.state.chronicle, $, this.state.floors[this.state.currentDepth], this.state.turn), $.type === "heal" && this.state && $.targetId === this.state.hero.id && $.amount > 0 && jP(this.state, $.amount), $.type === "attack" && this.state && $.attackerId === this.state.hero.id && $.hit && $.tactical && OP(this.state, $.tactical), ($.type === "state_updated" || $.type === "death" || $.type === "floor_changed") && this.state && this.checkAchievements();
+    if (this.events = new XP(), this.events.subscribe(($) => {
+      $.type === "floor_changed" && this.state && y0(this.state, $.depth), $.type === "telegraph_evaded" && this.state && $.heroId === this.state.hero.id && OP(this.state), this.state?.chronicle && N6(this.state.chronicle, $, this.state.floors[this.state.currentDepth], this.state.turn), $.type === "heal" && this.state && $.targetId === this.state.hero.id && $.amount > 0 && FP(this.state, $.amount), $.type === "attack" && this.state && $.attackerId === this.state.hero.id && $.hit && $.tactical && WP(this.state, $.tactical), ($.type === "state_updated" || $.type === "death" || $.type === "floor_changed") && this.state && this.checkAchievements();
     }), n) {
-      this.state = JSON.parse(JSON.stringify(n)), this.state.chronicle = L6(this.state.chronicle, F0(this.state.config)), this.rng = new De(this.state.rngState), this.rng.setState(this.state.rngState), this.scheduler = new Lp(this.state.scheduler), this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1, (A = this.state).actedFrom ?? (A.actedFrom = this.heroSpot()), $h([this.state.hero, this.state.floors]), t8([this.state.hero], this.state.floors), s.preserveFov || this.recomputeFOV();
+      this.state = JSON.parse(JSON.stringify(n)), this.state.chronicle = L6(this.state.chronicle, F0(this.state.config)), this.rng = new De(this.state.rngState), this.rng.setState(this.state.rngState), this.scheduler = new Dp(this.state.scheduler), this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1, (A = this.state).actedFrom ?? (A.actedFrom = this.heroSpot()), Ah([this.state.hero, this.state.floors]), n8([this.state.hero], this.state.floors), s.preserveFov || this.recomputeFOV();
       return;
     }
-    t.challenges?.length && (t = { ...t, challenges: PT(t.challenges) }), t.challenges?.includes("iron_expedition") && (t = { ...t, unlockedEncounters: [], unlockedBoons: [], altKit: !1, origin: void 0 }), t.origin && (ws(t) || t.bossRush || !bo.has(t.origin)) && (t = { ...t, origin: void 0 }), t.legacy && (t = { ...t, legacy: j7(t.legacy) }), this.rng = new De(t.seed), this.scheduler = new Lp();
+    t.challenges?.length && (t = { ...t, challenges: PT(t.challenges) }), t.challenges?.includes("iron_expedition") && (t = { ...t, unlockedEncounters: [], unlockedBoons: [], altKit: !1, origin: void 0 }), t.origin && (ws(t) || t.bossRush || !bo.has(t.origin)) && (t = { ...t, origin: void 0 }), t.legacy && (t = { ...t, legacy: F7(t.legacy) }), this.rng = new De(t.seed), this.scheduler = new Dp();
     const a = qT(this.rng);
     let o = 1;
-    const i = () => `e_${o++}`, r = on[t.heroClass] ?? on.warrior, l = MI(t.practice), c = l ?? (t.scenario === "one_ember" ? Ml : null), d = !!(t.altKit && t.unlockedKits?.includes(t.heroClass)), h = c?.weapon ?? M8(r.weapon, t.heroClass, d), u = J(h, i(), { identified: !0 }), f = J(c?.armor ?? "cloth_armor", i(), {
+    const i = () => `e_${o++}`, r = on[t.heroClass] ?? on.warrior, l = MI(t.practice), c = l ?? (t.scenario === "one_ember" ? Il : null), d = !!(t.altKit && t.unlockedKits?.includes(t.heroClass)), h = c?.weapon ?? T8(r.weapon, t.heroClass, d), u = J(h, i(), { identified: !0 }), f = J(c?.armor ?? "cloth_armor", i(), {
       identified: !0,
       hasSeal: r.hasSeal
-    }), m = (l?.consumables ?? (t.scenario ? [] : T8(r.startItems, t.heroClass, d))).map(($) => J($.tpl, i(), { quantity: $.qty ?? 1, identified: !0 })).filter(($) => !((t.heroic || t.challenges?.includes("iron_expedition")) && $.category === "potion")).map(($) => t.challenges?.includes("forgotten") && ($.category === "potion" || $.category === "scroll") ? { ...$, identified: !1 } : $), g = [
+    }), m = (l?.consumables ?? (t.scenario ? [] : C8(r.startItems, t.heroClass, d))).map(($) => J($.tpl, i(), { quantity: $.qty ?? 1, identified: !0 })).filter(($) => !((t.heroic || t.challenges?.includes("iron_expedition")) && $.category === "potion")).map(($) => t.challenges?.includes("forgotten") && ($.category === "potion" || $.category === "scroll") ? { ...$, identified: !1 } : $), g = [
       m[0]?.id ?? null,
       m[1]?.id ?? null,
       m[2]?.id ?? null,
@@ -30189,7 +30198,7 @@ class Ms {
       torchStance: "bright",
       sanity: xt.max,
       gold: 0,
-      packSlots: t.challenges?.includes("small_pack") ? dc - 4 : dc,
+      packSlots: t.challenges?.includes("small_pack") ? cc - 4 : cc,
       ...t.challenges?.includes("small_pack") ? { pouchBonus: -1 } : {},
       attackSkill: 10,
       defenseSkill: 5,
@@ -30206,9 +30215,9 @@ class Ms {
       maxDewVial: 10,
       talentPoints: 0,
       talents: {
-        [Hl(t.heroClass, "hearty_meal")]: 0,
-        [Hl(t.heroClass, "arms_mastery")]: 0,
-        [Hl(t.heroClass, "iron_will")]: 0,
+        [Fl(t.heroClass, "hearty_meal")]: 0,
+        [Fl(t.heroClass, "arms_mastery")]: 0,
+        [Fl(t.heroClass, "iron_will")]: 0,
         shadow_step: 0,
         keen_eye: 0,
         arcane_surge: 0
@@ -30226,8 +30235,8 @@ class Ms {
       notice: b.includes("keen_hunters") ? 2 : void 0,
       hollow: b.includes("restless_dark") ? 2 : void 0,
       drain: b.includes("thin_mind") ? 1.5 : void 0
-    }), S.aid = Ux(qm(t.aids));
-    const x = P7(S, t, ($, H = 1) => J($, i(), { quantity: H, identified: !0 }));
+    }), S.aid = Ux(Ym(t.aids));
+    const x = G7(S, t, ($, H = 1) => J($, i(), { quantity: H, identified: !0 }));
     t.abyssalStart && (t = { ...t, endless: !0, maxDepth: 999 });
     const I = t.abyssalStart ? 26 : 1, M = (ve(t.seed) ^ ve(`floor-${I}`)) >>> 0, v = qa(I, M, t.difficulty, i, t.maxDepth, !1, 1, t.unlockedEncounters ?? [], { cast: t.seed, lessons: !t.knowsGenre });
     if (S.x = v.entrance.x, S.y = v.entrance.y, S.deepestFloor = I, t.mysteryConsumables)
@@ -30264,7 +30273,7 @@ class Ms {
       const $ = Ek[Math.min(5, w)];
       this.addLog(`Ascension ${w} active: ${$.rule}`, "boss");
     }
-    t.origin && this.addLog(`${bo.get(t.origin).icon} ${bo.get(t.origin).name}: ${bo.get(t.origin).gives} ${bo.get(t.origin).takes}`, "info"), Bp(v, t, i), t.abyssalStart || (l ? (this.matchLevel(3 + l.stage * 4), this.enterBossTrial(l.stage), this.addLog(`⚔️ Practice: ${zP(l)}. Nothing here counts toward your record.`, "boss")) : t.scenario === "one_ember" ? this.addLog(`${Ml.icon} ${Ml.title}: ${Ml.goal}`, "boss") : t.bossRush && t.maxDepth === 25 ? (this.state.rush = { stage: 0, draft: this.rollRushDraft(0) }, this.addLog("⚔️ Boss Rush: draft a piece of kit, then face the five bosses back to back.", "boss")) : (t.challenges?.includes("iron_expedition") || (this.state.boonOffer = jS(t.seed, t.unlockedBoons ?? [])), this.startFloorBounty(v))), this.syncMeta(), y0(this.state, this.state.currentDepth), !l && !t.abyssalStart && this.events.emit({
+    t.origin && this.addLog(`${bo.get(t.origin).icon} ${bo.get(t.origin).name}: ${bo.get(t.origin).gives} ${bo.get(t.origin).takes}`, "info"), Op(v, t, i), t.abyssalStart || (l ? (this.matchLevel(3 + l.stage * 4), this.enterBossTrial(l.stage), this.addLog(`⚔️ Practice: ${UP(l)}. Nothing here counts toward your record.`, "boss")) : t.scenario === "one_ember" ? this.addLog(`${Il.icon} ${Il.title}: ${Il.goal}`, "boss") : t.bossRush && t.maxDepth === 25 ? (this.state.rush = { stage: 0, draft: this.rollRushDraft(0) }, this.addLog("⚔️ Boss Rush: draft a piece of kit, then face the five bosses back to back.", "boss")) : (t.challenges?.includes("iron_expedition") || (this.state.boonOffer = jS(t.seed, t.unlockedBoons ?? [])), this.startFloorBounty(v))), this.syncMeta(), y0(this.state, this.state.currentDepth), !l && !t.abyssalStart && this.events.emit({
       type: "region_enter",
       region: "sewers",
       depth: 1,
@@ -30288,17 +30297,17 @@ class Ms {
       l.category === "wand" && (l.charges = l.maxCharges), this.addItemToInventory(l), this.identifyTemplate(i);
     }
     for (n.gold += 250, this.matchLevel(20); n.talentPoints > 6; ) {
-      const i = uA(n, xg.map((r) => r.id)).filter((r) => !tu(r) && !nu(r)).sort((r, l) => Wk(n, r) - Wk(n, l))[0];
+      const i = uA(n, Jh.map((r) => r.id)).filter((r) => !nu(r) && !su(r)).sort((r, l) => Wk(n, r) - Wk(n, l))[0];
       if (!i || !Jx(n, i)) break;
     }
-    n.pendingLevelUpChoices = this.generateLevelUpChoices(), this.recalcHeroDerived(), n.hp = n.maxHp, n.relicOffer = Xf(this.state.config.seed, 26, [], Wd(this.state.config.unlockedRelics)), this.state.abyssalContract = np(this.state.config.seed, 26, n, { envKills: this.state.envKills, darkKills: this.state.darkKills });
+    n.pendingLevelUpChoices = this.generateLevelUpChoices(), this.recalcHeroDerived(), n.hp = n.maxHp, n.relicOffer = Zf(this.state.config.seed, 26, [], Od(this.state.config.unlockedRelics)), this.state.abyssalContract = sp(this.state.config.seed, 26, n, { envKills: this.state.envKills, darkKills: this.state.darkKills });
     const o = Tn[t.region];
     this.addLog(`🌀 Standalone Abyssal Descent begins at ${o.name} — Floor 26 (Level 20 draft)!`, "boss"), this.addLog(`🌀 ${this.state.abyssalContract.name}: ${this.state.abyssalContract.desc}`, "loot"), this.events.emit({
       type: "region_enter",
       region: t.region,
       depth: 26,
       title: `Abyssal ${o.name} — Floor 26`,
-      subtitle: cp[t.region],
+      subtitle: dp[t.region],
       chapter: !0
     });
   }
@@ -30335,7 +30344,7 @@ class Ms {
       const o = this.state.hero, i = new Set([...o.inventory, ...Object.values(o.equipment).filter((r) => !!r)].map((r) => r.id));
       o.quickslots = a.map((r) => r && i.has(r) ? r : null);
     }
-    n && (this.state.itemNotes = n), s && (this.state.partialClues = s), this.rng.setState(this.state.rngState), this.scheduler = new Lp(this.state.scheduler), this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1, this.pendingConfirm = null;
+    n && (this.state.itemNotes = n), s && (this.state.partialClues = s), this.rng.setState(this.state.rngState), this.scheduler = new Dp(this.state.scheduler), this.logSeq = (this.state.log[this.state.log.length - 1]?.id ?? 0) + 1, this.pendingConfirm = null;
   }
   exportState() {
     return this.syncMeta(), JSON.parse(JSON.stringify(this.state));
@@ -30398,10 +30407,10 @@ class Ms {
     return Ys(this.state.hero, t, this.evalCtx);
   }
   packCapacity() {
-    return qr(this.state.hero);
+    return Gr(this.state.hero);
   }
   freeSlots() {
-    return Cu(this.state.hero);
+    return Au(this.state.hero);
   }
   getItemDisplayColor(t) {
     const n = this.isItemIdentified(t);
@@ -30463,7 +30472,7 @@ class Ms {
    * (a ring, wand or upgrade scroll, +1 on deeper floors), and the hero gets a hint on arrival.
    */
   applyPityToFloor(t) {
-    this.state.pityDry = _8(t, this.state.pityDry ?? 0, this.state.config.maxDepth, this.rng, () => this.allocId());
+    this.state.pityDry = S8(t, this.state.pityDry ?? 0, this.state.config.maxDepth, this.rng, () => this.allocId());
   }
   /** Who might be waiting on a floor just made (meetings.ts): it depends on the run so far, so the generator can't say. */
   settleMeeting(t) {
@@ -30509,10 +30518,10 @@ class Ms {
     const n = this.state.config.challenges ?? [], s = this.state.config.ascensionLevel ?? 0;
     for (const a of t.enemies)
       s >= 1 && (a.maxHp = Math.round(a.maxHp * 1.1), a.hp = a.maxHp, a.attackSkill = Math.round(a.attackSkill * 1.1)), s >= 4 && a.isBoss && (a.maxHp = Math.round(a.maxHp * 1.3), a.hp = a.maxHp), s >= 3 && !a.isBoss && !a.isElite && t.depth >= 2 && this.rng.chance(0.16) && es(a, this.rng.pick(["vampiric", "explosive", "swift", "shielded"])), a.isBoss && n.includes("badder_bosses") ? (a.maxHp = Math.round(a.maxHp * 1.35), a.hp = a.maxHp, a.maxDmg = Math.round(a.maxDmg * 1.2)) : !a.isBoss && n.includes("hostile_champions") && this.rng.chance(0.2) && (a.isElite = !0, a.name = `Elite ${a.name}`, a.maxHp = Math.round(a.maxHp * 1.4), a.hp = a.maxHp, a.maxDmg = Math.round(a.maxDmg * 1.3), a.accentColor = "#facc15");
-    if (s >= 2 && Tm(t, Pe.buy.ascension), n.includes("lean_markets") && t.shopItems.length) {
+    if (s >= 2 && Cm(t, Pe.buy.ascension), n.includes("lean_markets") && t.shopItems.length) {
       t.shopItems = t.shopItems.slice(0, Math.max(2, Math.ceil(t.shopItems.length / 2)));
       const a = t.merchant?.markup ?? 1;
-      Tm(t, 1.33), t.merchant && (t.merchant.markup = a * 1.33);
+      Cm(t, 1.33), t.merchant && (t.merchant.markup = a * 1.33);
     }
     if (n.includes("volatile_dungeon")) {
       const a = ["fire", "toxic_vent", "chilling", "poison_dart"];
@@ -30553,12 +30562,12 @@ class Ms {
   tossFlare(t, n) {
     if (this.state.status !== "playing") return !1;
     const s = this.state.hero, a = this.getFloor();
-    if (kt(s) < Wl)
-      return this.addLog(`You need at least ${Wl} torch oil to toss a flare.`, "danger"), !1;
+    if (kt(s) < Ol)
+      return this.addLog(`You need at least ${Ol} torch oil to toss a flare.`, "danger"), !1;
     const o = E(a, t, n);
     if (!o || Ft(o.type) || N(s.x, s.y, t, n) > 7 || !st(a, s.x, s.y, t, n, 7))
       return this.addLog("You cannot toss a flare there.", "info"), !1;
-    jt(s, -Wl);
+    jt(s, -Ol);
     const { revealed: i, lured: r } = fi(a, t, n, sS, this.events);
     this.events.emit({ type: "projectile", fromX: s.x, fromY: s.y, toX: t, toY: n, color: "#fb923c" });
     const l = [
@@ -30590,7 +30599,7 @@ class Ms {
   }
   addLog(t, n = "info") {
     const s = { id: this.logSeq++, turn: this.state.turn, text: t, tone: n };
-    this.state.log.push(s), this.state.log.length > h9 && this.state.log.shift(), this.events.emit({ type: "log", entry: s });
+    this.state.log.push(s), this.state.log.length > u9 && this.state.log.shift(), this.events.emit({ type: "log", entry: s });
   }
   initSchedulerForFloor(t) {
     iF(t, this.state.turn - (t.tendedAt ?? this.state.turn), [this.state.hero]), this.scheduler.clear(), this.scheduler.add(this.state.hero.id, this.state.time);
@@ -30600,7 +30609,7 @@ class Ms {
   }
   recomputeFOV() {
     const t = this.getFloor(), n = this.state.hero, s = this.hasChallenge("into_darkness") ? 4 : n.viewDistance, a = te(n.statuses, "blindness") ? 1 : p$(n, s);
-    vH(t, n.x, n.y, a, s), MP(t, n.x, n.y), t.puzzles?.length && e7(this.delveCtx()), t.inscription && !t.inscription.seen && n4(this.delveCtx()), !this.state.rush && jH(t) && this.addLog("🧭 You sense the way down — the stairs are marked on your map.", "info");
+    vH(t, n.x, n.y, a, s), TP(t, n.x, n.y), t.puzzles?.length && t7(this.delveCtx()), t.inscription && !t.inscription.seen && n4(this.delveCtx()), !this.state.rush && jH(t) && this.addLog("🧭 You sense the way down — the stairs are marked on your map.", "info");
     for (const o of t.enemies) {
       if (o.hp <= 0) continue;
       E(t, o.x, o.y)?.visible && !this.state.discoveredEnemies.includes(o.kind) && this.state.discoveredEnemies.push(o.kind);
@@ -30670,7 +30679,7 @@ class Ms {
     for (const m of s.groundItems) {
       if (m.cached || c(m.x, m.y) || n && !n(m.x, m.y)) continue;
       const g = E(s, m.x, m.y);
-      if (!(!Qy(a, m.item) && m.item.templateId !== hc && !m.item.loreId && !d0(a, m.item, this.evalCtx)) && g?.explored && g.type !== y.Chasm && g.type !== y.Lava && o[m.y * r + m.x] && !(m.x === a.x && m.y === a.y)) {
+      if (!(!Qy(a, m.item) && m.item.templateId !== dc && !m.item.loreId && !d0(a, m.item, this.evalCtx)) && g?.explored && g.type !== y.Chasm && g.type !== y.Lava && o[m.y * r + m.x] && !(m.x === a.x && m.y === a.y)) {
         const w = i[m.y * r + m.x] >= 0 ? i[m.y * r + m.x] : 1e3 + N(a.x, a.y, m.x, m.y);
         d.push({ x: m.x, y: m.y, d: w });
       }
@@ -30774,7 +30783,7 @@ class Ms {
       return this.addLog("You are paralyzed and cannot move!", "danger"), this.finishHeroAction(1), !0;
     const i = this.getFloor(), r = s.x + t, l = s.y + n, c = E(i, r, l);
     if (!c) return !1;
-    if (hP(c.type) && !qn(i, s.x, s.y, t, n)) {
+    if (uP(c.type) && !qn(i, s.x, s.y, t, n)) {
       const M = i.mimicDisguises?.findIndex((v) => v.x === r && v.y === l) ?? -1;
       if (M !== -1 && i.mimicDisguises) {
         i.mimicDisguises.splice(M, 1), c.type = y.Floor;
@@ -30788,10 +30797,10 @@ class Ms {
         return Jt(i, r, l, Bn.smash, this.events), v && this.addLog(v, "positive"), this.finishHeroAction(Qa(s)), !0;
       }
       if (c.type !== y.Bookshelf)
-        return this.addLog(uP[c.type] ?? "It blocks the way.", "info"), !1;
+        return this.addLog(fP[c.type] ?? "It blocks the way.", "info"), !1;
     }
     if (c.type === y.Bookshelf && !qn(i, s.x, s.y, t, n)) {
-      const M = d9(i, c, s.x, s.y, this.rng, () => this.allocId());
+      const M = h9(i, c, s.x, s.y, this.rng, () => this.allocId());
       return this.addLog(M === "searched" ? "You already searched this bookshelf." : M === "scroll" ? "You find a scroll among the old books!" : "You search the bookshelf, but find no scroll.", M === "scroll" ? "loot" : "info"), M === "searched" ? !1 : (this.finishHeroAction(1), !0);
     }
     const d = this.getEnemyAt(r, l);
@@ -30828,7 +30837,7 @@ class Ms {
     }
     if (c.type === y.VaultGate) {
       const M = CI(i, r, l, [s]);
-      return M ? (this.consumeInventoryItem(M.key.id, 1), QP({ floor: i, events: this.events, log: (v, T) => this.addLog(v, T) }, r, l), this.finishHeroAction(1), !0) : (this.addLog(Du(i, r, l), "info"), !1);
+      return M ? (this.consumeInventoryItem(M.key.id, 1), JP({ floor: i, events: this.events, log: (v, T) => this.addLog(v, T) }, r, l), this.finishHeroAction(1), !0) : (this.addLog(Eu(i, r, l), "info"), !1);
     }
     if (c.type === y.PylonActive)
       return c.type = y.Floor, this.events.emit({ type: "explosion", x: r, y: l, radius: 1, color: "#facc15" }), this.addLog("⚡ You shatter the charged pylon! What it was feeding goes without.", "boss"), this.finishHeroAction(Qa(s)), !0;
@@ -30845,10 +30854,10 @@ class Ms {
       return this.addLog("The exit is sealed by the Mire Sovereign. Defeat it first!", "boss"), !1;
     const h = i.barrels?.find((M) => M.intact && M.x === r && M.y === l);
     if (h)
-      return this.events.emit({ type: "kick", actorId: s.id, x: r, y: l, dx: t, dy: n }), pP(this.barrelCtx(), h, t, n), this.finishHeroAction(1), !0;
+      return this.events.emit({ type: "kick", actorId: s.id, x: r, y: l, dx: t, dy: n }), mP(this.barrelCtx(), h, t, n), this.finishHeroAction(1), !0;
     if (c.type === y.Wall && i.inscription && s4(this.delveCtx(), s, r, l))
       return this.finishHeroAction(1), !0;
-    if (c.type === y.Wall && s.inventory.some((M) => M.templateId === "pickaxe") && kr(i, r, l, this.events, (M, v) => this.addLog(M, v)))
+    if (c.type === y.Wall && s.inventory.some((M) => M.templateId === "pickaxe") && wr(i, r, l, this.events, (M, v) => this.addLog(M, v)))
       return this.finishHeroAction(1), !0;
     const u = i.stations?.find((M) => !M.used && M.x === r && M.y === l);
     if (u && u.id !== this.steppingPast)
@@ -30936,20 +30945,20 @@ class Ms {
     const b = s.x, x = s.y, I = E(i, b, x);
     if (I?.type === y.CollapsingBridge) {
       I.type = y.Chasm;
-      const M = XP(i, r, l);
+      const M = ZP(i, r, l);
       I.type = y.CollapsingBridge, M ? (i.crackingBridges || (i.crackingBridges = []), i.crackingBridges.push({ x: b, y: x }), this.addLog("The wooden bridge planks crack behind you!", "danger")) : this.addLog("The bridge creaks, but holds under your weight.", "info");
     }
-    if (EP(i, s.x, s.y, Ve(s) === "bright"), s.x = r, s.y = l, s.facingX = t, s.facingY = n, s.momentum = o ? a + 1 : 1, s.momentumDir = { dx: t, dy: n }, CP(s, i, r, l) && this.addLog("🍄 A puff-shroom bursts underfoot: its spores cloud your flame for a while.", "info"), c.type === y.LeverOff && w0(this.delveCtx(), r, l), c.type === y.DoorClosed) {
+    if (RP(i, s.x, s.y, Ve(s) === "bright"), s.x = r, s.y = l, s.facingX = t, s.facingY = n, s.momentum = o ? a + 1 : 1, s.momentumDir = { dx: t, dy: n }, AP(s, i, r, l) && this.addLog("🍄 A puff-shroom bursts underfoot: its spores cloud your flame for a while.", "info"), c.type === y.LeverOff && w0(this.delveCtx(), r, l), c.type === y.DoorClosed) {
       c.type = y.DoorOpen, this.events.emit({ type: "door_toggled", x: r, y: l, open: !0 });
       const M = s.talents.shadow_step ?? 0, v = s.sneaking ? M > 0 ? 1 : 2 : 4;
       Zo(i, r, l, v, this.events);
     } else {
       let M = 2;
-      s.sneaking ? M = 0 : s.equipment.armor && (s.equipment.armor.strReq ?? 10) > $a(s) ? M = 3 : Sr(s.equipment.armor) === "lightfoot" ? M = 0 : (s.heroClass === "rogue" || s.equipment.armor?.glyph === "camouflage") && (M = 1), M > 0 && Zo(i, r, l, M, this.events);
+      s.sneaking ? M = 0 : s.equipment.armor && (s.equipment.armor.strReq ?? 10) > $a(s) ? M = 3 : _r(s.equipment.armor) === "lightfoot" ? M = 0 : (s.heroClass === "rogue" || s.equipment.armor?.glyph === "camouflage") && (M = 1), M > 0 && Zo(i, r, l, M, this.events);
     }
     if (c.type === y.HighGrass && !S) {
-      if (c.type = y.Grass, s.equipment.armor?.glyph === "camouflage" && Q(s.statuses, "invisibility", 4, 1, "camouflage"), s.subclass === "warden" && Q(s.statuses, "barkskin", 6, 2 + s.level, "warden"), ur(s).some((M) => M.id === "overgrowth_ward") && (Q(s.statuses, "barkskin", 4, 2, "overgrowth"), s.hp < s.maxHp && (s.hp = Math.min(s.maxHp, s.hp + 1), this.events.emit({ type: "heal", targetId: s.id, amount: 1, x: r, y: l }))), s.heroClass === "huntress" && oh(s, "iron_will") > 0) {
-        const M = oh(s, "iron_will") * 2;
+      if (c.type = y.Grass, s.equipment.armor?.glyph === "camouflage" && Q(s.statuses, "invisibility", 4, 1, "camouflage"), s.subclass === "warden" && Q(s.statuses, "barkskin", 6, 2 + s.level, "warden"), hr(s).some((M) => M.id === "overgrowth_ward") && (Q(s.statuses, "barkskin", 4, 2, "overgrowth"), s.hp < s.maxHp && (s.hp = Math.min(s.maxHp, s.hp + 1), this.events.emit({ type: "heal", targetId: s.id, amount: 1, x: r, y: l }))), s.heroClass === "huntress" && ah(s, "iron_will") > 0) {
+        const M = ah(s, "iron_will") * 2;
         s.shield = Math.min(Math.max(s.maxShield, M * 2), s.shield + M);
       }
       if (this.rng.chance(s.subclass === "warden" ? 0.45 : 0.28))
@@ -31008,7 +31017,7 @@ class Ms {
         }
       }
     }
-    return !S && (c.type === y.TrapHidden || c.type === y.TrapRevealed) && Gd(i, r, l, { isHero: !0 }, s, this.rng, this.events, this.makeEnvCallbacks()), c.type === y.Water && (Mt(s.statuses, "corrosion") && this.addLog("The sewer water washes the clinging acid off you!", "positive"), Mt(s.statuses, "burning") && this.addLog("The water extinguishes the flames!", "positive")), this.passiveSpot(), i.branch?.subFloor === 2 && !i.branch.relicClaimed && i.branch.relicPos?.x === this.state.hero.x && i.branch.relicPos?.y === this.state.hero.y && this.claimBranchRelic(), Ix(this.delveCtx()), this.tickChallengeSeals(i), this.finishHeroAction(Io(s)), !0;
+    return !S && (c.type === y.TrapHidden || c.type === y.TrapRevealed) && Pd(i, r, l, { isHero: !0 }, s, this.rng, this.events, this.makeEnvCallbacks()), c.type === y.Water && (Mt(s.statuses, "corrosion") && this.addLog("The sewer water washes the clinging acid off you!", "positive"), Mt(s.statuses, "burning") && this.addLog("The water extinguishes the flames!", "positive")), this.passiveSpot(), i.branch?.subFloor === 2 && !i.branch.relicClaimed && i.branch.relicPos?.x === this.state.hero.x && i.branch.relicPos?.y === this.state.hero.y && this.claimBranchRelic(), Ix(this.delveCtx()), this.tickChallengeSeals(i), this.finishHeroAction(Io(s)), !0;
   }
   /**
    * Shove an enemy one tile along (dx, dy) (#2585 item 10): into a wall or another foe for a small slam, into a chasm
@@ -31030,7 +31039,7 @@ class Ms {
       heroAt: (r, l) => this.state.hero.x === r && this.state.hero.y === l,
       hurt: (r, l, c) => this.applyDamageToEnemy(r, l, c, !1),
       springTrap: (r, l, c) => {
-        Gd(i, l, c, { isHero: !1, enemy: r }, this.state.hero, this.rng, this.events, this.makeEnvCallbacks()), r.hp <= 0 && i.enemies.includes(r) && this.applyDamageToEnemy(r, 0, "trap", !1);
+        Pd(i, l, c, { isHero: !1, enemy: r }, this.state.hero, this.rng, this.events, this.makeEnvCallbacks()), r.hp <= 0 && i.enemies.includes(r) && this.applyDamageToEnemy(r, 0, "trap", !1);
       }
     }, t, n, s);
   }
@@ -31053,7 +31062,7 @@ class Ms {
   /** Open doors next to the hero that nothing stands in (#2585 item 4). */
   getClosableDoors() {
     const t = this.state.hero;
-    return m8(this.getFloor(), t.x, t.y, (n, s) => !!this.getEnemyAt(n, s));
+    return g8(this.getFloor(), t.x, t.y, (n, s) => !!this.getEnemyAt(n, s));
   }
   /**
    * Close Door (#2585 item 4): shuts every clear open door next to the hero in one turn. A closed door blocks sight
@@ -31065,7 +31074,7 @@ class Ms {
     if (t.length === 0)
       return this.addLog("There is no open door next to you that can be shut.", "info"), !1;
     const n = this.getFloor();
-    k8(n, t, this.events);
+    b8(n, t, this.events);
     const s = this.state.hero;
     return Zo(n, s.x, s.y, s.sneaking ? 1 : 3, this.events), this.addLog(t.length === 1 ? "🚪 You pull the door shut." : `🚪 You pull ${t.length} doors shut.`, "info"), this.recomputeFOV(), this.finishHeroAction(1), !0;
   }
@@ -31119,7 +31128,7 @@ class Ms {
   /** Health rest reaches by torchlight alone (the tick on the health gauge). */
   restsTo() {
     const t = this.restRule();
-    return t === null ? this.state.hero.maxHp : Mc(this.getFloor(), this.state.hero, t);
+    return t === null ? this.state.hero.maxHp : Ic(this.getFloor(), this.state.hero, t);
   }
   /** How far rest would mend the hero on this spot, and what holds it there (HUD, rest button, bots). */
   mendHere() {
@@ -31162,7 +31171,7 @@ class Ms {
   }
   /** #2599: ease a shut door ajar, or push an ajar one to. Shots pass the gap; sight only straight through it. */
   toggleDoorAjar(t, n) {
-    return this.state.status !== "playing" || !w8(this.getFloor(), this.state.hero, t, n, this.events, (s) => this.addLog(`🚪 You ${s}`, "info")) ? !1 : (this.recomputeFOV(), this.finishHeroAction(1), !0);
+    return this.state.status !== "playing" || !k8(this.getFloor(), this.state.hero, t, n, this.events, (s) => this.addLog(`🚪 You ${s}`, "info")) ? !1 : (this.recomputeFOV(), this.finishHeroAction(1), !0);
   }
   /** #2593: spend a turn setting your feet toward the nearest foe; the next blow from that side lands softer. */
   brace() {
@@ -31172,7 +31181,7 @@ class Ms {
   }
   /** #2603, #2604: answer the preparation on offer ('' turns it down). Free. */
   choosePrep(t) {
-    return this.state.status !== "playing" || !c9(
+    return this.state.status !== "playing" || !d9(
       {
         floor: this.getFloor(),
         hero: this.state.hero,
@@ -31218,12 +31227,12 @@ class Ms {
   inspectTile(t, n) {
     const s = this.getFloor(), a = E(s, t, n);
     if (!a || !a.explored) return null;
-    const o = t4(s, t, n) ?? JP(s, t, n) ?? LH(s, t, n);
+    const o = t4(s, t, n) ?? e7(s, t, n) ?? LH(s, t, n);
     if (o && !(a.visible && this.getEnemyAt(t, n))) return o;
     if (a.visible) {
       const h = this.getEnemyAt(t, n);
       if (h) {
-        const S = Rm(s, this.state.hero, h);
+        const S = Nm(s, this.state.hero, h);
         return {
           title: `${h.name}${h.isBoss ? " (BOSS)" : ""}`,
           detail: h.description,
@@ -31250,7 +31259,7 @@ class Ms {
             return b === "windup" || b === "recover" ? b : void 0;
           })(),
           enemyMove: (() => {
-            const b = h.isAlly ? void 0 : ku(h.kind);
+            const b = h.isAlly ? void 0 : bu(h.kind);
             return b && b.counter ? `${b.icon} ${b.name}: ${b.text} ${b.counter}` : void 0;
           })(),
           ...(() => {
@@ -31313,7 +31322,7 @@ class Ms {
       return {
         title: this.getDisplayName(r.item),
         detail: this.isItemIdentified(r.item) ? r.item.description : "Unidentified item on the floor.",
-        groundCompare: SW(this.state.hero, r.item, this.evalCtx)
+        groundCompare: IW(this.state.hero, r.item, this.evalCtx)
       };
     const l = {
       [y.Water]: ["Water", "Extinguishes burning and washes off Clinging Acid. Amplifies Frost & Lightning: a charge runs through the whole pool, and frost turns it to ice."],
@@ -31324,7 +31333,7 @@ class Ms {
       [y.DoorLocked]: ["Locked Iron Door", "Requires an Iron Key found elsewhere on this floor."],
       [y.Barricade]: ["Wooden Barricade", "Blocks a hidden vault. Burn it with a Potion of Liquid Flame or a Wand of Cinders, blast it, or break it with a mace or greataxe."],
       [y.SealedDoor]: (() => {
-        const h = this.getChallengeAtSeal(t, n), u = h ? id[h.kind] : null;
+        const h = this.getChallengeAtSeal(t, n), u = h ? od[h.kind] : null;
         return !h || !u ? ["Rune Seal", "A glowing seal bars the way."] : h.accepted ? [`${u.icon} ${u.name} (sealed)`, "The seal holds until the champion falls."] : [`${u.icon} ${u.name}`, `Optional. Risk: ${u.risk} Reward: ${h.rewardItem ? this.getDisplayName(h.rewardItem) : u.reward} Bump the seal to decide.`];
       })(),
       [y.Chasm]: ["Deep Chasm", "Impassable without Levitation — or jump down to drop to the next floor."],
@@ -31346,7 +31355,7 @@ class Ms {
       [y.PuffShroom]: ["Puff-Shroom", "Stepping on it bursts a cloud of spores that dims your light."],
       [y.Ledge]: ["Raised Ledge", "A foe shoved off it takes a fall."],
       [y.Basin]: ["Sunken Basin", "A foe shoved into it is stuck for a couple of turns."]
-    }, c = a.visible ? X7(a) : null;
+    }, c = a.visible ? Z7(a) : null;
     if (c) return c;
     const d = l[a.type];
     return d ? { title: d[0], detail: d[1] } : null;
@@ -31454,7 +31463,7 @@ class Ms {
     const t = this.getFloor(), n = this.state.hero, s = E(t, n.x, n.y);
     if (!s) return !1;
     if (s.type === y.StairsDown) {
-      if (this.state.config.scenario === "one_ember" && t.depth >= Ml.goalDepth)
+      if (this.state.config.scenario === "one_ember" && t.depth >= Il.goalDepth)
         return this.state.status = "victory", this.addLog(`🏆 Out, with ${Math.ceil(kt(n))} oil to spare.`, "boss"), this.syncMeta(), this.events.emit({ type: "state_updated" }), !0;
       if (t.depth >= this.state.config.maxDepth)
         return t.depth % 5 === 0 && !t.bossDefeated ? (this.addLog("Defeat the floor boss before descending further!", "boss"), !1) : (this.addLog("You conquered the dungeon depths!", "boss"), this.conclude("leave"), !0);
@@ -31484,7 +31493,7 @@ class Ms {
       let l = "";
       if (r) {
         const g = this.floorSeed(o), w = this.takeAheadFloor(o, i) ?? this.generateNext(o, i);
-        this.applyChallengesToFloor(w), this.applyPityToFloor(w), this.settleMeeting(w), i && this.makePerilous(w, !t.regionExit), t.regionExit && (l = FR(w, i, g, () => this.allocId())), Bp(w, this.state.config, () => this.allocId()), this.state.floors[o] = w, this.state.rush || this.startFloorBounty(w), this.state.config.endless && o > 25 && (this.state.abyssalContract = np(this.state.config.seed, o, n, { envKills: this.state.envKills, darkKills: this.state.darkKills }), this.addLog(`🌀 ${this.state.abyssalContract.name}: ${this.state.abyssalContract.desc}`, "boss"));
+        this.applyChallengesToFloor(w), this.applyPityToFloor(w), this.settleMeeting(w), i && this.makePerilous(w, !t.regionExit), t.regionExit && (l = FR(w, i, g, () => this.allocId())), Op(w, this.state.config, () => this.allocId()), this.state.floors[o] = w, this.state.rush || this.startFloorBounty(w), this.state.config.endless && o > 25 && (this.state.abyssalContract = sp(this.state.config.seed, o, n, { envKills: this.state.envKills, darkKills: this.state.darkKills }), this.addLog(`🌀 ${this.state.abyssalContract.name}: ${this.state.abyssalContract.desc}`, "boss"));
       } else this.state.bounty && this.state.bounty.depth !== o && (this.state.bounty = null);
       this.setCurrentDepth(o);
       const c = this.state.floors[o];
@@ -31518,9 +31527,9 @@ class Ms {
         region: d,
         depth: o,
         title: `${o > 25 ? `Abyssal ${h.name}` : h.name} — Floor ${o}`,
-        subtitle: c.modifier ? `${Bs[c.modifier].icon} ${Bs[c.modifier].name}` : cp[d],
+        subtitle: c.modifier ? `${Bs[c.modifier].icon} ${Bs[c.modifier].name}` : dp[d],
         chapter: !0
-      }), bh(this.state.config.maxDepth) && !this.state.config.endless && !this.state.config.bossRush)) {
+      }), kh(this.state.config.maxDepth) && !this.state.config.endless && !this.state.config.bossRush)) {
         const g = X6(this.state, this.state.visitedRegions.length - 1);
         g && this.addLog(g, "info");
       }
@@ -31573,7 +31582,7 @@ class Ms {
     if (s.inventory[a].locked)
       return this.addLog(`${this.getDisplayName(s.inventory[a])} is locked: unlock it to drop it.`, "info"), !1;
     const [o] = s.inventory.splice(a, 1);
-    return g8(this.getFloor(), s, o, n, this.getDisplayName(o)), this.addLog(n ? `Stashed ${this.getDisplayName(o)}. The spot is on your map.` : `Dropped ${this.getDisplayName(o)}.`, "info"), this.finishHeroAction(1), !0;
+    return y8(this.getFloor(), s, o, n, this.getDisplayName(o)), this.addLog(n ? `Stashed ${this.getDisplayName(o)}. The spot is on your map.` : `Dropped ${this.getDisplayName(o)}.`, "info"), this.finishHeroAction(1), !0;
   }
   useItem(t, n) {
     return this.state.status !== "playing" ? !1 : this.keepStanceIfRefused(() => this.applyItem(t, n));
@@ -31583,7 +31592,7 @@ class Ms {
     s.shieldUp = !1, s.momentum = 0;
     const a = en(s).find((r) => r.id === t && ks(r)), o = a ?? s.inventory.find((r) => r.id === t);
     if (!o) return !1;
-    if (!a && Rr(o, s.threeSlots).length)
+    if (!a && Er(o, s.threeSlots).length)
       return this.equipItem(t);
     if (this.confirmDangers && o.category === "potion") {
       const r = o.identified || this.state.identifiedTemplates.includes(o.templateId), l = this.getFloor().enemies.some(
@@ -31601,10 +31610,10 @@ class Ms {
     if (i === "used")
       return this.finishHeroAction(1), !0;
     if (o.category === "fuel")
-      return this.consumeInventoryItem(t, 1), s.itemsUsed++, this.events.emit({ type: "gesture", actorId: s.id, kind: "pour", x: s.x, y: s.y, color: o.color }), tP(s, o, (r, l) => this.addLog(r, l), this.hasChallenge("on_diet") ? 0.5 : 1), this.recomputeFOV(), this.finishHeroAction(1), !0;
+      return this.consumeInventoryItem(t, 1), s.itemsUsed++, this.events.emit({ type: "gesture", actorId: s.id, kind: "pour", x: s.x, y: s.y, color: o.color }), nP(s, o, (r, l) => this.addLog(r, l), this.hasChallenge("on_diet") ? 0.5 : 1), this.recomputeFOV(), this.finishHeroAction(1), !0;
     if (o.category === "food") {
       this.consumeInventoryItem(t, 1), s.itemsUsed++;
-      const r = nP(s, o, this.rng, this.events, (l, c) => this.addLog(l, c), this.hasChallenge("on_diet") ? 0.5 : 1);
+      const r = sP(s, o, this.rng, this.events, (l, c) => this.addLog(l, c), this.hasChallenge("on_diet") ? 0.5 : 1);
       return this.finishHeroAction(r), !0;
     }
     return o.category === "potion" ? this.drinkPotion(o) : o.category === "scroll" ? this.readScroll(o, n) : o.category === "seed" ? (this.consumeInventoryItem(t, 1), s.itemsUsed++, FF(this.getFloor(), s, o.templateId, this.events, (r, l) => this.addLog(r, l)), bn(this.gearCtx(), s, "sow"), this.finishHeroAction(1), !0) : !1;
@@ -31620,7 +31629,7 @@ class Ms {
     let c = a.x, d = a.y, h;
     for (let w = 1; w < l.length; w++) {
       const k = l[w], S = E(o, k.x, k.y);
-      if (!S || $l(S)) break;
+      if (!S || Al(S)) break;
       c = k.x, d = k.y;
       const b = this.getEnemyAt(k.x, k.y);
       if (b) {
@@ -31652,10 +31661,10 @@ class Ms {
       hurt: (w, k, S) => this.applyDamageToEnemy(w, k, S, !1),
       alertFloor: (w, k) => this.alertFloor(w, k)
     };
-    if (u.category === "potion" && this.identifyTemplate(u.templateId), rP(f, u, c, d))
+    if (u.category === "potion" && this.identifyTemplate(u.templateId), lP(f, u, c, d))
       return u.templateId.startsWith("oil_flask") && a.itemsUsed++, this.finishHeroAction(1), !0;
     if (u.category === "potion")
-      return u.templateId === "potion_liquid_flame" ? (En(o, c, d, 1), this.events.emit({ type: "explosion", x: c, y: d, radius: 1, color: "#f97316" }), this.addLog("The Potion of Liquid Flame shatters into roaring fire!", "combat")) : u.templateId === "potion_toxic_gas" ? (So(o, c, d, 1, 8), this.events.emit({ type: "explosion", x: c, y: d, radius: 1, color: "#22c55e" }), this.addLog("A cloud of lethal toxic gas billows from the shattered flask!", "combat")) : u.templateId === "potion_frost" ? (nc(o, c, d, 1, a, this.events), this.addLog("Freezing mist erupts from the shattered Potion of Frost!", "combat")) : G4(o, u.templateId, c, d, this.events, (w, k) => this.addLog(w, k)) || this.addLog(`The ${u.name} shatters harmlessly on the stone floor.`, "info"), this.finishHeroAction(1), !0;
+      return u.templateId === "potion_liquid_flame" ? (En(o, c, d, 1), this.events.emit({ type: "explosion", x: c, y: d, radius: 1, color: "#f97316" }), this.addLog("The Potion of Liquid Flame shatters into roaring fire!", "combat")) : u.templateId === "potion_toxic_gas" ? (So(o, c, d, 1, 8), this.events.emit({ type: "explosion", x: c, y: d, radius: 1, color: "#22c55e" }), this.addLog("A cloud of lethal toxic gas billows from the shattered flask!", "combat")) : u.templateId === "potion_frost" ? (tc(o, c, d, 1, a, this.events), this.addLog("Freezing mist erupts from the shattered Potion of Frost!", "combat")) : G4(o, u.templateId, c, d, this.events, (w, k) => this.addLog(w, k)) || this.addLog(`The ${u.name} shatters harmlessly on the stone floor.`, "info"), this.finishHeroAction(1), !0;
     if (u.category === "seed") {
       const w = HF(o, a, u.templateId, c, d, this.events, (S, b) => this.addLog(S, b));
       w === null && this.dropThrown(c, d, u) && this.addLog(`The ${u.name} lands on the floor.`, "info"), w !== null && bn(this.gearCtx(), a, "sow");
@@ -31665,7 +31674,7 @@ class Ms {
       return a.itemsUsed++, this.finishHeroAction(1), !0;
     }
     if (u.templateId === "smoke_bomb") {
-      const w = oP(o, a, c, d, this.events);
+      const w = iP(o, a, c, d, this.events);
       return this.addLog(
         `💨 Smoke Bomb bursts! You vanish for ${kI} turns${w > 0 ? ` and ${w === 1 ? "your pursuer loses" : `${w} pursuers lose`} the trail` : ""}. Slip away!`,
         "positive"
@@ -31680,7 +31689,7 @@ class Ms {
       return this.finishHeroAction(1), !0;
     }
     if (h) {
-      const w = h.aiState === "sleeping" || !h.alerted || te(a.statuses, "invisibility"), k = Nm(a, h, this.rng, {
+      const w = h.aiState === "sleeping" || !h.alerted || te(a.statuses, "invisibility"), k = jm(a, h, this.rng, {
         surprise: w,
         thrownItem: u.category === "thrown" ? u : void 0,
         floor: o
@@ -31698,17 +31707,17 @@ class Ms {
         y: h.y
       }), k.hit) {
         const S = Nx(this.getFloor(), h, a, u, this.shieldBlock(h, k.damage), (b, x) => this.addLog(b, x));
-        this.applyDamageToEnemy(h, S, u.name, !1), lP(f, u, h, k.damage) || this.addLog(
+        this.applyDamageToEnemy(h, S, u.name, !1), cP(f, u, h, k.damage) || this.addLog(
           `Your ${u.name} strikes ${h.name} for ${S} damage${k.surprise ? " (surprise!)" : ""}!`,
           "combat"
-        ), cP.has(u.templateId) && h.hp > 0 && this.pushEnemy(h, Math.sign(h.x - a.x), Math.sign(h.y - a.y), `Your ${u.name}`);
+        ), dP.has(u.templateId) && h.hp > 0 && this.pushEnemy(h, Math.sign(h.x - a.x), Math.sign(h.y - a.y), `Your ${u.name}`);
       } else
         this.addLog(`Your ${u.name} misses ${h.name}.`, "info");
       h.aiState = "hunting", h.targetX = a.x, h.targetY = a.y, h.alerted = !0;
     }
     this.dropThrown(c, d, u);
     const g = E(o, c, d);
-    return g && (g.type === y.TrapHidden || g.type === y.TrapRevealed) && Gd(o, c, d, { isHero: !1 }, a, this.rng, this.events, this.makeEnvCallbacks()), this.finishHeroAction(1), !0;
+    return g && (g.type === y.TrapHidden || g.type === y.TrapRevealed) && Pd(o, c, d, { isHero: !1 }, a, this.rng, this.events, this.makeEnvCallbacks()), this.finishHeroAction(1), !0;
   }
   brewRecipe(t) {
     if (this.state.status !== "playing") return !1;
@@ -31744,7 +31753,7 @@ class Ms {
    */
   buyShopItem(t, n, s) {
     if (this.state.status !== "playing" || !this.isInShop()) return !1;
-    const a = this.state.hero, o = kW(a, this.getFloor(), t, a.gold, n, s);
+    const a = this.state.hero, o = bW(a, this.getFloor(), t, a.gold, n, s);
     if (!o.ok)
       return this.addLog(o.reason, "info"), !1;
     const { ware: i, pay: r, traded: l } = o.value;
@@ -31768,13 +31777,13 @@ class Ms {
   }
   /** What the merchant here will do for gold, with prices (empty away from a shop). */
   getShopServices() {
-    return this.isInShop() ? YW(this.state.hero, this.getFloor(), (t) => this.isItemIdentified(t)) : [];
+    return this.isInShop() ? zW(this.state.hero, this.getFloor(), (t) => this.isItemIdentified(t)) : [];
   }
   /** Pay the merchant for a service. The request carries the price the player saw; a changed price is refused. */
   useShopService(t) {
     if (this.state.status !== "playing" || !this.isInShop()) return !1;
-    const n = this.state.hero, s = UW(this.serviceCtx(), this.getFloor(), n.gold, t);
-    return s.ok ? (n.gold -= s.value.paid, s.value.upgraded && Il(this.state, "upgrades"), this.afterTrade("service", s.value.paid), !0) : (this.addLog(s.reason, "info"), !1);
+    const n = this.state.hero, s = VW(this.serviceCtx(), this.getFloor(), n.gold, t);
+    return s.ok ? (n.gold -= s.value.paid, s.value.upgraded && Sl(this.state, "upgrades"), this.afterTrade("service", s.value.paid), !0) : (this.addLog(s.reason, "info"), !1);
   }
   /** First step into a merchant's room: they speak up, once. */
   meetMerchant() {
@@ -31793,7 +31802,7 @@ class Ms {
   /** Sell an unequipped inventory item back to the shopkeeper for half value (#2565). */
   sellInventoryItem(t) {
     if (this.state.status !== "playing" || !this.isInShop()) return !1;
-    const n = this.state.hero, s = yW(n, this.getFloor(), t);
+    const n = this.state.hero, s = wW(n, this.getFloor(), t);
     return s.ok ? (n.gold += s.value.price, this.addLog(`Sold ${this.getDisplayName(s.value.item)} to the merchant for ${s.value.price}g.`, "loot"), this.afterTrade("sell", s.value.price), !0) : !1;
   }
   /**
@@ -31802,7 +31811,7 @@ class Ms {
    */
   sellItems(t, n = !0) {
     if (this.state.status !== "playing" || !this.isInShop()) return { ok: !1, total: 0, reason: "No merchant here." };
-    const s = this.state.hero, a = gW(s, this.getFloor(), t, this.evalCtx, n);
+    const s = this.state.hero, a = yW(s, this.getFloor(), t, this.evalCtx, n);
     if (!a.ok) return { ok: !1, total: 0, reason: a.reason };
     s.gold += a.value.total;
     const o = a.value.lines.length;
@@ -31811,18 +31820,18 @@ class Ms {
   /** Buy back something sold to this floor's merchant, at the price it fetched. */
   buyBackItem(t) {
     if (this.state.status !== "playing" || !this.isInShop()) return !1;
-    const n = this.state.hero, s = bW(n, this.getFloor(), t, n.gold);
+    const n = this.state.hero, s = xW(n, this.getFloor(), t, n.gold);
     return s.ok ? (n.gold -= s.value.price, this.addLog(`Bought back ${this.getDisplayName(s.value.item)} for ${s.value.price}g.`, "loot"), this.afterTrade("buy", s.value.price), !0) : (this.addLog(s.reason, "info"), !1);
   }
   /** Break items down anywhere for 40% of their sale price (a free action). */
   salvageItems(t) {
     if (this.state.status !== "playing") return { ok: !1, gold: 0 };
-    const n = this.state.hero, s = xW(n, t);
+    const n = this.state.hero, s = vW(n, t);
     if (!s.ok) return { ok: !1, gold: 0, reason: s.reason };
     n.gold += s.value.gold;
     let a = 0, o = 0;
     for (const l of s.value.items) {
-      const c = Ap(n, l);
+      const c = $p(n, l);
       a += c.scrap, o += c.arcaneDust;
     }
     const i = s.value.items.length, r = a || o ? ` (${[a ? `+${a} Scrap` : "", o ? `+${o} Dust` : ""].filter(Boolean).join(", ")})` : "";
@@ -31831,19 +31840,19 @@ class Ms {
   /** Choose which wand gathers charge (#2795). Free, but not with a foe awake in sight. */
   attuneWand(t) {
     if (this.state.status !== "playing" || this.getFloor().plainSenses) return !1;
-    const n = this.state.hero, s = n8(n, t, this.getVisibleEnemies());
-    return s ? (this.addLog(s, "info"), !1) : (s8(n, t), this.addLog(`You attune to ${this.getDisplayName(n.inventory.find((a) => a.id === t))}. It gathers charge as you go.`, "info"), this.events.emit({ type: "state_updated" }), !0);
+    const n = this.state.hero, s = s8(n, t, this.getVisibleEnemies());
+    return s ? (this.addLog(s, "info"), !1) : (a8(n, t), this.addLog(`You attune to ${this.getDisplayName(n.inventory.find((a) => a.id === t))}. It gathers charge as you go.`, "info"), this.events.emit({ type: "state_updated" }), !0);
   }
   setItemMark(t, n, s) {
     const a = this.state.hero, o = Is(a, t);
-    return !o || !aW(o, n, s) ? !1 : (this.events.emit({ type: "state_updated" }), !0);
+    return !o || !oW(o, n, s) ? !1 : (this.events.emit({ type: "state_updated" }), !0);
   }
   setAutoSalvage(t) {
-    this.state.hero.autoSalvage = cW(t), this.events.emit({ type: "state_updated" });
+    this.state.hero.autoSalvage = dW(t), this.events.emit({ type: "state_updated" });
   }
   /** #55: Configure smart auto-pickup filters. */
   setAutoPickup(t) {
-    this.state.hero.autoPickup = dW(t), this.events.emit({ type: "state_updated" });
+    this.state.hero.autoPickup = hW(t), this.events.emit({ type: "state_updated" });
   }
   /** #55: Manually pick up a ground item under the hero (when auto-pickup skipped or prompted). */
   pickupGroundItem(t) {
@@ -31863,7 +31872,7 @@ class Ms {
       return this.tookPart(o.item, i.taken, s.x, s.y), this.events.emit({ type: "state_updated" }), !0;
     if (i.kind === "full")
       return this.addLog(`🎒 ${ri(s, o.item)}`, "info"), this.events.emit({ type: "pack_full", x: s.x, y: s.y, itemId: o.item.id, itemName: this.getDisplayName(o.item) }), !1;
-    n.groundItems.splice(a, 1), y8(n, o);
+    n.groundItems.splice(a, 1), w8(n, o);
     const r = this.getDisplayName(o.item);
     return this.events.emit({ type: "item_pickup", x: s.x, y: s.y, itemName: r, rarity: ct(gt(o.item)) }), this.recordFind(o.item), this.addLog(`Picked up ${r}${o.item.quantity > 1 ? ` x${o.item.quantity}` : ""}.`, "loot"), this.events.emit({ type: "state_updated" }), !0;
   }
@@ -31874,7 +31883,7 @@ class Ms {
     return !!(s && Is(this.state.hero, n) && this.infuseWith(s, n));
   }
   infuseWith(t, n) {
-    const s = IW({
+    const s = MW({
       hero: this.state.hero,
       events: this.events,
       endless: !!this.state.config.endless,
@@ -31888,23 +31897,23 @@ class Ms {
   /** #53: Merchant reputation & loyalty discount. */
   getMerchantReputation() {
     const t = this.state.merchantReputation ?? 0;
-    return { reputation: t, discountPct: Math.round(ic(t) * 100) };
+    return { reputation: t, discountPct: Math.round(oc(t) * 100) };
   }
   gainMerchantReputation(t) {
     const n = (this.state.merchantReputation ?? 0) + 1;
     this.state.merchantReputation = n, Ob(this.getFloor(), n);
-    const s = Math.round(ic(n) * 100);
+    const s = Math.round(oc(n) * 100);
     this.addLog(`🤝 Merchant reputation +1 for ${t} (${s}% loyalty discount).`, "positive");
   }
   /** #56: Save current weapon + offhand/ring to loadout slot 0 or 1. */
   saveLoadout(t, n) {
-    const s = AW(this.state.hero, t, n);
+    const s = $W(this.state.hero, t, n);
     return this.addLog(`⚔️ Saved Loadout ${t + 1} (${s.name}).`, "info"), this.events.emit({ type: "state_updated" }), !0;
   }
   /** #56: Quick-swap between saved loadout presets. */
   quickSwapLoadout(t) {
     if (this.state.status !== "playing") return !1;
-    const n = $W(this.state.hero, t);
+    const n = LW(this.state.hero, t);
     if (!n.ok)
       return this.addLog(n.reason ?? "Could not swap loadout.", "info"), !1;
     this.recalcHeroDerived(), n.takesTurn && this.finishHeroAction(1);
@@ -31916,7 +31925,7 @@ class Ms {
     if (this.state.status !== "playing") return !1;
     const n = this.state.hero, s = Is(n, t);
     if (!s) return !1;
-    const a = DW(n, s);
+    const a = EW(n, s);
     return a.ok ? (this.recalcHeroDerived(), this.addLog(`🛠️ Reinforced ${this.getDisplayName(s)} using ${a.cost} Scrap!`, "positive"), this.events.emit({ type: "state_updated" }), !0) : (this.addLog(a.reason, "info"), !1);
   }
   /** #58: Spend Arcane Dust to re-roll affixes on Uncommon+ gear. */
@@ -31924,13 +31933,13 @@ class Ms {
     if (this.state.status !== "playing") return !1;
     const n = this.state.hero, s = Is(n, t);
     if (!s) return !1;
-    const a = EW(n, s);
+    const a = RW(n, s);
     return a.ok ? (this.recalcHeroDerived(), this.addLog(`✨ ${a.from.name} becomes ${a.to.name} on ${this.getDisplayName(s)} (${a.cost} Arcane Dust).`, "positive"), this.events.emit({ type: "state_updated" }), !0) : (this.addLog(a.reason, "info"), !1);
   }
   /** #60: Wager gold at a shady curio chest for gear or Mythic Awakening Sparks. */
   gambleCurioChest(t) {
     if (this.state.status !== "playing" || !this.isInShop()) return { ok: !1, reason: "No merchant here." };
-    const n = this.state.hero, s = jW(n, this.getFloor(), t, () => this.allocId());
+    const n = this.state.hero, s = FW(n, this.getFloor(), t, () => this.allocId());
     if (!s.ok)
       return this.addLog(s.reason, "info"), { ok: !1, reason: s.reason };
     const { item: a, isSpark: o, cost: i } = s.value;
@@ -31977,17 +31986,17 @@ class Ms {
   /** Full backpack: break down the find under the hero where it lies (#2793). Free, like salvaging from the pack. */
   salvageGroundItem(t) {
     if (this.state.status !== "playing") return !1;
-    const n = this.state.hero, s = vW(n, this.getFloor(), t);
+    const n = this.state.hero, s = _W(n, this.getFloor(), t);
     if (!s.ok)
       return this.addLog(s.reason, "info"), !1;
     n.gold += s.value.gold;
-    const { scrap: a, arcaneDust: o } = Ap(n, s.value.item), i = [a ? `+${a} Scrap` : "", o ? `+${o} Dust` : ""].filter(Boolean).join(", ");
+    const { scrap: a, arcaneDust: o } = $p(n, s.value.item), i = [a ? `+${a} Scrap` : "", o ? `+${o} Dust` : ""].filter(Boolean).join(", ");
     return this.addLog(`♻️ Salvaged ${this.getDisplayName(s.value.item)} from the floor for ${s.value.gold}g${i ? ` (${i})` : ""}.`, "loot"), this.syncMeta(), this.events.emit({ type: "state_updated" }), !0;
   }
   /** Full backpack: take a floor item under the hero, dropping (or salvaging) a carried one in its place. */
   swapGroundItem(t, n, s = "drop") {
     if (this.state.status !== "playing") return !1;
-    const a = this.state.hero, o = _W(a, this.getFloor(), t, n, s);
+    const a = this.state.hero, o = SW(a, this.getFloor(), t, n, s);
     return o.ok ? (a.gold += o.value.gold, this.addLog(
       `Took ${this.getDisplayName(o.value.taken)}, ${s === "salvage" ? `salvaging ${this.getDisplayName(o.value.given)} (+${o.value.gold}g)` : `leaving ${this.getDisplayName(o.value.given)} on the floor`}.`,
       "loot"
@@ -31996,7 +32005,7 @@ class Ms {
   /** Once-per-shop Haggle roll: 55% chance for 20% off, 45% chance for +10% markup (#2565). */
   haggleShop() {
     if (this.state.status !== "playing" || !this.isInShop()) return null;
-    const t = b8(this.getFloor(), (n, s) => this.addLog(n, s));
+    const t = x8(this.getFloor(), (n, s) => this.addLog(n, s));
     return t === null ? null : (this.syncMeta(), this.events.emit({ type: "state_updated" }), t);
   }
   // ── Optional risk-and-reward rooms: rune seals & bargains ──────────────────────
@@ -32015,7 +32024,7 @@ class Ms {
   getChallengeBargain(t) {
     const n = this.getFloor(), s = n.challengeRooms?.find((i) => i.id === t);
     if (!s) return null;
-    const a = id[s.kind], o = s.championId ? n.enemies.find((i) => i.id === s.championId) : void 0;
+    const a = od[s.kind], o = s.championId ? n.enemies.find((i) => i.id === s.championId) : void 0;
     return {
       challenge: s,
       ...a,
@@ -32053,7 +32062,7 @@ class Ms {
     const a = this.state.hero;
     if (!s.doorCoords?.some((r) => N(r.x, r.y, a.x, a.y) <= 1)) return !1;
     s.accepted = !0, this.setSealTiles(s, !1);
-    const o = id[s.kind], i = s.doorCoords[0];
+    const o = od[s.kind], i = s.doorCoords[0];
     return this.events.emit({ type: "explosion", x: i.x, y: i.y, radius: 1, color: o.color }), s.kind === "elite_sanctum" ? this.addLog(`${o.icon} The seal shatters! The champion waits inside. Once you enter, the seal closes behind you.`, "boss") : this.addLog(`${o.icon} The seal shatters. The ${o.name} lies open.`, "info"), this.finishHeroAction(1), !0;
   }
   /** Close the seal once the hero is inside a Champion's Seal; reset the room if the hero escapes mid-fight. */
@@ -32088,7 +32097,7 @@ class Ms {
   breakChampionSeal(t, n, s, a) {
     n.completed = !0, n.triggered = !0, n.accepted = !0, this.setSealTiles(n, !1);
     const o = t.rooms.find((c) => c.id === n.roomId), i = s ?? this.state.hero, r = o ? Math.floor(o.x + o.w / 2) : i.x, l = o ? Math.floor(o.y + o.h / 2) : i.y;
-    n.rewardItem && !n.rewardClaimed && (n.rewardClaimed = !0, t.groundItems.push({ x: r, y: l, item: structuredClone(n.rewardItem) }), this.addLog(`🏆 ${a} and the seal breaks! ${this.getDisplayName(n.rewardItem)} appears on the pedestal.`, "loot")), this.events.emit({ type: "explosion", x: r, y: l, radius: 1, color: id.elite_sanctum.color });
+    n.rewardItem && !n.rewardClaimed && (n.rewardClaimed = !0, t.groundItems.push({ x: r, y: l, item: structuredClone(n.rewardItem) }), this.addLog(`🏆 ${a} and the seal breaks! ${this.getDisplayName(n.rewardItem)} appears on the pedestal.`, "loot")), this.events.emit({ type: "explosion", x: r, y: l, radius: 1, color: od.elite_sanctum.color });
   }
   /** #36: Returns an unused craft station adjacent to the hero, if any. */
   getNearbyStation() {
@@ -32140,11 +32149,11 @@ class Ms {
     const t = this.getFloor();
     if (!t.branch || t.branch.subFloor !== 2 || t.branch.relicClaimed) return !1;
     t.branch.relicClaimed = !0;
-    const n = this.state.hero, s = Xf(
+    const n = this.state.hero, s = Zf(
       `${this.state.config.seed}|branch|${t.branch.branchId}`,
       t.depth,
       n.runRelics ?? [],
-      Wd(this.state.config.unlockedRelics)
+      Od(this.state.config.unlockedRelics)
     );
     return s.length > 0 && (n.relicOffer = s, this.addLog(`✨ ${t.branch.name} yields an ancient relic choice!`, "loot")), this.events.emit({ type: "state_updated" }), !0;
   }
@@ -32161,7 +32170,7 @@ class Ms {
     const s = this.getFloor(), a = s.shrines?.find((r) => r.id === t && !r.used);
     if (!a) return !1;
     const o = this.state.hero;
-    return N(a.x, a.y, o.x, o.y) > 1 || !iP(
+    return N(a.x, a.y, o.x, o.y) > 1 || !rP(
       {
         floor: s,
         hero: o,
@@ -32253,7 +32262,7 @@ class Ms {
     };
   }
   detonateBarrel(t) {
-    $u(this.barrelCtx(), t);
+    Lu(this.barrelCtx(), t);
   }
   sellItem(t) {
     return this.sellInventoryItem(t);
@@ -32278,7 +32287,7 @@ class Ms {
     return n && (this.state.hero.pendingLevelUpChoices = this.state.hero.talentPoints > 0 ? this.generateLevelUpChoices() : [], this.events.emit({ type: "state_updated" })), n;
   }
   generateLevelUpChoices() {
-    return I8(this.state.hero, this.rng);
+    return M8(this.state.hero, this.rng);
   }
   setQuickslot(t, n) {
     t < 0 || t >= 4 || (this.state.hero.quickslots[t] = n, this.events.emit({ type: "state_updated" }));
@@ -32298,11 +32307,11 @@ class Ms {
     if (this.state.status !== "playing" || !s || !this.isNearQuestNpc()) return !1;
     if (!s.accepted)
       return this.addLog(mj(s, n, this.state.hero.inventory), "positive"), this.events.emit({ type: "state_updated" }), !0;
-    if (!s.completed && Dm(s, n, this.state.hero.inventory) && ["fetch", "gather", "kindle"].includes(Os(s)) && (s.completed = !0), s.completed && t) {
-      if (Os(s) === "fetch" && !Dm(s, n, this.state.hero.inventory))
+    if (!s.completed && Em(s, n, this.state.hero.inventory) && ["fetch", "gather", "kindle"].includes(Os(s)) && (s.completed = !0), s.completed && t) {
+      if (Os(s) === "fetch" && !Em(s, n, this.state.hero.inventory))
         return this.addLog(`${s.npcName}: "Where is it? Bring it back first."`, "info"), !1;
       const a = Os(s) === "flawless" && !s.flawlessBroken, o = Os(s) === "rescue", i = wj(s, t, this.state.hero.inventory, this.state.hero.quickslots);
-      Il(this.state, "quests"), a && WP(this.state), o && (Il(this.state, "rescues"), this.gainMerchantReputation("rescuing a prisoner"));
+      Sl(this.state, "quests"), a && PP(this.state), o && (Sl(this.state, "rescues"), this.gainMerchantReputation("rescuing a prisoner"));
       for (const r of i) this.addItemToInventory(r);
       return this.addLog(`${s.npcName} thanks you and hands over ${i.map((r) => this.getDisplayName(r)).join(" and ")}!`, "loot"), this.tellNpcSecret(s.npcName, s.x, s.y), this.syncMeta(), this.events.emit({ type: "state_updated" }), !0;
     }
@@ -32315,7 +32324,7 @@ class Ms {
     if (!s.subclasses.some((o) => o.id === t)) return !1;
     n.subclass = t, this.recalcHeroDerived();
     const a = s.subclasses.find((o) => o.id === t);
-    return HP(this.state, `Subclass: ${a.name}`), this.addLog(`You embrace the path of the ${a.name}!`, "boss"), this.syncMeta(), this.events.emit({ type: "state_updated" }), !0;
+    return BP(this.state, `Subclass: ${a.name}`), this.addLog(`You embrace the path of the ${a.name}!`, "boss"), this.syncMeta(), this.events.emit({ type: "state_updated" }), !0;
   }
   activateCloak() {
     if (this.state.status !== "playing") return !1;
@@ -32333,7 +32342,7 @@ class Ms {
     return !s || s.category !== "food" ? !1 : (this.consumeInventoryItem(t, 1), n.itemsUsed++, N$(n, s, (a, o) => this.addLog(a, o)), this.recomputeFOV(), this.finishHeroAction($$), !0);
   }
   imbueStaff(t) {
-    return x8(this.state.hero, t, (n, s) => this.addLog(n, s)) ? (this.finishHeroAction(1), !0) : !1;
+    return v8(this.state.hero, t, (n, s) => this.addLog(n, s)) ? (this.finishHeroAction(1), !0) : !1;
   }
   zapItem(t, n, s) {
     if (this.state.status !== "playing") return !1;
@@ -32347,7 +32356,7 @@ class Ms {
       return this.addLog(`${this.getDisplayName(i)} works while worn: put it on first.`, "info"), !1;
     if (i.templateId === "artifact_chains") {
       const A = this.getEnemyAt(n, s), $ = E(o, n, s);
-      if (!bg(o, a.x, a.y, n, s))
+      if (!xg(o, a.x, a.y, n, s))
         return this.addLog("Something solid is in the way of the chains.", "info"), !1;
       if (A) {
         const H = a.x + Math.sign(n - a.x), j = a.y + Math.sign(s - a.y), F = E(o, H, j);
@@ -32379,14 +32388,14 @@ class Ms {
       return this.addLog(mx(h), "info"), !1;
     const u = c ? i.imbuedWand ?? "wand_magic_missile" : i.templateId;
     let f = li(a.x, a.y, n, s);
-    u === "wand_fireblast" && $P(o, f, (A, $) => this.addLog(A, $));
+    u === "wand_fireblast" && LP(o, f, (A, $) => this.addLog(A, $));
     let m = a.x, g = a.y, w;
     const k = [];
     for (let A = 1; A < f.length; A++) {
       const $ = f[A], H = E(o, $.x, $.y);
       if (!H) break;
       if (H.type === y.Mirror) {
-        const F = AP(o, f[A - 1], $, f.length - A);
+        const F = $P(o, f[A - 1], $, f.length - A);
         if (!F) break;
         f = [...f.slice(0, A + 1), ...F.slice(1)];
         continue;
@@ -32395,11 +32404,11 @@ class Ms {
         if (u === "wand_disintegration") {
           if (H.type === y.Barricade || H.type === y.HighGrass)
             H.type = y.Floor;
-          else if (!(H.type === y.Wall && kr(o, $.x, $.y, this.events, (O, U) => this.addLog(O, U)))) {
-            if ($l(H))
+          else if (!(H.type === y.Wall && wr(o, $.x, $.y, this.events, (O, U) => this.addLog(O, U)))) {
+            if (Al(H))
               break;
           }
-        } else if ($l(H))
+        } else if (Al(H))
           break;
         m = $.x, g = $.y;
         const F = this.getEnemyAt($.x, $.y);
@@ -32407,8 +32416,8 @@ class Ms {
           break;
         continue;
       }
-      if ($l(H)) {
-        u === "wand_blast_wave" && H.type === y.Wall && kr(o, $.x, $.y, this.events, (F, O) => this.addLog(F, O));
+      if (Al(H)) {
+        u === "wand_blast_wave" && H.type === y.Wall && wr(o, $.x, $.y, this.events, (F, O) => this.addLog(F, O));
         break;
       }
       m = $.x, g = $.y;
@@ -32420,18 +32429,18 @@ class Ms {
     }
     r || (i.charges = (i.charges ?? 1) - 1, c && i.charges === 0 && ys(a, "mage", "iron_will") > 0 && (a.shield = Math.max(a.shield, ys(a, "mage", "iron_will") * 4))), w || m0(o, m, g, n, s);
     const S = r ? "bow" : l ? "tome" : "wand", b = {
-      mult: tC(a, Ve(a), S) * (w && Pl(a, o, w) ? iS : 1) * (r ? 1 : Nt(a, "spell", { floor: o, foe: w })),
+      mult: tC(a, Ve(a), S) * (w && Wl(a, o, w) ? iS : 1) * (r ? 1 : Nt(a, "spell", { floor: o, foe: w })),
       flat: r ? 0 : nC(a),
       ambush: l && Z1(a, Ve(a))
     }, x = (A) => Math.round((A + b.flat) * b.mult);
     S === "wand" && aC(a, this.state.turn), r || bn(this.gearCtx(), a, "cast"), Mt(a.statuses, "invisibility"), Jt(o, a.x, a.y, UH(u) + Nt(a, "noise"), this.events);
-    const I = u === "wand_fireblast" ? "#f97316" : u === "wand_frost" ? "#38bdf8" : u === "wand_lightning" ? "#facc15" : u === "wand_corruption" ? "#a855f7" : u === "wand_blast_wave" ? "#94a3b8" : u === "wand_regrowth" ? "#22c55e" : u === "wand_warding" ? "#2dd4bf" : u === "wand_disintegration" ? "#e879f9" : pd[u] ? pd[u].color : l ? "#fde047" : r ? "#f8fafc" : "#60a5fa", M = u === "wand_fireblast" ? "fire" : u === "wand_frost" ? "frost" : u === "wand_lightning" ? "lightning" : u === "wand_corruption" ? "shadow" : u === "wand_blast_wave" ? "blast" : u === "wand_regrowth" ? "poison" : u === "wand_disintegration" ? "disintegration" : pd[u] ? pd[u].style : u === "wand_magic_missile" || u === "wand_warding" ? "arcane" : l ? "holy" : r ? "arrow" : "arcane";
+    const I = u === "wand_fireblast" ? "#f97316" : u === "wand_frost" ? "#38bdf8" : u === "wand_lightning" ? "#facc15" : u === "wand_corruption" ? "#a855f7" : u === "wand_blast_wave" ? "#94a3b8" : u === "wand_regrowth" ? "#22c55e" : u === "wand_warding" ? "#2dd4bf" : u === "wand_disintegration" ? "#e879f9" : fd[u] ? fd[u].color : l ? "#fde047" : r ? "#f8fafc" : "#60a5fa", M = u === "wand_fireblast" ? "fire" : u === "wand_frost" ? "frost" : u === "wand_lightning" ? "lightning" : u === "wand_corruption" ? "shadow" : u === "wand_blast_wave" ? "blast" : u === "wand_regrowth" ? "poison" : u === "wand_disintegration" ? "disintegration" : fd[u] ? fd[u].style : u === "wand_magic_missile" || u === "wand_warding" ? "arcane" : l ? "holy" : r ? "arrow" : "arcane";
     this.events.emit({ type: "projectile", fromX: a.x, fromY: a.y, toX: m, toY: g, color: I, style: M, actorId: a.id }), this.actedAs = "cast", this.events.emit({ type: "zap_fx", wandKind: u, fromX: a.x, fromY: a.y, toX: m, toY: g, color: I });
-    const v = ur(a);
+    const v = hr(a);
     if (X4(o, u, m, g, this.events, (A, $) => this.addLog(A, $)), u === "wand_fireblast")
       En(o, m, g, 1);
     else if (u === "wand_frost")
-      nc(o, m, g, 1, a, this.events);
+      tc(o, m, g, 1, a, this.events);
     else if (u === "wand_lightning" && !w)
       _v(o, m, g);
     else if (u === "wand_regrowth") {
@@ -32487,17 +32496,17 @@ class Ms {
             v.some((fe) => fe.id === "inferno_resonance") && (j = Math.round(j * 1.35), Q($.statuses, "burning", 6, 2, "inferno resonance"));
             const de = G$($, o.depth);
             de > 0 && (j += de, this.addLog(`🔥❄️ Thermal shock! Fire meets frost for +${de} damage!`, "positive"));
-            const X = cd(o, $.x, $.y, 1, "fire", this.events);
+            const X = ld(o, $.x, $.y, 1, "fire", this.events);
             X && this.addLog(X, "info");
           }
           if (u === "wand_frost") {
             P && (j = Math.round(j * 1.4)), Q($.statuses, "slow", 5, 1, "frost");
-            const de = cd(o, $.x, $.y, 1, "frost", this.events);
+            const de = ld(o, $.x, $.y, 1, "frost", this.events);
             de && this.addLog(de, "info");
           }
           if (u === "wand_lightning") {
             P && (j = Math.round(j * 1.5));
-            const de = cd(o, $.x, $.y, 1, "lightning", this.events);
+            const de = ld(o, $.x, $.y, 1, "lightning", this.events);
             de && this.addLog(de, "info"), te($.statuses, "slow") && v.some((ae) => ae.id === "thermal_shatter") && (j = Math.round(j * 1.4), F = !0, this.addLog("⚡ THERMAL SHATTER! Lightning shatters the chilled foe (+40% dmg)!", "positive"));
             const X = [
               { x: a.x, y: a.y },
@@ -32521,7 +32530,7 @@ class Ms {
           if (u === "wand_blast_wave") {
             const de = Mv($, !0);
             de.mult > 1 && (j = Math.round(j * de.mult), this.addLog(`💥 Kinetic shatter! ${$.name} takes +35% damage!`, "positive"));
-            const X = cd(o, $.x, $.y, 1, "blast", this.events);
+            const X = ld(o, $.x, $.y, 1, "blast", this.events);
             X && this.addLog(X, "info");
             const fe = Math.sign($.x - a.x), ae = Math.sign($.y - a.y);
             let ie = !1;
@@ -32582,7 +32591,7 @@ class Ms {
   }
   /** Universal Weapon Art per weapon family (#2566): Sword Sweep, Spear Lunge, Axe Cleave, Dagger Backstab, Mace Stun. */
   useWeaponArt(t, n) {
-    return this.state.status !== "playing" || !p8(
+    return this.state.status !== "playing" || !m8(
       {
         floor: this.getFloor(),
         hero: this.state.hero,
@@ -32606,8 +32615,8 @@ class Ms {
   }
   /** What the last screen may say about giving the Crown back, and whether it is on offer. */
   crownOffer() {
-    if (!bh(this.state.config.maxDepth) || this.state.config.endless) return null;
-    const t = gu(this.state);
+    if (!kh(this.state.config.maxDepth) || this.state.config.endless) return null;
+    const t = yu(this.state);
     return { canReturn: !!t, line: t ? U6[t] : V6 };
   }
   /** End the run well. The deeds decide which ending it is; the floor it happens on shows it. */
@@ -32629,12 +32638,12 @@ class Ms {
     const o = t.enemies.filter((c) => {
       if (c.hp <= 0 || c.isAlly || !E(t, c.x, c.y)?.visible) return !1;
       const h = N(n.x, n.y, c.x, c.y);
-      return h >= 1 && h <= 7 && st(t, n.x, n.y, c.x, c.y) && kg(t, n.x, n.y, c.x, c.y);
+      return h >= 1 && h <= 7 && st(t, n.x, n.y, c.x, c.y) && bg(t, n.x, n.y, c.x, c.y);
     }).sort((c, d) => N(n.x, n.y, c.x, c.y) - N(n.x, n.y, d.x, d.y));
     if (o.length === 0) return null;
     const i = o[0], r = a.find((c) => !(c.templateId === "grave_salt_pouch" && !uy(i) && !(i.shield ?? 0)));
     if (!r) return null;
-    const l = Rm(t, n, i, r);
+    const l = Nm(t, n, i, r);
     return { item: r, enemy: i, hitChance: l.percent };
   }
   /** Dev: do enough of one kind of thing for the deep to take a view (endings.ts), then put the Crown in hand. */
@@ -32662,7 +32671,7 @@ class Ms {
   debugTrace(t) {
     const n = this.getFloor();
     n.legacy = void 0;
-    const s = Bp(n, { ...this.state.config, legacy: [{ ...t, depth: n.depth }] }, () => this.allocId());
+    const s = Op(n, { ...this.state.config, legacy: [{ ...t, depth: n.depth }] }, () => this.allocId());
     return s && this.initSchedulerForFloor(n), this.recomputeFOV(), this.events.emit({ type: "state_updated" }), !!s;
   }
   debugJumpFloor(t) {
@@ -32677,11 +32686,11 @@ class Ms {
   }
   /** Boss Rush draft pools (#2585 item 8), shared with co-op (#2589 item 6). */
   rollRushDraft(t) {
-    return z7(this.rng, t);
+    return U7(this.rng, t);
   }
   /** Drop a thrown item where it lands. Over a chasm or in lava it is gone for good; returns false then. */
   dropThrown(t, n, s) {
-    return dP(this.getFloor(), t, n, s, (a, o) => this.addLog(a, o));
+    return hP(this.getFloor(), t, n, s, (a, o) => this.addLog(a, o));
   }
   /** The depth of a Boss Rush stage's boss floor. */
   static rushDepth(t) {
@@ -32720,9 +32729,9 @@ class Ms {
     }
     this.setCurrentDepth(t);
     const n = this.state.floors[t];
-    this.state.hero.x = n.entrance.x, this.state.hero.y = n.entrance.y, this.state.hero.deepestFloor = Math.max(this.state.hero.deepestFloor, t), this.state.abyssalContract = np(this.state.config.seed, t, this.state.hero, { envKills: this.state.envKills, darkKills: this.state.darkKills }), this.initSchedulerForFloor(n), this.recomputeFOV();
+    this.state.hero.x = n.entrance.x, this.state.hero.y = n.entrance.y, this.state.hero.deepestFloor = Math.max(this.state.hero.deepestFloor, t), this.state.abyssalContract = sp(this.state.config.seed, t, this.state.hero, { envKills: this.state.envKills, darkKills: this.state.darkKills }), this.initSchedulerForFloor(n), this.recomputeFOV();
     const s = Tn[n.region];
-    return this.addLog(`🌀 You step past the shattered throne into the Abyssal Descent (${s.name} — Floor 26).`, "boss"), this.addLog(`🌀 ${this.state.abyssalContract.name}: ${this.state.abyssalContract.desc}`, "loot"), this.syncMeta(), this.events.emit({ type: "floor_changed", depth: t }), this.events.emit({ type: "region_enter", region: n.region, depth: t, title: `Abyssal ${s.name} — Floor 26`, subtitle: cp[n.region], chapter: !0 }), this.events.emit({ type: "state_updated" }), !0;
+    return this.addLog(`🌀 You step past the shattered throne into the Abyssal Descent (${s.name} — Floor 26).`, "boss"), this.addLog(`🌀 ${this.state.abyssalContract.name}: ${this.state.abyssalContract.desc}`, "loot"), this.syncMeta(), this.events.emit({ type: "floor_changed", depth: t }), this.events.emit({ type: "region_enter", region: n.region, depth: t, title: `Abyssal ${s.name} — Floor 26`, subtitle: dp[n.region], chapter: !0 }), this.events.emit({ type: "state_updated" }), !0;
   }
   /** Continue Boss Rush past Stage 5 into endless remixed guardian stages. */
   canContinueEndlessRush() {
@@ -32851,7 +32860,7 @@ class Ms {
   }
   /** Dev test map (core/testMap.ts): an open arena at this depth's region, replacing that floor for this run. */
   debugLoadTestMap(t = this.state.currentDepth) {
-    const n = Math.max(1, Math.min(this.state.config.maxDepth, t)), s = K7(n, (ve(this.state.config.seed) ^ ve(`test-${n}`)) >>> 0);
+    const n = Math.max(1, Math.min(this.state.config.maxDepth, t)), s = X7(n, (ve(this.state.config.seed) ^ ve(`test-${n}`)) >>> 0);
     this.state.floors[n] = s, this.state.boonOffer = void 0, this.state.bounty = null, this.setCurrentDepth(n), this.state.hero.x = Math.floor(s.width / 2), this.state.hero.y = Math.floor(s.height / 2) + 3, this.initSchedulerForFloor(s), this.recomputeFOV(), this.addLog(`[DEBUG] Test map loaded (${Tn[s.region].name}). Spawn monsters and items from the test panel.`, "system"), this.events.emit({ type: "floor_changed", depth: n }), this.events.emit({ type: "state_updated" });
   }
   /** Spawn a monster on a tile (or the nearest open one), optionally as an elite, an ally, or asleep. */
@@ -32929,7 +32938,7 @@ class Ms {
     const n = this.getFloor().enemies.find((a) => a.isBoss && a.hp > 0);
     if (!n) return;
     const s = (this.state.config.ascensionLevel ?? 0) >= 4 ? 0.6 : 0.5;
-    n.bossPhase = t - 1, n.stageWard = void 0, n.windup = void 0, n.hp = Math.floor(n.maxHp * bu(s)[t - 2]), this.debugResync();
+    n.bossPhase = t - 1, n.stageWard = void 0, n.windup = void 0, n.hp = Math.floor(n.maxHp * xu(s)[t - 2]), this.debugResync();
   }
   debugClearEnemies() {
     const t = this.getFloor();
@@ -32960,14 +32969,14 @@ class Ms {
   }
   drinkPotion(t) {
     const n = this.state.hero;
-    return this.consumeInventoryItem(t.id, 1), this.identifyTemplate(t.templateId), n.itemsUsed++, Il(this.state, "potions"), oN(this.consumeCtx(), t), bn(this.gearCtx(), n, "consume"), this.finishHeroAction(1), !0;
+    return this.consumeInventoryItem(t.id, 1), this.identifyTemplate(t.templateId), n.itemsUsed++, Sl(this.state, "potions"), oN(this.consumeCtx(), t), bn(this.gearCtx(), n, "consume"), this.finishHeroAction(1), !0;
   }
   readScroll(t, n) {
     const s = this.state.hero;
-    return this.consumeInventoryItem(t.id, 1), this.identifyTemplate(t.templateId), s.itemsUsed++, t.templateId === "scroll_upgrade" && Il(this.state, "upgrades"), iN(this.consumeCtx(), t, n), bn(this.gearCtx(), s, "consume"), this.finishHeroAction(1), !0;
+    return this.consumeInventoryItem(t.id, 1), this.identifyTemplate(t.templateId), s.itemsUsed++, t.templateId === "scroll_upgrade" && Sl(this.state, "upgrades"), iN(this.consumeCtx(), t, n), bn(this.gearCtx(), s, "consume"), this.finishHeroAction(1), !0;
   }
   attackEnemy(t, n = !1) {
-    const s = this.state.hero, a = this.getFloor(), o = Pr(a, t);
+    const s = this.state.hero, a = this.getFloor(), o = Wr(a, t);
     if (o)
       return this.events.emit({
         type: "attack",
@@ -32980,13 +32989,13 @@ class Ms {
         x: t.x,
         y: t.y
       }), this.addLog(`🛡️ Your blow slides off ${t.name}'s ward. Destroy ${o.label} first!`, "boss"), this.finishHeroAction(Qa(s)), !0;
-    const i = wu(a, s, t);
+    const i = ku(a, s, t);
     s.lastTargetEnemyId = t.id;
     const r = !!t.riposteReady;
     t.riposteReady = !1;
-    const l = Nm(s, t, this.rng, { surprise: i, floor: a });
+    const l = jm(s, t, this.rng, { surprise: i, floor: a });
     l.windupBroken && this.addLog(`${t.name}'s wind-up is broken by the blow's poise!`, "positive"), r && this.addLog("Riposte! Your blow lands in the open.", "positive");
-    const c = l.hit && Pv(a, t), d = l.hit && (Jl(t) || r);
+    const c = l.hit && Pv(a, t), d = l.hit && (Ql(t) || r);
     if (l.hit) {
       WH(s, t, l, c, this.state.turn), l.damage = gL(l.damage, c, d, { flank: VC(s), opening: UC(s) });
       const f = $L(t, t.x - s.x, t.y - s.y);
@@ -33066,7 +33075,7 @@ class Ms {
           }
         }
       }
-      r8(this.gearCtx(), s, t, l);
+      l8(this.gearCtx(), s, t, l);
     }
     return t.hp > 0 && (t.aiState = "hunting", t.targetX = s.x, t.targetY = s.y, t.alerted = !0), Jt(a, s.x, s.y, zH(s.equipment.weapon, l.surprise && t.hp <= 0, s), this.events), this.finishHeroAction(Qa(s)), !0;
   }
@@ -33159,7 +33168,7 @@ class Ms {
       s.enemies = s.enemies.filter((h) => h.summonerId !== t.id), this.addLog(`The crystal mites shatter as ${t.name} falls!`, "positive");
     }
     if (o && a.level <= t.maxLvl) {
-      const h = (s.modifier === "swarm" ? 1.25 : 1) * YP(this.state.config.maxDepth), u = Math.max(1, Math.round(t.exp * h));
+      const h = (s.modifier === "swarm" ? 1.25 : 1) * zP(this.state.config.maxDepth), u = Math.max(1, Math.round(t.exp * h));
       for (a.exp += u, this.addLog(`You defeated ${t.name} (+${u} XP).`, t.isBoss ? "boss" : "positive"); a.exp >= a.expToNext; )
         a.exp -= a.expToNext, a.level++, a.maxHp += 5, a.hp = Math.min(a.maxHp, a.hp + 5), a.attackSkill += 1, a.defenseSkill += 1, a.expToNext = 5 + a.level * 5, a.talentPoints += 1, a.pendingLevelUpChoices = this.generateLevelUpChoices(), this.recalcHeroDerived(), this.events.emit({
           type: "level_up",
@@ -33173,7 +33182,7 @@ class Ms {
       this.addLog(`You defeated ${t.name}.`, "positive");
     for (const h of j4(t, { ring: Jn(a, "ring_wealth"), weapon: a.equipment.weapon }, this.rng))
       s.groundItems.push({ x: t.x, y: t.y, item: J("gold", this.allocId(), { quantity: h }) });
-    o && s.enemies.some((h) => h.isAlly && h.hp > 0) && ur(a).some((h) => h.id === "soul_harvest") && a.hp < a.maxHp && (a.hp = Math.min(a.maxHp, a.hp + 3), this.events.emit({ type: "heal", targetId: a.id, amount: 3, x: a.x, y: a.y })), t.kind === "crab" && this.rng.chance(0.4) ? s.groundItems.push({
+    o && s.enemies.some((h) => h.isAlly && h.hp > 0) && hr(a).some((h) => h.id === "soul_harvest") && a.hp < a.maxHp && (a.hp = Math.min(a.maxHp, a.hp + 3), this.events.emit({ type: "heal", targetId: a.id, amount: 3, x: a.x, y: a.y })), t.kind === "crab" && this.rng.chance(0.4) ? s.groundItems.push({
       x: t.x,
       y: t.y,
       item: J("mystery_meat", this.allocId())
@@ -33222,7 +33231,7 @@ class Ms {
     if (t.isBoss && us(s.depth, this.state.config.maxDepth)) {
       s.bossDefeated = !0;
       const h = hH(this.delveCtx(), t);
-      h && (NP(this.state, h), this.gainGold(50));
+      h && (jP(this.state, h), this.gainGold(50));
       for (const f of s.tiles)
         f.type === y.BossExitLocked && (f.type = y.DoorOpen);
       if (s.groundItems.push({
@@ -33242,7 +33251,7 @@ class Ms {
         s.depth === this.state.config.maxDepth && !this.state.config.endless ? `${t.name} shatters into dust! The chamber holding the Crown of the Shattered Heart is unsealed!` : `${t.name} is vanquished! The exit to the next region is now unsealed!`,
         "boss"
       ), !this.state.config.bossRush && this.state.config.practice === void 0 && s.depth < this.state.config.maxDepth) {
-        const f = Xf(this.state.config.seed, s.depth, a.runRelics ?? [], Wd(this.state.config.unlockedRelics));
+        const f = Zf(this.state.config.seed, s.depth, a.runRelics ?? [], Od(this.state.config.unlockedRelics));
         f.length && (a.relicOffer = f, this.addLog("🏺 A relic stirs in the dust: choose one to carry for the rest of the run.", "loot"));
       }
       this.state.config.practice !== void 0 && (this.state.status = "victory", this.addLog(`🏆 ${t.name} falls in ${this.state.turn} turns.`, "boss"), this.syncMeta());
@@ -33254,12 +33263,12 @@ class Ms {
   damageHero(t, n, s) {
     const a = this.state.hero;
     if (t <= 0 || this.state.status !== "playing") return;
-    if (t = u8(a, t, n, !!s), a.hp - t <= 0 && a.hp > 1 && u9.has(n) && this.state.config.difficulty === "normal" && !this.state.config.heroic && this.state.currentDepth <= 4 && this.state.dotMercyFloor !== this.state.currentDepth) {
+    if (t = f8(a, t, n, !!s), a.hp - t <= 0 && a.hp > 1 && f9.has(n) && this.state.config.difficulty === "normal" && !this.state.config.heroic && this.state.currentDepth <= 4 && this.state.dotMercyFloor !== this.state.currentDepth) {
       this.state.dotMercyFloor = this.state.currentDepth, t = a.hp - 1;
       const i = { poison: "poison", burning: "burning", bleeding: "bleeding", "clinging acid": "corrosion" }[n];
       i && Mt(a.statuses, i), this.addLog(`🫀 You cling to life against the ${n}! (once per floor on the first floors) Get clear and heal!`, "danger");
     }
-    rA(a, this.state.currentDepth, t) && (t = a.hp - 1, this.addLog(`🔥 Ember Heart! Your torch flares and holds you up (-${om} oil).`, "positive")), a.hp = Math.max(0, a.hp - t), a.damageTaken += t, PP(this.state, n, t), BF(a, this.state.currentDepth, this.events, (i, r) => this.addLog(i, r));
+    rA(a, this.state.currentDepth, t) && (t = a.hp - 1, this.addLog(`🔥 Ember Heart! Your torch flares and holds you up (-${im} oil).`, "positive")), a.hp = Math.max(0, a.hp - t), a.damageTaken += t, GP(this.state, n, t), BF(a, this.state.currentDepth, this.events, (i, r) => this.addLog(i, r));
     const o = gj(this.getFloor(), n, s);
     o && this.addLog(`📜 ${o}`, "danger"), a.subclass === "berserker" && (a.rage = Math.min(30, a.rage + Math.max(2, t))), this.events.emit({ type: "damage", targetId: a.id, amount: t, source: n, x: a.x, y: a.y, color: "#ef4444" }), bn(this.gearCtx(), a, "hurt", { damage: t }), a.hp <= 0 && this.debugGodMode && (a.hp = a.maxHp, this.addLog(`[DEBUG] God mode: ${n} would have killed you; HP restored.`, "system")), a.hp <= 0 && (this.state.status = "dead", this.state.causeOfDeath = `Slain by ${n} on Floor ${an(this.state)}`, this.events.emit({ type: "death", actorId: a.id, x: a.x, y: a.y, isHero: !0 }), this.addLog(`You were killed by ${n}...`, "danger"), this.events.emit({ type: "run_end", outcome: "dead", x: a.x, y: a.y }));
   }
@@ -33290,7 +33299,7 @@ class Ms {
         this.scheduler.spend(h.id, 1);
         continue;
       }
-      const f = E(o, h.x, h.y)?.type === y.Water, m = nm(h.statuses, f, 1);
+      const f = E(o, h.x, h.y)?.type === y.Water, m = sm(h.statuses, f, 1);
       if (m.damage > 0 && (this.applyDamageToEnemy(h, m.damage, m.damageSource, !1), h.hp <= 0))
         continue;
       const g = this.state.config.ascensionLevel ?? 0, w = o.enemies.length, k = SF(h, o, n, this.rng, this.events, this.makeEnvCallbacks(h), {
@@ -33312,7 +33321,7 @@ class Ms {
   /** Evaluate the active Endless Abyssal Contract live or on floor exit, awarding gold and a 3-choice Abyssal Cache. */
   updateAbyssalContract(t) {
     const { state: n } = this;
-    q7({
+    Y7({
       state: n,
       depth: n.currentDepth,
       floor: () => this.getFloor(),
@@ -33345,7 +33354,7 @@ class Ms {
   }
   updateBounty(t) {
     const { state: n } = this, s = n.hero;
-    G7({
+    q7({
       state: n,
       floor: () => this.getFloor(),
       hero: () => s,
@@ -33363,7 +33372,7 @@ class Ms {
   /** Take one of the three starting boons on offer (#2589 item 8). */
   chooseStartBoon(t) {
     const n = this.state.boonOffer;
-    return !n || !n.includes(t) || !v8(
+    return !n || !n.includes(t) || !_8(
       this.state.hero,
       t,
       this.state.config.seed,
@@ -33384,7 +33393,7 @@ class Ms {
     s.edgeOffer = void 0;
     const o = Is(s, t);
     if (!o || !iv(o, n)) return !1;
-    const i = Jh.get(n);
+    const i = eu.get(n);
     return this.addLog(`${i.icon} Your ${this.getDisplayName(o)} is now ${i.name}: ${i.text}`, "loot"), this.recalcHeroDerived(), this.syncMeta(), this.events.emit({ type: "state_updated" }), !0;
   }
   /** Round 2: take one of the relics on offer (or none). When every slot is full, `replace` names the one to give up. */
@@ -33392,8 +33401,8 @@ class Ms {
     const s = this.state.hero, a = s.relicOffer;
     if (!a?.length || t && !a.includes(t)) return !1;
     if (s.relicOffer = void 0, t) {
-      const o = VT(s, t, n), i = ih.get(t);
-      this.addLog(`${i.icon} You take the ${i.name}${o ? `, leaving the ${ih.get(o)?.name ?? o} behind` : ""}.`, "loot");
+      const o = VT(s, t, n), i = oh.get(t);
+      this.addLog(`${i.icon} You take the ${i.name}${o ? `, leaving the ${oh.get(o)?.name ?? o} behind` : ""}.`, "loot");
     }
     return this.syncMeta(), this.events.emit({ type: "state_updated" }), !0;
   }
@@ -33401,7 +33410,7 @@ class Ms {
   chooseAids(t) {
     const n = this.state.config;
     if (this.state.turn > 0 || n.practice || n.scenario) return !1;
-    const s = qm(t);
+    const s = Ym(t);
     return n.aids = s.length ? s : void 0, this.state.hero.aid = Ux(s), !0;
   }
   skipStartBoon() {
@@ -33456,15 +33465,15 @@ class Ms {
     return this.moveOrAct(t.x - n.x, t.y - n.y);
   }
   tickHeroSurvivalAndWorld() {
-    const t = this.state.hero, n = this.getFloor(), s = E(n, t.x, t.y)?.type === y.Water, a = nm(t.statuses, s, 1);
+    const t = this.state.hero, n = this.getFloor(), s = E(n, t.x, t.y)?.type === y.Water, a = sm(t.statuses, s, 1);
     if (a.heal > 0 && t.hp < t.maxHp && (t.hp = Math.min(t.maxHp, t.hp + a.heal), this.events.emit({ type: "heal", targetId: t.id, amount: a.heal, x: t.x, y: t.y })), a.damage > 0 && (this.damageHero(a.damage, a.damageSource), this.state.status !== "playing"))
       return;
     const i = (this.state.config.ascensionLevel ?? 0) >= 2 && this.state.turn % 7 === 0 ? 2 : 1, r = t.torchFuel ?? 0, l = g$(t, i);
-    a$(t, n, (v, T) => this.addLog(v, T)), _P(t, n, this.state.turn, (v, T) => this.addLog(v, T)), (t.sporeTurns ?? 0) > 0 && (t.sporeTurns = (t.sporeTurns ?? 0) - 1), LP(n, this.state.turn, (v, T) => this.addLog(v, T)), RP(n), oF(n, [t], this.state.turn), DR(n, [t], (v, T) => this.addLog(v, T));
-    const c = { floor: n, heroes: [t], events: this.events, log: (v, T) => this.addLog(v, T) }, d = s9(c);
+    a$(t, n, (v, T) => this.addLog(v, T)), SP(t, n, this.state.turn, (v, T) => this.addLog(v, T)), (t.sporeTurns ?? 0) > 0 && (t.sporeTurns = (t.sporeTurns ?? 0) - 1), DP(n, this.state.turn, (v, T) => this.addLog(v, T)), NP(n), oF(n, [t], this.state.turn), DR(n, [t], (v, T) => this.addLog(v, T));
+    const c = { floor: n, heroes: [t], events: this.events, log: (v, T) => this.addLog(v, T) }, d = a9(c);
     (_O(c, (v, T) => Ia(n, v, T)) || d) && this.recomputeFOV();
     const h = t.torchFuel ?? 0;
-    if (r > h && FP(this.state, r - h), l === "low")
+    if (r > h && HP(this.state, r - h), l === "low")
       this.addLog("🕯️ Your torch is burning low. Look for lamp oil, or kindle a wall sconce.", "info");
     else if (l === "dim")
       this.addLog("⚠️ Your torch sputters! Refuel soon — or turn it low to stretch the oil.", "danger");
@@ -33477,7 +33486,7 @@ class Ms {
       return;
     } else l === "gutter" && (this.recomputeFOV(), this.addLog("⚠️ Your torch gutters out! In the cold dark your wounds stop mending and hunger comes faster.", "danger"));
     const u = OL(n, t, this.state.turn);
-    u && (this.addLog(u.text, "danger"), this.events.emit({ type: "distant_sound", x: u.x, y: u.y, kind: u.kind })), QW(this.hollowCtx(), t), this.state.chronicle && j6(this.state.chronicle, t, n), O7({ floor: n, events: this.events, log: (v, T) => this.addLog(v, T) }, t), c8(this.gearCtx(), t), eN(t);
+    u && (this.addLog(u.text, "danger"), this.events.emit({ type: "distant_sound", x: u.x, y: u.y, kind: u.kind })), JW(this.hollowCtx(), t), this.state.chronicle && j6(this.state.chronicle, t, n), W7({ floor: n, events: this.events, log: (v, T) => this.addLog(v, T) }, t), d8(this.gearCtx(), t), eN(t);
     const f = E$(t);
     if (f) {
       const v = j$(f);
@@ -33524,8 +33533,8 @@ class Ms {
     OF(n, t, (v, T) => this.addLog(v, T)), oC(t), WF(t), t.equipment.armor?.hasSeal && t.shield < t.maxShield && (t.shieldRegenAccum += Zk(t), t.shieldRegenAccum >= nA(t, 12, Ve(t) === "bright") && (t.shieldRegenAccum = 0, t.shield = Math.min(t.maxShield, t.shield + x$(t))));
     const b = cT(t), x = Jn(t, "ring_energy"), I = t.talents.arcane_surge ?? 0, M = LS(t);
     for (const v of b) {
-      if (zm(t, v), v.category === "wand" && !ks(v) && !M.includes(v) || !J4(t, v)) continue;
-      const T = (x ? 1 + 0.3 * (x.level + 1) : 1) * (1 + (Ym(v) ? I : 0) * 0.25) * IC(t, v) * (Ym(v) ? cC(t) : 1);
+      if (Um(t, v), v.category === "wand" && !ks(v) && !M.includes(v) || !J4(t, v)) continue;
+      const T = (x ? 1 + 0.3 * (x.level + 1) : 1) * (1 + (zm(v) ? I : 0) * 0.25) * IC(t, v) * (zm(v) ? cC(t) : 1);
       if ((v.charges ?? 0) < (v.maxCharges ?? 0)) {
         v.chargeAccum = (v.chargeAccum ?? 0) + T;
         const A = SC(v.templateId) ?? Qh[v.templateId] ?? (v.templateId === "mages_staff" ? 8 : v.templateId === "cloak_of_shadows" ? 9 : 12);
@@ -33537,7 +33546,7 @@ class Ms {
       const v = t.subclass === "champion" ? 6 : t.heroClass === "duelist" ? 8 : 10;
       t.weaponChargeAccum >= v && (t.weaponChargeAccum = 0, t.weaponCharges += 1);
     }
-    t.rage > 0 && this.state.turn % 3 === 0 && (t.rage = Math.max(0, t.rage - 1)), rD(n, t, this.rng, this.events, this.makeEnvCallbacks()), IH(n), W4(n), kP(this.barrelCtx());
+    t.rage > 0 && this.state.turn % 3 === 0 && (t.rage = Math.max(0, t.rage - 1)), rD(n, t, this.rng, this.events, this.makeEnvCallbacks()), IH(n), W4(n), bP(this.barrelCtx());
   }
   /** Context for element reactions (elements.ts): solo has one hero to jolt. */
   shockCtx() {
@@ -33556,7 +33565,7 @@ class Ms {
       damageEnemy: (n, s, a) => this.applyDamageToEnemy(n, s, a, !1),
       alertFloor: (n, s) => this.alertFloor(n, s),
       onStruck: (n, s) => {
-        l8(this.gearCtx(), this.state.hero, n, s), qH(this.state.hero, n, s) && (this.addLog(`🛡️ Bastion Counter throws ${n.name} back!`, "positive"), this.pushEnemy(n, Math.sign(n.x - this.state.hero.x), Math.sign(n.y - this.state.hero.y), "Bastion Counter", !1), !n.isBoss && n.hp > 0 && Q(n.statuses, "paralysis", 1, 1, "Bastion Counter"));
+        c8(this.gearCtx(), this.state.hero, n, s), qH(this.state.hero, n, s) && (this.addLog(`🛡️ Bastion Counter throws ${n.name} back!`, "positive"), this.pushEnemy(n, Math.sign(n.x - this.state.hero.x), Math.sign(n.y - this.state.hero.y), "Bastion Counter", !1), !n.isBoss && n.hp > 0 && Q(n.statuses, "paralysis", 1, 1, "Bastion Counter"));
       },
       addLog: (n, s) => this.addLog(n, s ?? "info")
     };
@@ -33580,7 +33589,7 @@ class Ms {
     let i;
     for (const r of s.groundItems)
       if (r.x === t && r.y === n && !r.cached) {
-        const l = fW(a, r.item, this.evalCtx);
+        const l = pW(a, r.item, this.evalCtx);
         if (!l.auto) {
           o.push(r), l.promptReason && this.addLog(`✋ ${l.promptReason} on the floor: ${this.getDisplayName(r.item)} (press G or click to pick up).`, "info");
           continue;
@@ -33590,12 +33599,12 @@ class Ms {
           const c = N4(r.item.quantity, s.depth);
           this.gainGold(r.item.quantity), this.events.emit({ type: "item_pickup", x: t, y: n, itemName: `${r.item.quantity} gold`, gold: r.item.quantity, ...c ? { hoard: c } : {} }), this.recordFind(r.item, r.item.quantity), this.addLog(c ? `💰 A hoard! ${r.item.quantity} gold.` : `Picked up ${r.item.quantity} gold.`, "loot");
         } else if (r.item.templateId === "lore_page" && r.item.loreId) {
-          const c = Y7({ state: this.state, known: this.state.config.loreKnown ?? [], readers: () => [a], journal: OI, log: (d, h) => this.addLog(d, h) }, r.item.loreId);
+          const c = z7({ state: this.state, known: this.state.config.loreKnown ?? [], readers: () => [a], journal: OI, log: (d, h) => this.addLog(d, h) }, r.item.loreId);
           this.events.emit({ type: "item_pickup", x: t, y: n, itemName: c });
-        } else if (r.item.templateId !== hc && d0(a, r.item, this.evalCtx)) {
+        } else if (r.item.templateId !== dc && d0(a, r.item, this.evalCtx)) {
           const c = Ii(r.item);
           a.gold += c;
-          const d = Ap(a, r.item), h = d.scrap || d.arcaneDust ? ` (${[d.scrap ? `+${d.scrap} Scrap` : "", d.arcaneDust ? `+${d.arcaneDust} Dust` : ""].filter(Boolean).join(", ")})` : "";
+          const d = $p(a, r.item), h = d.scrap || d.arcaneDust ? ` (${[d.scrap ? `+${d.scrap} Scrap` : "", d.arcaneDust ? `+${d.arcaneDust} Dust` : ""].filter(Boolean).join(", ")})` : "";
           this.addLog(`♻️ Auto-salvaged ${this.getDisplayName(r.item)} (+${c}g${h}).`, "loot");
         } else if ((i = this.addItemToInventory(r.item, !1)).kind === "part")
           o.push(r), this.tookPart(r.item, i.taken, t, n);
@@ -33638,7 +33647,7 @@ class Ms {
    */
   addItemToInventory(t, n = !0) {
     const s = mi(this.state.hero, t, n);
-    return s.kind === "strap" && this.addLog(tW(this.state.hero, s.slots), "positive"), s;
+    return s.kind === "strap" && this.addLog(nW(this.state.hero, s.slots), "positive"), s;
   }
   consumeInventoryItem(t, n) {
     const s = this.state.hero, a = s.inventory.findIndex((i) => i.id === t);
@@ -33673,7 +33682,7 @@ const QI = 6, JI = 8, B0 = () => ({ gen: QI, rules: JI });
 function e5(e) {
   return e.gen === void 0 ? "unknown" : e.gen !== QI ? "floors" : e.rules === JI ? null : "rules";
 }
-function oV(e) {
+function iV(e) {
   switch (e5(e)) {
     case "floors":
       return "From another version of the game: this seed now builds a different dungeon.";
@@ -33685,7 +33694,7 @@ function oV(e) {
       return null;
   }
 }
-const f9 = "2027-W01", Gp = [
+const p9 = "2027-W01", qp = [
   { id: "plain", icon: "🧭", name: "The Open Road", line: "No omens this week: the dungeon as it is.", omens: [] },
   { id: "cold_watch", icon: "🕯️", name: "The Cold Watch", line: "Nobody has kept the lamps.", omens: ["cold_lamps"] },
   { id: "bargains", icon: "🩸", name: "A Week of Bargains", line: "What lies about down there wants something back.", omens: ["bound_gear"] },
@@ -33699,38 +33708,38 @@ const f9 = "2027-W01", Gp = [
   { id: "crimson_company", icon: "⚡", name: "Crimson Company", line: "Every fifth foe is tempered, and every hunter sees farther.", omens: ["hostile_champions", "keen_hunters"] },
   { id: "quiet_torch", icon: "🌑", name: "The Quiet Torch", line: "Lean shelves and creatures drawn to every flicker.", omens: ["lean_markets", "restless_dark"] }
 ];
-function p9(e) {
+function m9(e) {
   const [, t, n] = /^(\d{4})-W(\d{2})$/.exec(e) ?? [], s = Date.UTC(Number(t), 0, 4), a = s - ((new Date(s).getUTCDay() || 7) - 1) * 864e5;
   return Math.round((a + (Number(n) - 1) * 7 * 864e5 - Date.UTC(2024, 0, 1)) / (7 * 864e5));
 }
-function m9(e) {
-  return !/^\d{4}-W\d{2}$/.test(e) || e < f9 ? Gp[0] : Gp[p9(e) * 5 % Gp.length];
+function g9(e) {
+  return !/^\d{4}-W\d{2}$/.test(e) || e < p9 ? qp[0] : qp[m9(e) * 5 % qp.length];
 }
-const g9 = 8e4, y9 = "@confirmDangers", w9 = /^(get|is|has|can|evaluate|export|groundItemsHere|freeSlots|packCapacity|getDisplayName|checkAchievements|describe|preview|peek|list)/;
-function k9(e) {
+const y9 = 8e4, w9 = "@confirmDangers", k9 = /^(get|is|has|can|evaluate|export|groundItemsHere|freeSlots|packCapacity|getDisplayName|checkAchievements|describe|preview|peek|list)/;
+function b9(e) {
   return String(e).padStart(2, "0");
 }
-function b9(e) {
+function x9(e) {
   const t = new Date(Date.UTC(e.getUTCFullYear(), e.getUTCMonth(), e.getUTCDate())), n = t.getUTCDay() || 7;
   t.setUTCDate(t.getUTCDate() + 4 - n);
   const s = Date.UTC(t.getUTCFullYear(), 0, 1), a = Math.ceil(((t.getTime() - s) / 864e5 + 1) / 7);
-  return `${t.getUTCFullYear()}-W${k9(a)}`;
+  return `${t.getUTCFullYear()}-W${b9(a)}`;
 }
-function iV(e = /* @__PURE__ */ new Date()) {
-  return `WEEKLY-${b9(e)}`;
+function rV(e = /* @__PURE__ */ new Date()) {
+  return `WEEKLY-${x9(e)}`;
 }
-function fc(e) {
+function uc(e) {
   let t = /^DAILY-(\d{4}-\d{2}-\d{2})$/.exec(e);
   return t ? { kind: "daily", period: t[1], id: `daily:${t[1]}` } : (t = /^WEEKLY-(\d{4}-W\d{2})$/.exec(e), t ? { kind: "weekly", period: t[1], id: `weekly:${t[1]}` } : null);
 }
 function t5(e) {
-  const t = fc(e);
-  return t?.kind === "weekly" ? [...m9(t.period).omens] : [];
+  const t = uc(e);
+  return t?.kind === "weekly" ? [...g9(t.period).omens] : [];
 }
-const x9 = ["warrior", "mage", "rogue", "huntress", "duelist", "cleric"];
+const v9 = ["warrior", "mage", "rogue", "huntress", "duelist", "cleric"];
 function n5(e) {
-  if (!fc(e.seed)) return "not a daily or weekly seed";
-  if (!x9.includes(e.heroClass)) return "unknown class";
+  if (!uc(e.seed)) return "not a daily or weekly seed";
+  if (!v9.includes(e.heroClass)) return "unknown class";
   if (e.difficulty !== "normal") return "ranked runs are on normal difficulty";
   if ((e.maxDepth ?? 25) !== 25) return "ranked runs are full length";
   if (e.bossRush || e.endless || e.heroic) return "ranked runs are plain expeditions";
@@ -33744,17 +33753,17 @@ function n5(e) {
   }
   return e.origin || e.legacy?.length ? "origins and old heroes are off on a board" : e.aids?.length ? "no aids on a board" : e.altKit ? "Hearth kits are off on a board" : null;
 }
-function v9(e, t) {
+function _9(e, t) {
   const n = e;
   if (n.__ranked) return;
   n.__ranked = !0;
   let s = 0;
   const a = Ms.prototype;
   for (const i of Object.getOwnPropertyNames(Ms.prototype)) {
-    if (i === "constructor" || typeof a[i] != "function" || w9.test(i)) continue;
+    if (i === "constructor" || typeof a[i] != "function" || k9.test(i)) continue;
     const r = a[i];
     n[i] = function(...l) {
-      if (s === 0 && t.actions.length < g9 + 1) {
+      if (s === 0 && t.actions.length < y9 + 1) {
         let c;
         try {
           c = JSON.parse(JSON.stringify(l));
@@ -33776,32 +33785,32 @@ function v9(e, t) {
     configurable: !0,
     get: () => o,
     set: (i) => {
-      i !== o && s === 0 && t.actions.push({ m: y9, a: [!!i] }), o = !!i;
+      i !== o && s === 0 && t.actions.push({ m: w9, a: [!!i] }), o = !!i;
     }
   });
 }
 const O0 = "spd_board_name";
-function Ad(e) {
+function Cd(e) {
   const t = e.state;
   if (!n5(t.config)) {
     if (!t.rankedLog) {
       if (t.turn > 0) return;
       t.rankedLog = { v: 1, confirmDangers: e.confirmDangers, actions: [] };
     }
-    v9(e, t.rankedLog);
+    _9(e, t.rankedLog);
   }
 }
-function _9(e) {
+function S9(e) {
   return typeof window < "u" && (e === window.location.origin || e.startsWith("https://")) ? `${e.replace(/\/$/, "")}/coop-leaderboard` : `${e.replace(/\/$/, "")}/leaderboard`;
 }
-const rV = ({ engine: e, serverUrl: t }) => {
-  const n = e.state, s = fc(n.config.seed), a = n5(n.config), [o, i] = R.useState(() => {
+const lV = ({ engine: e, serverUrl: t }) => {
+  const n = e.state, s = uc(n.config.seed), a = n5(n.config), [o, i] = R.useState(() => {
     try {
       return localStorage.getItem(O0) ?? "";
     } catch {
       return "";
     }
-  }), [r, l] = R.useState(null), [c, d] = R.useState(""), [h, u] = R.useState(!1), f = _9(t);
+  }), [r, l] = R.useState(null), [c, d] = R.useState(""), [h, u] = R.useState(!1), f = S9(t);
   if (R.useEffect(() => {
     if (!s) return;
     let k = !0;
@@ -33854,14 +33863,14 @@ const rV = ({ engine: e, serverUrl: t }) => {
     ] }, S)) }),
     r && r.length === 0 && /* @__PURE__ */ p.jsx("div", { className: "spd-hint-line", children: "No verified runs on this board yet." })
   ] });
-}, W0 = 3, S9 = 8;
+}, W0 = 3, I9 = 8;
 function P0(e, t) {
   const n = jS(e).map((s) => `boon:${s}`);
-  for (const s of Object.keys(ym).map(Number))
+  for (const s of Object.keys(wm).map(Number))
     s <= t && n.push(`hall:${s}:${JSON.stringify($_(s, (ve(e) ^ ve(`floor-${s}`)) >>> 0))}`);
   return n;
 }
-function I9(e, t, n) {
+function M9(e, t, n) {
   const s = /* @__PURE__ */ new Map();
   t.slice(0, W0).forEach((r, l) => {
     for (const c of P0(r, n)) s.set(c, (s.get(c) ?? 0) + W0 - l);
@@ -33870,31 +33879,31 @@ function I9(e, t, n) {
   if (!s.size) return a;
   const o = (r) => P0(r, n).reduce((l, c) => l + (s.get(c) ?? 0), 0);
   let i = o(a);
-  for (let r = 1; r < S9 && i > 0; r++) {
+  for (let r = 1; r < I9 && i > 0; r++) {
     const l = e(), c = o(l);
     c < i && (a = l, i = c);
   }
   return a;
 }
 const s5 = ["mire_sovereign", "razor_phantom", "ironclad_colossus", "sovereign_auric", "vaelor"];
-function Nu(e) {
+function ju(e) {
   const t = /* @__PURE__ */ new Set();
-  for (const i of e.hero.inventory) sm(i.templateId) && t.add(i.templateId);
-  for (const i of Object.values(e.hero.equipment ?? {})) i && typeof i == "object" && "templateId" in i && sm(i.templateId) && t.add(i.templateId);
+  for (const i of e.hero.inventory) am(i.templateId) && t.add(i.templateId);
+  for (const i of Object.values(e.hero.equipment ?? {})) i && typeof i == "object" && "templateId" in i && am(i.templateId) && t.add(i.templateId);
   const n = /* @__PURE__ */ new Set(), s = /* @__PURE__ */ new Set();
   for (const i of Object.values(e.floors ?? {}))
     if (i && (i.chamber?.entered && n.add(i.chamber.kind), i.bossDefeated && !e.config.bossRush)) {
-      const l = (i.enemies.find((c) => c.isBoss) ?? null)?.kind ?? T9(i.depth);
+      const l = (i.enemies.find((c) => c.isBoss) ?? null)?.kind ?? C9(i.depth);
       l && s.add(l);
     }
   let a;
   if (e.status === "dead" && e.causeOfDeath) {
     const i = e.causeOfDeath.toLowerCase();
-    a = s5.find((r) => i.includes((Nr[r]?.name ?? r).toLowerCase()));
+    a = s5.find((r) => i.includes((Rr[r]?.name ?? r).toLowerCase()));
   }
   return { items: [...new Set([...e.hero.inventory, ...en(e.hero)].filter((i) => !!i).filter((i) => i.identified || Qt[i.templateId]?.alwaysIdentified || i.category !== "potion" && i.category !== "scroll" && i.category !== "ring").map((i) => i.templateId))], legendaries: [...t], chambers: [...n], bossesSlain: [...s], slainBy: a };
 }
-function M9(e) {
+function T9(e) {
   const t = e.floors?.[e.currentDepth], n = [...e.hero.inventory, ...en(e.hero)].map((s) => s ? `${s.templateId}${s.identified ? "+" : ""}` : "").join(",");
   return [
     e.config.seed,
@@ -33909,10 +33918,10 @@ function M9(e) {
     n
   ].join("|");
 }
-function T9(e) {
+function C9(e) {
   return e % 5 === 0 && e <= 25 ? s5[e / 5 - 1] : void 0;
 }
-const C9 = {
+const A9 = {
   danger: 5,
   boss: 5,
   loot: 4,
@@ -33920,7 +33929,7 @@ const C9 = {
   combat: 2,
   info: 1,
   system: 0
-}, A9 = /^\[DEBUG\]|^You (wait|search)\b|^Auto-explore/;
+}, $9 = /^\[DEBUG\]|^You (wait|search)\b|^Auto-explore/;
 function gw(e) {
   const t = [];
   for (const n of e) {
@@ -33929,13 +33938,13 @@ function gw(e) {
   }
   return t;
 }
-function $9(e, t = 3, n = 8) {
+function L9(e, t = 3, n = 8) {
   const s = gw(e.slice(-n * 2)).slice(-n);
   if (s.length <= t) return s;
-  const a = s[s.length - 1], o = s.slice(0, -1).map((r, l) => ({ r, i: l, score: (A9.test(r.text) ? -3 : C9[r.tone]) + l * 0.35 }));
+  const a = s[s.length - 1], o = s.slice(0, -1).map((r, l) => ({ r, i: l, score: ($9.test(r.text) ? -3 : A9[r.tone]) + l * 0.35 }));
   return o.sort((r, l) => l.score - r.score), [...o.slice(0, t - 1).sort((r, l) => r.i - l.i).map((r) => r.r), a];
 }
-function L9(e, t, n) {
+function D9(e, t, n) {
   const s = e?.[e.length - 1];
   if (!s || t - s.turn > 1) return;
   const a = /* @__PURE__ */ new Map();
@@ -33945,15 +33954,15 @@ function L9(e, t, n) {
   const i = [...a].sort((r, l) => l[1] - r[1]).map(([r, l]) => `${r} ${l}`);
   return `Last turn: ${o} health lost (${i.join(", ")})`;
 }
-function qp(e) {
+function Yp(e) {
   const t = e[e.length - 1];
   for (let n = e.length - 1; t && n >= 0 && e[n].turn >= t.turn - 1; n--)
     if (e[n].text.includes("(Bump again to accept")) return gw([e[n], ...e.slice(n + 1).slice(-2)]);
 }
-function Yp(e) {
+function zp(e) {
   return e.replace(/^(?:[\p{Extended_Pictographic}\p{Regional_Indicator}][\uFE0F\u200D\u{1F3FB}-\u{1F3FF}]*)+\s*/u, "");
 }
-function D9({ down: e, onRetry: t }) {
+function E9({ down: e, onRetry: t }) {
   const [n, s] = R.useState(() => Date.now());
   R.useEffect(() => {
     const o = window.setInterval(() => s(Date.now()), 500);
@@ -33970,14 +33979,14 @@ function D9({ down: e, onRetry: t }) {
     ] })
   ] }) });
 }
-const lV = {
+const cV = {
   sewers: "Water moves somewhere below. Your torch is the only warm thing down here.",
   prison: "Old chains, old locks. Something still keeps the keys.",
   caves: "The stone sweats and glitters. The walls are closer than they look.",
   metropolis: "Gilded halls, long abandoned, still guarded.",
   halls: "The heat rises from below. Even the dark smoulders here."
 };
-function E9(e, t) {
+function R9(e, t) {
   if (t === y.Water) return "water";
   if (t === y.Grass || t === y.HighGrass) return "grass";
   if (t === y.CollapsingBridge || t === y.DoorOpen) return "wood";
@@ -33985,15 +33994,15 @@ function E9(e, t) {
   const n = e.getFloor().region;
   return n === "metropolis" ? "metal" : n === "caves" ? "gravel" : "stone";
 }
-const R9 = ["poison", "burning", "bleeding", "corrosion", "rooted", "paralysis", "slow", "crippled", "blindness", "weakness"];
+const N9 = ["poison", "burning", "bleeding", "corrosion", "rooted", "paralysis", "slow", "crippled", "blindness", "weakness"];
 function G0(e) {
   const t = /^(?:Slain|Party defeated) by (.+?) on Floor \d+/i.exec(e.trim());
   return (t ? t[1] : e || "unknown").trim().toLowerCase().slice(0, 40) || "unknown";
 }
-function N9(e) {
+function j9(e) {
   const t = e.hero, n = H6(t), s = e.runStats?.recentHarm ?? [], a = s.reduce((h, u) => h + u.amount, 0), o = s.reduce((h, u) => !h || u.amount > h.amount ? { source: u.source, amount: u.amount } : h, void 0), i = [], l = (e.floors[e.currentDepth]?.enemies ?? []).filter((h) => h.hp > 0 && !h.isAlly && N(h.x, h.y, t.x, t.y) <= 2).length;
   l >= 2 && i.push(`${l} foes stood within two steps`), n.torch === "out" ? i.push("Your torch had burnt out") : n.torch === "doused" && i.push("Your torch was out by choice"), n.sanity < 20 ? i.push("Your mind had come apart") : n.sanity < 40 && i.push("Your mind was badly frayed"), n.hungry && i.push("You were starving");
-  const c = (t.statuses ?? []).filter((h) => R9.includes(h.kind) && h.kind !== G0(e.causeOfDeath)).map((h) => _g[h.kind]?.label ?? h.kind);
+  const c = (t.statuses ?? []).filter((h) => N9.includes(h.kind) && h.kind !== G0(e.causeOfDeath)).map((h) => _g[h.kind]?.label ?? h.kind);
   c.length && i.push(`You were suffering: ${[...new Set(c)].join(", ").toLowerCase()}`);
   const d = n.healing.reduce((h, u) => h + (u.quantity ?? 1), 0);
   return d && i.push(`${d} healing ${d === 1 ? "potion was" : "potions were"} still in your pack`), {
@@ -34005,34 +34014,34 @@ function N9(e) {
     worst: o
   };
 }
-const j9 = 2;
+const F9 = 2;
 function Bh(e) {
   return e.seed.startsWith("DAILY-") ? "daily" : e.seed.startsWith("WEEKLY-") ? "weekly" : e.entry === "seeded" ? "seeded" : "random";
 }
-function F9(e) {
+function H9(e) {
   return Bh(e) !== "seeded" && !e.bossRush && !ws(e);
 }
 function a5(e) {
   return e.party?.length ? "party" : e.entry === "daily" || e.entry === "weekly" ? e.entry : e.challenges?.length || e.heroic || (e.ascension ?? 0) > 0 ? "challenge" : e.entry ?? "random";
 }
-const cV = {
+const dV = {
   random: "Expedition",
   daily: "Daily",
   weekly: "Weekly",
   seeded: "Seeded",
   challenge: "Challenge",
   party: "Party"
-}, H9 = (e) => `${e.name}${e.level > 0 && !/[+]\d/.test(e.name) ? ` +${e.level}` : ""}`;
-function B9(e, t, n = H9) {
-  const s = e.hero, a = e.config, o = e.chronicle, i = Nu(e), r = e.status === "dead", l = r ? N9(e) : null, c = en(s), d = Wr(e), h = Object.values(e.floorFinds ?? {}).flatMap((f) => f.notable), u = {
-    v: j9,
+}, B9 = (e) => `${e.name}${e.level > 0 && !/[+]\d/.test(e.name) ? ` +${e.level}` : ""}`;
+function O9(e, t, n = B9) {
+  const s = e.hero, a = e.config, o = e.chronicle, i = ju(e), r = e.status === "dead", l = r ? j9(e) : null, c = en(s), d = Or(e), h = Object.values(e.floorFinds ?? {}).flatMap((f) => f.notable), u = {
+    v: F9,
     id: t.id,
     date: t.date,
     seed: a.seed,
     entry: Bh(a),
     aids: a.aids?.length ? [...a.aids] : void 0,
     outcome: r ? "dead" : "victory",
-    ending: _c(e.ending) ? e.ending : void 0,
+    ending: vc(e.ending) ? e.ending : void 0,
     name: o?.name,
     heroClass: s.heroClass,
     subclass: s.subclass !== "none" ? s.subclass : void 0,
@@ -34079,36 +34088,36 @@ function B9(e, t, n = H9) {
     deeds: d,
     firsts: o?.firsts.slice(0, 24),
     milestones: e.runStats?.milestones?.slice(-12),
-    routes: UP(e)
+    routes: VP(e)
   };
   for (const f of Object.keys(u)) u[f] === void 0 && delete u[f];
   return u;
 }
-const $d = (e, t = 0) => typeof e == "number" && Number.isFinite(e) ? e : t;
+const Ad = (e, t = 0) => typeof e == "number" && Number.isFinite(e) ? e : t;
 function o5(e) {
   if (!e || typeof e != "object") return null;
   const t = e;
   if (typeof t.id != "string" && typeof t.id != "number" || typeof t.seed != "string") return null;
   const n = ["notable", "finalGear", "challenges", "aids", "milestones", "conditions", "bosses", "relics", "talents", "gearRules", "rareFinds", "party", "routes", "firsts", "sanityByFloor"], s = { ...t };
   for (const a of n) s[a] !== void 0 && !Array.isArray(s[a]) && delete s[a];
-  return s.ending !== void 0 && !_c(s.ending) && delete s.ending, s.deeds && typeof s.deeds != "object" && delete s.deeds, {
+  return s.ending !== void 0 && !vc(s.ending) && delete s.ending, s.deeds && typeof s.deeds != "object" && delete s.deeds, {
     ...s,
     id: String(t.id),
     seed: t.seed,
     date: typeof t.date == "string" ? t.date : "",
     outcome: t.outcome === "victory" ? "victory" : "dead",
-    depth: $d(t.depth, 1),
-    level: $d(t.level, 1),
-    kills: $d(t.kills),
-    score: $d(t.score),
+    depth: Ad(t.depth, 1),
+    level: Ad(t.level, 1),
+    kills: Ad(t.kills),
+    score: Ad(t.score),
     cause: typeof t.cause == "string" ? t.cause : ""
   };
 }
-function dV(e) {
+function hV(e) {
   const t = e.heroClass ? on[e.heroClass] : void 0, n = t?.subclasses.find((a) => a.id === e.subclass)?.name, s = e.finalGear?.[0];
   return `${n ? `${n} ` : ""}${t?.name ?? e.heroClass ?? "Delver"}${s ? ` with ${/^[aeiou]/i.test(s) ? "an" : "a"} ${s}` : ""}`;
 }
-const hV = (e) => Nr[e]?.name ?? e, O9 = (e) => vg.find((t) => t.id === e)?.name ?? e;
+const uV = (e) => Rr[e]?.name ?? e, W9 = (e) => vg.find((t) => t.id === e)?.name ?? e;
 function i5(e) {
   const t = e.filter((a) => ["random", "daily", "weekly"].includes(a5(a)) && !a.endless && !a.challenges?.length), n = [], s = (a, o, i, r = !1, l = t) => {
     let c = null;
@@ -34120,20 +34129,20 @@ function i5(e) {
   };
   return s("Deepest", (a) => a.depth, (a) => `Floor ${a}`), s("Highest score", (a) => a.score, (a) => a.toLocaleString("en-US")), s("Longest survived", (a) => a.turns, (a) => `${a.toLocaleString("en-US")} turns`), s("Most foes", (a) => a.kills, (a) => `${a}`), s("Quickest full descent", (a) => a.turns, (a) => `${a.toLocaleString("en-US")} turns`, !0, t.filter((a) => a.outcome === "victory" && (a.maxDepth ?? 0) >= 25)), n;
 }
-const r5 = "spd_archive_v1", W9 = "spd_archive_broken", Ld = 1, l5 = 40, c5 = 20;
+const r5 = "spd_archive_v1", P9 = "spd_archive_broken", $d = 1, l5 = 40, c5 = 20;
 let d5 = !1;
 function Oh() {
   let e = null;
   try {
-    if (e = at.getItem(r5), !e) return { v: Ld, runs: [] };
+    if (e = at.getItem(r5), !e) return { v: $d, runs: [] };
     const t = JSON.parse(e);
-    return d5 = Number(t.v) > Ld, { v: Ld, imported: !!t.imported, runs: (Array.isArray(t.runs) ? t.runs : []).map(o5).filter((n) => !!n) };
+    return d5 = Number(t.v) > $d, { v: $d, imported: !!t.imported, runs: (Array.isArray(t.runs) ? t.runs : []).map(o5).filter((n) => !!n) };
   } catch {
     try {
-      e && at.setItem(W9, e.slice(0, 2e5));
+      e && at.setItem(P9, e.slice(0, 2e5));
     } catch {
     }
-    return { v: Ld, runs: [] };
+    return { v: $d, runs: [] };
   }
 }
 function h5(e) {
@@ -34152,76 +34161,76 @@ function yw(e, t = l5, n = c5) {
   return [...a.slice(0, t), ...r].sort((l, c) => c.date.localeCompare(l.date));
 }
 const Ja = () => Oh().runs;
-function sg(e) {
+function ag(e) {
   const t = Oh();
   return t.runs = yw([e, ...t.runs.filter((n) => n.id !== e.id)]), h5(t), t.runs;
 }
-async function P9() {
+async function G9() {
   if (Oh().imported) return Ja();
-  const e = await g7(), t = Oh();
+  const e = await y7(), t = Oh();
   if (!e || t.imported) return t.runs;
   const n = new Set(t.runs.map((s) => s.id));
   return t.runs = yw([...t.runs, ...e.map(o5).filter((s) => s !== null && !n.has(s.id))]), t.imported = !0, h5(t), t.runs;
 }
-const Wh = 1, ag = "spd_profile_v1", u5 = "spd_profile_v1_prev", G9 = "spd_profile_broken", f5 = 120, Tl = (e, t) => Array.isArray(e) ? e.filter((n) => typeof n == "string").slice(-t) : [];
-function q9() {
+const Wh = 1, og = "spd_profile_v1", u5 = "spd_profile_v1_prev", q9 = "spd_profile_broken", f5 = 120, Ml = (e, t) => Array.isArray(e) ? e.filter((n) => typeof n == "string").slice(-t) : [];
+function Y9() {
   return { v: Wh, endings: {}, foes: {}, met: [], settled: [], gear: [], craft: [], flags: [] };
 }
-function og(e) {
+function ig(e) {
   if (!e) return null;
   try {
     const t = JSON.parse(e);
     if (!t || typeof t != "object" || typeof t.v != "number") return null;
     const n = {};
-    for (const [a, o] of Object.entries(t.endings ?? {})) _c(a) && o && (n[a] = { first: String(o.first ?? ""), times: Math.max(1, Number(o.times) || 1), heroClass: String(o.heroClass ?? ""), name: o.name ? String(o.name) : void 0 });
+    for (const [a, o] of Object.entries(t.endings ?? {})) vc(a) && o && (n[a] = { first: String(o.first ?? ""), times: Math.max(1, Number(o.times) || 1), heroClass: String(o.heroClass ?? ""), name: o.name ? String(o.name) : void 0 });
     const s = {};
     for (const [a, o] of Object.entries(t.foes ?? {})) o && (s[a] = { killed: Math.max(0, Math.floor(Number(o.killed) || 0)), ...o.dodged ? { dodged: !0 } : {} });
     return {
       newer: t.v > Wh,
-      profile: { v: Wh, endings: n, foes: s, met: Tl(t.met, 200), settled: Tl(t.settled, f5), gear: Tl(t.gear, 200), craft: Tl(t.craft, 60), flags: Tl(t.flags, 60) }
+      profile: { v: Wh, endings: n, foes: s, met: Ml(t.met, 200), settled: Ml(t.settled, f5), gear: Ml(t.gear, 200), craft: Ml(t.craft, 60), flags: Ml(t.flags, 60) }
     };
   } catch {
     return null;
   }
 }
-function Y9() {
-  const e = q9();
-  if (Rc().runs > 0) {
+function z9() {
+  const e = Y9();
+  if (Ec().runs > 0) {
     e.flags.push("finished");
     for (const t of cw().enemies) e.foes[t] = { killed: 3 };
   }
   return e;
 }
 let Ph = !1;
-const z9 = () => Ph;
+const U9 = () => Ph;
 function fa() {
   let e = null;
   try {
-    e = at.getItem(ag);
-    const t = og(e);
+    e = at.getItem(og);
+    const t = ig(e);
     if (t)
       return Ph = t.newer, t.profile;
     if (Ph = !1, e) {
-      at.setItem(G9, e.slice(0, 2e4));
-      const n = og(at.getItem(u5));
+      at.setItem(q9, e.slice(0, 2e4));
+      const n = ig(at.getItem(u5));
       if (n) return n.profile;
     }
   } catch {
   }
-  return Y9();
+  return z9();
 }
-function ju(e) {
+function Fu(e) {
   if (Ph) return !1;
   try {
-    const t = at.getItem(ag);
-    return t && og(t) && at.setItem(u5, t), at.setItem(ag, JSON.stringify({ ...e, v: Wh, settled: e.settled.slice(-f5) })), !0;
+    const t = at.getItem(og);
+    return t && ig(t) && at.setItem(u5, t), at.setItem(og, JSON.stringify({ ...e, v: Wh, settled: e.settled.slice(-f5) })), !0;
   } catch {
     return !1;
   }
 }
-function U9(e) {
+function V9(e) {
   const t = fa();
-  return e(t), ju(t), t;
+  return e(t), Fu(t), t;
 }
 function ww(e, t, n = []) {
   if (t) {
@@ -34230,10 +34239,10 @@ function ww(e, t, n = []) {
     e.gear = [.../* @__PURE__ */ new Set([...e.gear, ...t.gear])], e.craft = [.../* @__PURE__ */ new Set([...e.craft, ...Object.keys(t.deeds), ...n])];
   }
 }
-const V9 = 3;
+const K9 = 3;
 function p5(e, t, n, s) {
   const a = (n.foes[e]?.killed ?? 0) + (s?.kills[e] ?? 0), o = n.foes[e]?.dodged || s?.dodged.includes(e);
-  return a >= V9 || a >= 1 && o ? 3 : a >= 1 ? 2 : t || o ? 1 : 0;
+  return a >= K9 || a >= 1 && o ? 3 : a >= 1 ? 2 : t || o ? 1 : 0;
 }
 const m5 = {
   keen_hunters: { hint: "Learn the ways of three creatures.", open: (e) => e.studied >= 3 },
@@ -34241,14 +34250,14 @@ const m5 = {
   restless_dark: { hint: "Stay in the dark long enough to be noticed.", open: (e) => e.met.includes("hollow") },
   thin_mind: { hint: "Finish a run having come apart, once.", open: (e) => e.flags.includes("thin_mind") }
 };
-function ig(e = fa()) {
+function rg(e = fa()) {
   const t = cw().enemies;
   return { badges: _a(), met: t, endings: Object.keys(e.endings), flags: e.flags, studied: Object.keys(e.foes).filter((n) => p5(n, !0, e) === 3).length };
 }
-const K9 = (e, t) => m5[e]?.open(t) ?? !0, q0 = (e = ig()) => e.flags.includes("finished") || Rc().runs > 0;
+const X9 = (e, t) => m5[e]?.open(t) ?? !0, q0 = (e = rg()) => e.flags.includes("finished") || Ec().runs > 0;
 function Y0(e) {
-  const t = W7(e).map((s) => ({ icon: bo.get(s).icon, kind: "New origin", name: bo.get(s).name }));
-  for (const s of Object.keys(m5)) K9(s, e) && t.push({ icon: "☄️", kind: "New omen", name: O9(s) });
+  const t = P7(e).map((s) => ({ icon: bo.get(s).icon, kind: "New origin", name: bo.get(s).name }));
+  for (const s of Object.keys(m5)) X9(s, e) && t.push({ icon: "☄️", kind: "New omen", name: W9(s) });
   const n = PI();
   n > 0 && t.push({ icon: "🔺", kind: "New difficulty", name: `Ascension ${n}` });
   for (const s of GI()) s.includes(":") || t.push({ icon: "🏅", kind: "New variant", name: `Heroic ${on[s]?.name ?? s}` });
@@ -34257,31 +34266,31 @@ function Y0(e) {
 function g5(e) {
   const t = [];
   Object.keys(e.endings).length >= 3 && t.push("many_ends"), e.met.length && t.push("remembered"), Object.keys(e.foes).filter((s) => p5(s, !0, e) === 3).length >= 10 && e.flags.includes("studied") && t.push("naturalist");
-  const n = Rc().bestDepthByClass;
+  const n = Ec().bestDepthByClass;
   return ["warrior", "mage", "rogue", "huntress", "duelist", "cleric"].every((s) => (n[s] ?? 0) >= 5) && t.push("six_callings"), t;
 }
 const ei = (e) => e.toLocaleDateString("en-CA"), y5 = (e, t) => Math.min(200, Math.max(0, e - 25) * 6 + t * 15), w5 = (e) => [30, 40, 50].filter((t) => e >= t).map((t) => `trophy_abyss_${t}`);
 function kw(e) {
   return `${e.config.runId ?? `seed:${e.config.seed}`}${e.config.endless ? "~endless" : ""}`;
 }
-function th(e) {
+function eh(e) {
   return !!e.config?.runId && fa().settled.includes(kw(e));
 }
 function k5(e, t) {
   return { runId: t, already: !0, saved: !0, record: Ja().find((n) => n.id === t) ?? null, embers: null, badges: [], opened: [], bests: [] };
 }
-function X9(e, t, n = [], s = /* @__PURE__ */ new Date()) {
+function Z9(e, t, n = [], s = /* @__PURE__ */ new Date()) {
   const a = e.config, o = a.runId ?? `seed:${a.seed}`, i = kw(e);
   if (e.status === "playing" || ws(a)) return { runId: o, already: !1, saved: !0, record: null, embers: null, badges: [], opened: [], bests: [] };
   if (fa().settled.includes(i)) return k5(i, o);
-  const r = Y0(ig()).map((w) => `${w.kind}:${w.name}`), l = new Set(_a()), c = e.hero, d = e.status === "victory", h = F9(a), u = !!a.endless, f = Nu(e), m = B9(e, { id: o, date: s.toISOString() }, t), g = { runId: o, already: !1, saved: !0, record: m, embers: null, badges: [], opened: [], bests: [] };
+  const r = Y0(rg()).map((w) => `${w.kind}:${w.name}`), l = new Set(_a()), c = e.hero, d = e.status === "victory", h = H9(a), u = !!a.endless, f = ju(e), m = O9(e, { id: o, date: s.toISOString() }, t), g = { runId: o, already: !1, saved: !0, record: m, embers: null, badges: [], opened: [], bests: [] };
   return g.saved = ow(() => {
     const w = fa();
-    if (w.settled.push(i), w.flags.includes("finished") || w.flags.push("finished"), ww(w, e.chronicle, Object.keys(Wr(e))), Object.keys(e.chronicle?.kills ?? {}).length && !w.flags.includes("studied") && w.flags.push("studied"), (e.chronicle?.sanityLow ?? 100) < 20 && !w.flags.includes("thin_mind") && w.flags.push("thin_mind"), _c(e.ending)) {
+    if (w.settled.push(i), w.flags.includes("finished") || w.flags.push("finished"), ww(w, e.chronicle, Object.keys(Or(e))), Object.keys(e.chronicle?.kills ?? {}).length && !w.flags.includes("studied") && w.flags.push("studied"), (e.chronicle?.sanityLow ?? 100) < 20 && !w.flags.includes("thin_mind") && w.flags.push("thin_mind"), vc(e.ending)) {
       const b = w.endings[e.ending];
       b || (g.newEnding = e.ending), w.endings[e.ending] = b ? { ...b, times: b.times + 1 } : { first: ei(s), times: 1, heroClass: c.heroClass, name: e.chronicle?.name };
     }
-    if (ju(w), dw(e.discoveredEnemies, [...e.identifiedTemplates, ...f.items], f), u ? f.slainBy && $0([], f.slainBy) : $0(f.bossesSlain, f.slainBy), a.bossRush || (Ru(c.deepestFloor, e.visitedRegions), d && !u && KI(a.maxDepth), u || b7({ heroClass: c.heroClass, outcome: d ? "victory" : "dead", kills: c.kills, turns: e.turn, deepest: c.deepestFloor, cause: e.causeOfDeath })), d && h && !u && a.maxDepth >= 10 && (a.aids?.length || S7(a.ascensionLevel ?? 0), I7(c.heroClass, !!a.heroic)), h && !u && (g.embers = qS({ deepest: c.deepestFloor, bossesFelled: YS(c.deepestFloor, a.maxDepth, d), victory: d, omens: a.challenges ?? [] }), jh(g.embers), Fh({
+    if (Fu(w), dw(e.discoveredEnemies, [...e.identifiedTemplates, ...f.items], f), u ? f.slainBy && $0([], f.slainBy) : $0(f.bossesSlain, f.slainBy), a.bossRush || (Nu(c.deepestFloor, e.visitedRegions), d && !u && KI(a.maxDepth), u || x7({ heroClass: c.heroClass, outcome: d ? "victory" : "dead", kills: c.kills, turns: e.turn, deepest: c.deepestFloor, cause: e.causeOfDeath })), d && h && !u && a.maxDepth >= 10 && (a.aids?.length || I7(a.ascensionLevel ?? 0), M7(c.heroClass, !!a.heroic)), h && !u && (g.embers = qS({ deepest: c.deepestFloor, bossesFelled: YS(c.deepestFloor, a.maxDepth, d), victory: d, omens: a.challenges ?? [] }), jh(g.embers), Fh({
       bosses: f.bossesSlain,
       mastery: e.weaponMasteryKills,
       memorial: d ? {
@@ -34311,7 +34320,7 @@ function X9(e, t, n = [], s = /* @__PURE__ */ new Date()) {
           endlessMilestones: x
         });
       }
-      a.bossRush || T7(a.seed, { depth: c.deepestFloor, score: e.score, heroClass: c.heroClass, date: ei(s) }), UI({
+      a.bossRush || C7(a.seed, { depth: c.deepestFloor, score: e.score, heroClass: c.heroClass, date: ei(s) }), UI({
         seed: a.seed,
         depth: c.deepestFloor,
         score: e.score,
@@ -34323,27 +34332,27 @@ function X9(e, t, n = [], s = /* @__PURE__ */ new Date()) {
       const I = Ja().find((M) => M.id === o);
       I && Object.assign(m, { outcome: I.outcome, ending: I.ending, maxDepth: I.maxDepth, depth: c.deepestFloor });
     }
-    Bh(a) === "daily" && v7({ dateKey: a.seed.slice(6) || uw(), heroClass: c.heroClass, depth: c.deepestFloor, turns: e.turn, score: e.score, outcome: e.status });
-    const k = sg(m);
+    Bh(a) === "daily" && _7({ dateKey: a.seed.slice(6) || uw(), heroClass: c.heroClass, depth: c.deepestFloor, turns: e.turn, score: e.score, outcome: e.status });
+    const k = ag(m);
     g.bests = i5(k).filter((b) => b.run.id === o).map((b) => b.label);
     const S = hw([...TI(e), ...g5(w)]);
-    g.badges = [.../* @__PURE__ */ new Set([...n, ...S.filter((b) => !l.has(b))])].filter((b) => Lu.some((x) => x.id === b)), g.opened = Y0(ig(w)).filter((b) => !r.includes(`${b.kind}:${b.name}`));
+    g.badges = [.../* @__PURE__ */ new Set([...n, ...S.filter((b) => !l.has(b))])].filter((b) => Du.some((x) => x.id === b)), g.opened = Y0(rg(w)).filter((b) => !r.includes(`${b.kind}:${b.name}`));
   }), g;
 }
-function Z9(e) {
+function Q9(e) {
   if (e.status !== "playing" || ws(e.config)) return;
   const t = kw(e);
   ow(() => {
     const n = fa();
-    n.settled.includes(t) || (n.settled.push(t), ww(n, e.chronicle, Object.keys(Wr(e))), ju(n), dw(e.discoveredEnemies, e.identifiedTemplates, Nu(e)));
+    n.settled.includes(t) || (n.settled.push(t), ww(n, e.chronicle, Object.keys(Or(e))), Fu(n), dw(e.discoveredEnemies, e.identifiedTemplates, ju(e)));
   });
 }
-function Q9(e, t, n = /* @__PURE__ */ new Date()) {
+function J9(e, t, n = /* @__PURE__ */ new Date()) {
   const s = `coop:${e.roomCode}:${e.settings.seed}`, a = e.heroes[t], o = { runId: s, already: !1, saved: !0, record: null, embers: null, badges: [], opened: [], bests: [] };
   if (!a || e.match || e.settings.bossRush || e.status === "playing") return o;
   const i = !!e.settings.endless, r = i ? `${s}~endless` : s;
   if (fa().settled.includes(r)) return k5(r, s);
-  const l = e.status === "victory", c = a.deepestFloor ?? e.currentDepth, d = YS(c, e.settings.maxDepth, l), h = _c(e.ending) ? e.ending : void 0, u = {
+  const l = e.status === "victory", c = a.deepestFloor ?? e.currentDepth, d = YS(c, e.settings.maxDepth, l), h = vc(e.ending) ? e.ending : void 0, u = {
     v: 2,
     id: s,
     date: n.toISOString(),
@@ -34366,7 +34375,7 @@ function Q9(e, t, n = /* @__PURE__ */ new Date()) {
     bounties: e.bountiesDone ?? 0,
     damageDealt: a.damageDealt,
     damageTaken: a.damageTaken,
-    bosses: cc.slice(0, d).map((m) => m.bossKind),
+    bosses: lc.slice(0, d).map((m) => m.bossKind),
     finalGear: en(a).map((m) => m.name),
     relics: a.runRelics?.length ? [...a.runRelics] : void 0,
     sanityLow: e.chronicle?.sanityLow,
@@ -34375,20 +34384,20 @@ function Q9(e, t, n = /* @__PURE__ */ new Date()) {
   }, f = { ...o, record: u };
   return f.saved = ow(() => {
     const m = fa();
-    if (m.settled.push(r), m.flags.includes("finished") || m.flags.push("finished"), ww(m, e.chronicle, Object.keys(Wr(e))), h) {
+    if (m.settled.push(r), m.flags.includes("finished") || m.flags.push("finished"), ww(m, e.chronicle, Object.keys(Or(e))), h) {
       const k = m.endings[h];
       k || (f.newEnding = h), m.endings[h] = k ? { ...k, times: k.times + 1 } : { first: ei(n), times: 1, heroClass: a.heroClass, name: a.playerName };
     }
-    if (ju(m), Ru(c, [vn(e.currentDepth)]), i) {
+    if (Fu(m), Nu(c, [vn(e.currentDepth)]), i) {
       const k = Object.values(e.floors ?? {}).filter((b) => b && b.depth > 25 && b.bossDefeated).length;
       f.embers = y5(c, k), f.embers > 0 && jh(f.embers), Fh({ bosses: [], endlessMilestones: w5(c) }), UI({ seed: e.settings.seed, depth: c, score: e.score, heroClass: a.heroClass, date: ei(n), mode: "carried", echoesSlain: k });
       const S = Ja().find((b) => b.id === s);
-      S && Object.assign(u, { outcome: S.outcome, ending: S.ending, maxDepth: S.maxDepth, depth: c }), sg(u);
+      S && Object.assign(u, { outcome: S.outcome, ending: S.ending, maxDepth: S.maxDepth, depth: c }), ag(u);
       return;
     }
     l && KI(e.settings.maxDepth), f.embers = qS({ deepest: c, bossesFelled: d, victory: l, omens: 0 }), jh(f.embers), Fh({
       // one guardian per region, in the order of the trophies
-      bosses: cc.slice(0, d).map((k) => k.bossKind),
+      bosses: lc.slice(0, d).map((k) => k.bossKind),
       memorial: l ? {
         id: s,
         date: ei(n),
@@ -34404,23 +34413,23 @@ function Q9(e, t, n = /* @__PURE__ */ new Date()) {
         relics: [...a.runRelics ?? []]
       } : void 0
     });
-    const g = new Set(_a()), w = [...h && Lu.some((k) => k.id === `ending_${h}`) ? [`ending_${h}`] : [], ...g5(m)];
-    f.badges = w.filter((k) => !g.has(k)), w.length && hw(w), sg(u);
+    const g = new Set(_a()), w = [...h && Du.some((k) => k.id === `ending_${h}`) ? [`ending_${h}`] : [], ...g5(m)];
+    f.badges = w.filter((k) => !g.has(k)), w.length && hw(w), ag(u);
   }), f;
 }
-const hr = (e) => `${e}_aside`, J9 = (e, t) => cr(hr(e), t);
-async function eG(e, t) {
-  const n = await tg(hr(e));
-  if (!n || n.status !== "playing" || th(n))
-    return n && await dr(hr(e)), !1;
-  if (t && !await cr(e, t) || !await cr(e, n)) return !1;
-  if (!t) await dr(hr(e));
-  else if (!await cr(hr(e), t))
-    return await cr(e, t), !1;
+const dr = (e) => `${e}_aside`, eG = (e, t) => lr(dr(e), t);
+async function tG(e, t) {
+  const n = await ng(dr(e));
+  if (!n || n.status !== "playing" || eh(n))
+    return n && await cr(dr(e)), !1;
+  if (t && !await lr(e, t) || !await lr(e, n)) return !1;
+  if (!t) await cr(dr(e));
+  else if (!await lr(dr(e), t))
+    return await lr(e, t), !1;
   return !0;
 }
 function z0(e, t) {
-  const n = Eu(), s = zy(n, t);
+  const n = Ru(), s = zy(n, t);
   return {
     unlockedBoons: s.boons,
     unlockedRelics: s.relics,
@@ -34429,19 +34438,19 @@ function z0(e, t) {
     altKit: !t && s.kits.includes(e) && !!n.altKits?.includes(e)
   };
 }
-function tG() {
-  const e = zy(Eu());
+function nG() {
+  const e = zy(Ru());
   return { boons: e.boons, relics: e.relics, encounters: e.encounters };
 }
-const nG = 3600 * 1e3, sG = (e, t = Date.now()) => t - e.at >= nG;
-function aG(e, t = Date.now()) {
+const sG = 3600 * 1e3, aG = (e, t = Date.now()) => t - e.at >= sG;
+function oG(e, t = Date.now()) {
   const n = Math.floor((t - e.at) / 36e5);
   if (n < 24) return `${n} hour${n === 1 ? "" : "s"} ago`;
   const s = Math.floor(n / 24);
   return `${s} day${s === 1 ? "" : "s"} ago`;
 }
-const oG = (e) => e ? `${on[e.heroClass]?.name ?? "Your hero"}, floor ${e.floor}, turn ${e.turn}` : "";
-function iG({ state: e, onUseHere: t, onRetry: n, onWithout: s }) {
+const iG = (e) => e ? `${on[e.heroClass]?.name ?? "Your hero"}, floor ${e.floor}, turn ${e.turn}` : "";
+function rG({ state: e, onUseHere: t, onRetry: n, onWithout: s }) {
   const { kind: a, mark: o } = e, i = {
     slow: ["Still reading your run", "This device is slow to answer. Your run is safe, and opens as soon as it is read."],
     unread: ["Your run could not be read", "This device says there is nothing there. Trying again often helps."],
@@ -34450,7 +34459,7 @@ function iG({ state: e, onUseHere: t, onRetry: n, onWithout: s }) {
   }[a];
   return /* @__PURE__ */ p.jsxs("div", { className: "tw-hold", "data-testid": `hold-${a}`, children: [
     /* @__PURE__ */ p.jsx("strong", { children: i[0] }),
-    o && /* @__PURE__ */ p.jsx("span", { children: oG(o) }),
+    o && /* @__PURE__ */ p.jsx("span", { children: iG(o) }),
     /* @__PURE__ */ p.jsx("span", { children: i[1] }),
     /* @__PURE__ */ p.jsxs("div", { className: "tw-hold-acts", children: [
       (a === "other" || a === "lost") && /* @__PURE__ */ p.jsx("button", { type: "button", className: "spd-btn spd-btn-accent", onClick: t, children: "Play here instead" }),
@@ -34460,8 +34469,8 @@ function iG({ state: e, onUseHere: t, onRetry: n, onWithout: s }) {
     ] })
   ] });
 }
-function uV({ engine: e, mark: t, onClose: n }) {
-  const { hero: s } = e.state, a = e.getFloor(), o = e.getVisibleEnemies().filter((d) => !d.isAlly), i = au(s), r = ou(s), l = [
+function fV({ engine: e, mark: t, onClose: n }) {
+  const { hero: s } = e.state, a = e.getFloor(), o = e.getVisibleEnemies().filter((d) => !d.isAlly), i = ou(s), r = iu(s), l = [
     `Health ${s.hp} of ${s.maxHp}`,
     Ve(s) === "doused" ? "torch out" : kt(s) <= Ta && i !== null ? `torch low, about ${i} turns` : "torch lit",
     ...r === "fed" ? [] : [bv[r].toLowerCase()],
@@ -34475,7 +34484,7 @@ function uV({ engine: e, mark: t, onClose: n }) {
       ", ",
       Tn[a.region]?.name,
       ". You last played ",
-      aG(t),
+      oG(t),
       "."
     ] }),
     /* @__PURE__ */ p.jsxs("p", { children: [
@@ -34490,8 +34499,8 @@ function uV({ engine: e, mark: t, onClose: n }) {
     /* @__PURE__ */ p.jsx("div", { className: "spd-confirm-actions", children: /* @__PURE__ */ p.jsx("button", { className: "spd-btn spd-btn-accent", autoFocus: !0, onClick: n, children: "Carry on" }) })
   ] }) });
 }
-const rG = 250, lG = 3e3;
-function cG(e, t, n = dG) {
+const lG = 250, cG = 3e3;
+function dG(e, t, n = hG) {
   const s = n(`torchworn:${e}`);
   if (!s) return { first: Promise.resolve(!0), take: async () => {
   }, release: () => {
@@ -34507,7 +34516,7 @@ function cG(e, t, n = dG) {
   const c = new Promise((d) => {
     const h = setTimeout(() => {
       i = null, o = !0, d(!0);
-    }, rG);
+    }, lG);
     i = () => {
       clearTimeout(h), i = null, d(!1);
     };
@@ -34517,7 +34526,7 @@ function cG(e, t, n = dG) {
     take: () => new Promise((d) => {
       const h = () => {
         clearTimeout(u), r = null, o = !0, d();
-      }, u = setTimeout(h, lG);
+      }, u = setTimeout(h, cG);
       r = h, l("take");
     }),
     release: () => {
@@ -34525,14 +34534,14 @@ function cG(e, t, n = dG) {
     }
   };
 }
-function dG(e) {
+function hG(e) {
   try {
     return typeof BroadcastChannel > "u" ? null : new BroadcastChannel(e);
   } catch {
     return null;
   }
 }
-const fV = ["#38bdf8", "#f87171", "#4ade80", "#facc15"], pV = ["Azure", "Crimson", "Verdant", "Gilded"], Zi = {
+const pV = ["#38bdf8", "#f87171", "#4ade80", "#facc15"], mV = ["Azure", "Crimson", "Verdant", "Gilded"], Xi = {
   layout: "teams",
   teamCount: 2,
   friendlyFire: !1,
@@ -34542,14 +34551,14 @@ const fV = ["#38bdf8", "#f87171", "#4ade80", "#facc15"], pV = ["Azure", "Crimson
   revive: "downed",
   spectate: "team",
   kit: "class"
-}, Fu = {
+}, Hu = {
   coop: {
     id: "coop",
     name: "Expedition",
     icon: "🔥",
     blurb: "The cooperative descent: one party, one dungeon.",
     pvp: !1,
-    preset: Zi,
+    preset: Xi,
     shows: []
   },
   crucible: {
@@ -34558,7 +34567,7 @@ const fV = ["#38bdf8", "#f87171", "#4ade80", "#facc15"], pV = ["Azure", "Crimson
     icon: "⚔️",
     blurb: "A compact arena. Even kits, pillars and hazards. Last team standing wins.",
     pvp: !0,
-    preset: { ...Zi, matchTurns: 150, revive: "out", kit: "even" },
+    preset: { ...Xi, matchTurns: 150, revive: "out", kit: "even" },
     shows: ["layout", "teamCount", "friendlyFire", "botSkill", "matchTurns", "revive", "kit", "spectate"]
   },
   race: {
@@ -34567,7 +34576,7 @@ const fV = ["#38bdf8", "#f87171", "#4ade80", "#facc15"], pV = ["Azure", "Crimson
     icon: "🏁",
     blurb: "Every party gets the same dungeon in its own copy. First to clear it wins — no fighting each other.",
     pvp: !1,
-    preset: { ...Zi, floors: 3, matchTurns: 0, revive: "downed" },
+    preset: { ...Xi, floors: 3, matchTurns: 0, revive: "downed" },
     shows: ["layout", "teamCount", "floors", "raceWin", "matchTurns"]
   },
   relic_rush: {
@@ -34576,7 +34585,7 @@ const fV = ["#38bdf8", "#f87171", "#4ade80", "#facc15"], pV = ["Azure", "Crimson
     icon: "💎",
     blurb: "Relics are scattered through one shared floor. Carry them out through an extraction gate; most value wins.",
     pvp: !0,
-    preset: { ...Zi, matchTurns: 260, revive: "downed" },
+    preset: { ...Xi, matchTurns: 260, revive: "downed" },
     shows: ["layout", "teamCount", "friendlyFire", "botSkill", "matchTurns", "revive", "spectate"]
   },
   hollow_hunt: {
@@ -34585,7 +34594,7 @@ const fV = ["#38bdf8", "#f87171", "#4ade80", "#facc15"], pV = ["Azure", "Crimson
     icon: "👑",
     blurb: "Rival parties delve the same dungeon. Slay the guardian, take the Hollow Crown, and get it out alive.",
     pvp: !0,
-    preset: { ...Zi, floors: 3, matchTurns: 0, revive: "downed" },
+    preset: { ...Xi, floors: 3, matchTurns: 0, revive: "downed" },
     shows: ["layout", "teamCount", "friendlyFire", "botSkill", "floors", "matchTurns", "revive", "spectate"]
   },
   last_flame: {
@@ -34594,25 +34603,25 @@ const fV = ["#38bdf8", "#f87171", "#4ade80", "#facc15"], pV = ["Azure", "Crimson
     icon: "🕯️",
     blurb: "Darkness eats the dungeon from the edges in. Stay in the light; the last team standing wins.",
     pvp: !0,
-    preset: { ...Zi, matchTurns: 0, revive: "out" },
+    preset: { ...Xi, matchTurns: 0, revive: "out" },
     shows: ["layout", "teamCount", "friendlyFire", "botSkill", "revive", "spectate"]
   }
 };
 function b5(e) {
   const t = e?.mode;
-  return t && t in Fu ? t : "coop";
-}
-function hG(e) {
-  return b5(e) !== "coop";
+  return t && t in Hu ? t : "coop";
 }
 function uG(e) {
-  return hG(e.settings);
+  return b5(e) !== "coop";
 }
 function fG(e) {
-  return Fu[b5(e.settings)].pvp;
+  return uG(e.settings);
 }
-function mV(e, t) {
-  const n = Fu[e].preset, s = t ?? {}, a = (i, r, l) => r.includes(i) ? i : l, o = (i, r, l, c) => typeof i == "number" && Number.isFinite(i) ? Math.max(r, Math.min(l, Math.round(i))) : c;
+function pG(e) {
+  return Hu[b5(e.settings)].pvp;
+}
+function gV(e, t) {
+  const n = Hu[e].preset, s = t ?? {}, a = (i, r, l) => r.includes(i) ? i : l, o = (i, r, l, c) => typeof i == "number" && Number.isFinite(i) ? Math.max(r, Math.min(l, Math.round(i))) : c;
   return {
     layout: a(s.layout, ["ffa", "teams"], n.layout),
     teamCount: o(s.teamCount, 2, 4, n.teamCount),
@@ -34629,14 +34638,14 @@ function mV(e, t) {
 function U0(e) {
   return e?.team ?? 0;
 }
-function pG(e, t, n) {
-  return !t || !n || t.id === n.id || !uG(e) ? !1 : U0(t) !== U0(n);
+function mG(e, t, n) {
+  return !t || !n || t.id === n.id || !fG(e) ? !1 : U0(t) !== U0(n);
 }
-function Nc(e, t) {
-  if (!e || !fG(e)) return [];
+function Rc(e, t) {
+  if (!e || !pG(e)) return [];
   const n = e.heroes[t], s = e.floors[e.currentDepth];
   return !n || !s ? [] : e.heroOrder.map((a) => e.heroes[a]).filter(
-    (a) => !!(a && !a.dead && !a.downed && !a.eliminated && pG(e, n, a) && E(s, a.x, a.y)?.visible)
+    (a) => !!(a && !a.dead && !a.downed && !a.eliminated && mG(e, n, a) && E(s, a.x, a.y)?.visible)
   );
 }
 function bw(e, t) {
@@ -34646,26 +34655,26 @@ function bw(e, t) {
 function xo(e, t) {
   return !e || e.match ? t : e.heroOrder.find((n) => e.heroes[n]?.pilotedBy === t && !e.heroes[n].connected && !e.heroes[n].dead) ?? t;
 }
-function nh(e, t, n) {
+function th(e, t, n) {
   t = xo(e, t);
   const s = e.heroes[t];
   if (s && !s.dead && !s.eliminated) return t;
   const a = bw(e, t);
   return a.find((o) => o.id === n)?.id ?? a[0]?.id ?? s?.id ?? null;
 }
-function mG(e, t) {
+function gG(e, t) {
   const n = e.heroes[xo(e, t)];
   return !!(n && !n.dead && !n.eliminated);
 }
-function gV(e, t, n, s = 1) {
+function yV(e, t, n, s = 1) {
   const a = bw(e, t);
   if (a.length === 0) return null;
-  const o = nh(e, t, n), i = a.findIndex((l) => l.id === o);
+  const o = th(e, t, n), i = a.findIndex((l) => l.id === o);
   if (i < 0) return a[0].id;
   const r = (i + s + a.length) % a.length;
   return a[r].id;
 }
-function yV(e) {
+function wV(e) {
   const t = e.heroOrder.map((s) => e.heroes[s]).filter((s) => !!s).map((s) => {
     const a = e.contributions?.[s.id], o = e.match?.stats?.[s.id], i = a?.damageDealt ?? o?.damageToRivals ?? s.damageDealt ?? 0, r = a?.healingGiven ?? o?.healing ?? 0, l = a?.kills ?? (o ? o.rivalsDefeated + o.monstersDefeated : s.kills ?? 0), c = o?.damageTaken ?? s.damageTaken ?? 0, d = a?.assists ?? o?.rescues ?? 0;
     return {
@@ -34702,40 +34711,40 @@ function x5(e, t = "#facc15", n = "[data-spd-bag]") {
   };
   h ? h.onfinish = u : window.setTimeout(u, 620);
 }
-function gG(e, t = 1) {
+function yG(e, t = 1) {
   if (e)
     for (let n = 0; n < t; n++) window.setTimeout(() => x5({ x: e.x + n % 3 * 7 - 7, y: e.y - n * 4 }, "#f5c542", "[data-spd-gold]"), n * 70);
 }
-const yG = {
+const wG = {
   protanopia: [0.567, 0.433, 0, 0.558, 0.442, 0, 0, 0.242, 0.758],
   deuteranopia: [0.625, 0.375, 0, 0.7, 0.3, 0, 0, 0.3, 0.7],
   tritanopia: [0.95, 0.05, 0, 0, 0.433, 0.567, 0, 0.475, 0.525]
-}, wG = {
+}, kG = {
   protanopia: [0, 0, 0, 0.3, -0.3, 0, 1, -1, 0],
   deuteranopia: [0, 0, 0, 0.3, -0.3, 0, 1, -1, 0],
   tritanopia: [0, 0, 0.7, 0, 0, 0.7, 0, 0, 0]
 };
-function kG(e, t) {
+function bG(e, t) {
   const n = new Array(9).fill(0);
   for (let s = 0; s < 3; s++) for (let a = 0; a < 3; a++) for (let o = 0; o < 3; o++) n[s * 3 + a] += e[s * 3 + o] * t[o * 3 + a];
   return n;
 }
-function bG(e) {
+function xG(e) {
   const t = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   if (e === "off") return t;
-  const n = t.map((a, o) => a - yG[e][o]), s = kG(wG[e], n);
+  const n = t.map((a, o) => a - wG[e][o]), s = bG(kG[e], n);
   return t.map((a, o) => +(a + s[o]).toFixed(4));
 }
-function xG(e) {
-  const t = bG(e);
+function vG(e) {
+  const t = xG(e);
   return [t[0], t[1], t[2], 0, 0, t[3], t[4], t[5], 0, 0, t[6], t[7], t[8], 0, 0, 0, 0, 0, 1, 0].join(" ");
 }
-const vG = [
+const _G = [
   { id: "off", label: "Off" },
   { id: "deuteranopia", label: "Deuteranopia" },
   { id: "protanopia", label: "Protanopia" },
   { id: "tritanopia", label: "Tritanopia" }
-], V0 = (e) => `spd-cvd-${e}`, _G = {
+], V0 = (e) => `spd-cvd-${e}`, SG = {
   fire: { color: "#ff7b3b", bg: "#261006", shape: "▲", label: "Fire" },
   frost: { color: "#64d2ff", bg: "#081b26", shape: "◆", label: "Frost" },
   lightning: { color: "#ffd60a", bg: "#241e03", shape: "⚡", label: "Lightning" },
@@ -34749,29 +34758,29 @@ const vG = [
   poison: { color: "#26b889", bg: "#051f17", shape: "●", label: "Poison" },
   arcane: { color: "#cc79a7", bg: "#210c19", shape: "◈", label: "Arcane" },
   bleed: { color: "#f06e14", bg: "#261000", shape: "▼", label: "Bleed" }
-}, SG = {
+}, IG = {
   fire: { color: "#ff6b5b", bg: "#260c09", shape: "▲", label: "Fire" },
   frost: { color: "#45d0c8", bg: "#071f1d", shape: "◆", label: "Frost" },
   lightning: { color: "#ffd166", bg: "#241c07", shape: "⚡", label: "Lightning" },
   poison: { color: "#70e0a8", bg: "#0a2116", shape: "●", label: "Poison" },
   arcane: { color: "#f78fb3", bg: "#260c16", shape: "◈", label: "Arcane" },
   bleed: { color: "#ff5c6c", bg: "#26080d", shape: "▼", label: "Bleed" }
-}, IG = {
-  off: _G,
+}, MG = {
+  off: SG,
   deuteranopia: K0,
   protanopia: K0,
-  tritanopia: SG
-}, MG = {
+  tritanopia: IG
+}, TG = {
   burning: "fire",
   slow: "frost",
   poison: "poison",
   bleeding: "bleed"
 };
-function TG(e, t, n) {
-  const s = MG[t];
-  return s && e !== "off" ? IG[e][s].color : n;
+function CG(e, t, n) {
+  const s = TG[t];
+  return s && e !== "off" ? MG[e][s].color : n;
 }
-const CG = /* @__PURE__ */ new Set([
+const AG = /* @__PURE__ */ new Set([
   "pause",
   "swap",
   "inventory",
@@ -34796,17 +34805,17 @@ const CG = /* @__PURE__ */ new Set([
   "coop",
   "trade"
 ]);
-function AG(e) {
-  return !!(e.modal !== "none" && CG.has(e.modal) || e.titleOpen || e.sandboxOpen || e.replayOpen || e.abandonAsk || e.chasmPrompt || e.lateRun || e.hasBoonOffer || e.hasRelicOffer || e.hasPrepOffer || e.hasEdgeOffer || e.hasRushDraft || e.hasLevelUpOffer || e.hasCrownOffer || e.hasMatchResults || e.hasDescent || e.hasCacheOffer || e.hasReturnCard || e.showEndModal && e.runStatus && e.runStatus !== "playing");
+function $G(e) {
+  return !!(e.modal !== "none" && AG.has(e.modal) || e.titleOpen || e.sandboxOpen || e.replayOpen || e.abandonAsk || e.chasmPrompt || e.lateRun || e.hasBoonOffer || e.hasRelicOffer || e.hasPrepOffer || e.hasEdgeOffer || e.hasRushDraft || e.hasLevelUpOffer || e.hasCrownOffer || e.hasMatchResults || e.hasDescent || e.hasCacheOffer || e.hasReturnCard || e.showEndModal && e.runStatus && e.runStatus !== "playing");
 }
 function X0(e) {
   return e.titleOpen ? e.abandonAsk ? "closeAbandonAsk" : e.sandboxOpen ? "closeSandbox" : e.replayOpen ? "closeReplay" : "closeModal" : e.photoMode ? "exitPhotoMode" : e.abandonAsk ? "closeAbandonAsk" : e.sandboxOpen ? "closeSandbox" : e.replayOpen ? "closeReplay" : e.modal !== "none" ? "closeModal" : e.levelUpOpen ? "laterLevelUp" : e.chasmPrompt ? "closeChasmPrompt" : e.tipOpen ? "dismissTips" : e.ctxTip ? "closeCtxTip" : e.targetMode ? "cancelTargetMode" : e.mapOpen ? "closeMap" : e.menuOpen ? "closeMenu" : "openPause";
 }
-function $G(e) {
+function LG(e) {
   return e.modal !== "none" || e.titleOpen || e.windowInWay || e.abandonAsk || e.sandboxOpen || e.replayOpen || !e.ready || e.hasCrownOffer || e.hasBoonOffer;
 }
-const LG = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
-function Rl(e) {
+const DG = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+function El(e) {
   if (!e) return null;
   const t = e.querySelector(".spd-confirm");
   if (t) return t;
@@ -34816,43 +34825,43 @@ function Rl(e) {
   return s.length ? s[s.length - 1] : null;
 }
 const v5 = (e) => e.classList.contains("spd-tip-card");
-function Nl(e) {
+function Rl(e) {
   const t = e?.querySelectorAll(".spd-modal-backdrop");
   if (!t?.length) return null;
   const n = t[t.length - 1], s = n.querySelector(".spd-modal");
   return n.dataset.testid || s?.dataset.testid || s?.className || "window";
 }
-function Hu(e) {
-  return [...e.querySelectorAll(LG)].filter((t) => {
+function Bu(e) {
+  return [...e.querySelectorAll(DG)].filter((t) => {
     if (t.closest("details:not([open])") && t.tagName !== "SUMMARY") return !1;
     const n = t.getBoundingClientRect();
     return n.width > 0 && n.height > 0 && getComputedStyle(t).visibility === "visible";
   });
 }
-function DG(e) {
+function EG(e) {
   if (e.classList.contains("spd-modal") || e.classList.contains("spd-confirm")) {
     e.getAttribute("role") || e.setAttribute("role", "dialog"), e.setAttribute("aria-modal", "true");
     const a = e.querySelector("h3");
     a && !e.getAttribute("aria-labelledby") && !e.getAttribute("aria-label") && e.setAttribute("aria-label", a.textContent?.trim() || "Window");
   }
   if (e.contains(document.activeElement)) return;
-  const t = e.querySelector("[autofocus], [data-autofocus]"), n = Hu(e), s = n.find((a) => !/✕|Close/.test(a.textContent ?? "")) ?? n[0];
+  const t = e.querySelector("[autofocus], [data-autofocus]"), n = Bu(e), s = n.find((a) => !/✕|Close/.test(a.textContent ?? "")) ?? n[0];
   (t ?? s)?.focus({ preventScroll: !0 });
 }
 function _5(e, t) {
   if (t.key !== "Tab") return !1;
-  const n = Hu(e);
+  const n = Bu(e);
   if (!n.length) return !1;
   const s = n.indexOf(document.activeElement), a = t.shiftKey ? s <= 0 ? n.length - 1 : s - 1 : s < 0 || s === n.length - 1 ? 0 : s + 1;
   return t.preventDefault(), n[a].focus(), !0;
 }
 function S5(e, t) {
-  const n = Hu(e);
+  const n = Bu(e);
   if (!n.length) return;
   const s = n.indexOf(document.activeElement), a = s < 0 ? 0 : (s + t + n.length) % n.length;
   n[a].focus(), n[a].scrollIntoView?.({ block: "nearest" });
 }
-const EG = {
+const RG = {
   ArrowUp: "up",
   w: "up",
   W: "up",
@@ -34876,11 +34885,11 @@ function I5(e) {
   }
   return e.isContentEditable === !0;
 }
-function RG(e, t) {
+function NG(e, t) {
   return e?.tagName === "SELECT" || e?.tagName === "INPUT" && e.type === "radio" ? !0 : I5(e) && (t === "left" || t === "right");
 }
-function rg(e, t) {
-  const n = Hu(e);
+function lg(e, t) {
+  const n = Bu(e);
   if (!n.length) return !1;
   const s = document.activeElement, a = s ? n.indexOf(s) : -1;
   if (a < 0)
@@ -34896,25 +34905,25 @@ function rg(e, t) {
   }
   return l ? (l.focus(), l.scrollIntoView?.({ block: "nearest" }), !0) : (S5(e, t === "up" || t === "left" ? -1 : 1), !0);
 }
-function NG(e, t, n) {
+function jG(e, t, n) {
   if (t.defaultPrevented) return !1;
   if (t.key === "Tab") return _5(e, t);
   t.key;
-  const s = EG[t.key];
-  return !s || (t.key.length === 1 ? I5(document.activeElement) : RG(document.activeElement, s)) ? !1 : (t.preventDefault(), rg(e, s));
+  const s = RG[t.key];
+  return !s || (t.key.length === 1 ? I5(document.activeElement) : NG(document.activeElement, s)) ? !1 : (t.preventDefault(), lg(e, s));
 }
-function jG(e, t, n, s) {
+function FG(e, t, n, s) {
   return {
     x: Math.max(0, Math.min(s.width - 1, e.x + t)),
     y: Math.max(0, Math.min(s.height - 1, e.y + n))
   };
 }
-const FG = ["poison", "bleeding", "crippled", "weakness"];
-function HG(e, t) {
+const HG = ["poison", "bleeding", "crippled", "weakness"];
+function BG(e, t) {
   const n = e.inventory.find((a) => a.templateId === "potion_healing" && t(a));
-  return n ? e.hp < e.maxHp || e.statuses.some((a) => FG.includes(a.kind)) || Ke(e, "blood_canticle") ? { item: n } : { why: "You are at full health. The potion stays corked." } : { why: "You carry no Potion of Healing that you know of." };
+  return n ? e.hp < e.maxHp || e.statuses.some((a) => HG.includes(a.kind)) || Ke(e, "blood_canticle") ? { item: n } : { why: "You are at full health. The potion stays corked." } : { why: "You carry no Potion of Healing that you know of." };
 }
-function BG(e, t, n) {
+function OG(e, t, n) {
   const s = e - t;
   return s <= 4 ? { delayMs: 4, nextDeadlineMs: t + n } : { delayMs: s, nextDeadlineMs: e };
 }
@@ -34976,39 +34985,39 @@ const Gh = [
   ["Scroll / Pinch", "Zoom"],
   ["Esc", "Close the window on top, or pause"]
 ];
-function pc(e) {
+function fc(e) {
   return e.length === 1 ? e.toLowerCase() : e;
 }
-function Er(e, t) {
+function Dr(e, t) {
   const n = Gh.find((a) => a.id === e), s = n?.rebindable ? t?.[e] : void 0;
-  return (s && s.length ? s : n?.keys ?? []).map(pc);
+  return (s && s.length ? s : n?.keys ?? []).map(fc);
 }
 function Q0(e, t) {
-  const n = pc(e);
+  const n = fc(e);
   for (const s of Gh)
-    if (s.rebindable && t?.[s.id]?.length && Er(s.id, t).includes(n)) return s.id;
+    if (s.rebindable && t?.[s.id]?.length && Dr(s.id, t).includes(n)) return s.id;
   for (const s of Gh)
-    if (Er(s.id, t).includes(n)) return s.id;
+    if (Dr(s.id, t).includes(n)) return s.id;
   return null;
 }
 function J0(e, t) {
-  const n = pc(e);
-  return t && Object.values(t).some((s) => s?.map(pc).includes(n)) ? null : M5[n] ?? null;
+  const n = fc(e);
+  return t && Object.values(t).some((s) => s?.map(fc).includes(n)) ? null : M5[n] ?? null;
 }
-function wV(e) {
-  const t = pc(e);
+function kV(e) {
+  const t = fc(e);
   return t in M5 || t === "Escape" || t === "Tab" || t === "p";
 }
 function qh(e) {
   return e === " " ? "Space" : e.length === 1 ? e.toUpperCase() : e;
 }
-function kV(e) {
+function bV(e) {
   const t = [...Z0.slice(0, 3)];
   for (const n of Gh)
-    t.push([Er(n.id, e).map(qh).join(" / "), n.help]);
+    t.push([Dr(n.id, e).map(qh).join(" / "), n.help]);
   return t.push(...Z0.slice(3)), t;
 }
-function OG(e) {
+function WG(e) {
   const {
     stopAutoWalk: t,
     setModal: n,
@@ -35068,10 +35077,10 @@ function OG(e) {
       window.clearTimeout($t), $t = void 0;
     }, Ct = () => {
       mt.length = 0, j.current = !1, s.current?.setHeroContinuousWalk(!1), _n();
-    }, it = (K) => $G({
+    }, it = (K) => LG({
       modal: A,
       titleOpen: b,
-      windowInWay: !!Nl(u.current),
+      windowInWay: !!Rl(u.current),
       abandonAsk: !!k.current,
       sandboxOpen: h.current,
       replayOpen: f.current,
@@ -35084,7 +35093,7 @@ function OG(e) {
       rn >= 0 && mt.splice(rn, 1), mt.push(K), j.current = !0;
       let Ht = 0, xs = performance.now() + $e();
       const ma = () => {
-        const Ls = BG(xs, performance.now(), $e());
+        const Ls = OG(xs, performance.now(), $e());
         xs = Ls.nextDeadlineMs, $t = window.setTimeout(() => {
           if ($t = void 0, mt[mt.length - 1] !== K || document.hidden || r.current !== ye || l.current || ye.state.status !== "playing" || ye.state.currentDepth !== Te || it(ye) || m.current || i.current || tt.current !== null || $.current || document.activeElement?.closest('input, textarea, select, [contenteditable="true"]')) {
             Ct();
@@ -35230,7 +35239,7 @@ function OG(e) {
         const Te = Number(K.code.slice(5)) - 1, rn = ye.state.hero.quickslots[Te], Ht = rn ? Is(ye.state.hero, rn) : null;
         if (Ht) {
           K.preventDefault(), t(), Ht.category === "thrown" ? w.current(ye, "throw", Ht.id) : Ht.category === "wand" || Ht.templateId === "mages_staff" ? w.current(ye, "zap", Ht.id) : Ht.templateId === "scroll_upgrade" || Ht.templateId === "scroll_identify" ? n("inventory") : a(
-            Ht.templateId === "cloak_of_shadows" ? { type: "activate_cloak" } : gi(Ht) && !yg(ye.state.hero, Ht.id) ? { type: "equip_item", itemId: Ht.id } : { type: "use_item", itemId: Ht.id },
+            Ht.templateId === "cloak_of_shadows" ? { type: "activate_cloak" } : gi(Ht) && !wg(ye.state.hero, Ht.id) ? { type: "equip_item", itemId: Ht.id } : { type: "use_item", itemId: Ht.id },
             () => ye.useItem(Ht.id)
           );
           return;
@@ -35268,7 +35277,7 @@ function OG(e) {
       } else if (Oe === "healPotion") {
         if (K.preventDefault(), K.repeat) return;
         t();
-        const Te = HG(ye.state.hero, (rn) => ye.isItemIdentified(rn));
+        const Te = BG(ye.state.hero, (rn) => ye.isItemIdentified(rn));
         "item" in Te ? a({ type: "use_item", itemId: Te.item.id }, () => ye.useItem(Te.item.id)) : g(Te.why);
       } else if (Oe === "search")
         K.preventDefault(), t(), a({ type: "search" }, () => ye.searchArea());
@@ -35300,7 +35309,7 @@ function OG(e) {
     };
   }, [b, A, se, z, t, x]);
 }
-function WG(e, t, n) {
+function PG(e, t, n) {
   const {
     stopAutoWalk: s,
     setModal: a,
@@ -35337,16 +35346,16 @@ function WG(e, t, n) {
         return;
       }
       I(!0);
-      const P = performance.now(), de = Rl(h.current), X = de ? null : h.current?.querySelector(".spd-ending, .spd-death-scene, .spd-title");
+      const P = performance.now(), de = El(h.current), X = de ? null : h.current?.querySelector(".spd-ending, .spd-death-scene, .spd-title");
       if (X) {
-        if ((O !== 0 || U !== 0) && P - S > 180 && (S = P, rg(X, U < 0 ? "up" : U > 0 ? "down" : O < 0 ? "left" : "right")), H(0)) {
+        if ((O !== 0 || U !== 0) && P - S > 180 && (S = P, lg(X, U < 0 ? "up" : U > 0 ? "down" : O < 0 ? "left" : "right")), H(0)) {
           const ie = document.activeElement;
           (ie && X.contains(ie) ? ie : X).click();
         }
         return;
       }
       if (!!de && (de.classList.contains("spd-modal") || de.classList.contains("spd-confirm") || v5(de)) && de) {
-        if ((O !== 0 || U !== 0) && P - S > 180 && (S = P, rg(de, U < 0 ? "up" : U > 0 ? "down" : O < 0 ? "left" : "right")), H(0)) {
+        if ((O !== 0 || U !== 0) && P - S > 180 && (S = P, lg(de, U < 0 ? "up" : U > 0 ? "down" : O < 0 ? "left" : "right")), H(0)) {
           const ie = document.activeElement;
           ie && de.contains(ie) ? ie.click() : S5(de, 1);
         }
@@ -35378,7 +35387,7 @@ function WG(e, t, n) {
     };
   }, []);
 }
-const PG = { radius: 0, hurtsYou: !1 }, GG = {
+const GG = { radius: 0, hurtsYou: !1 }, qG = {
   stone_blast: { radius: 1, hurtsYou: !1 },
   potion_liquid_flame: { radius: 1, hurtsYou: !0 },
   potion_toxic_gas: { radius: 1, hurtsYou: !0 },
@@ -35400,15 +35409,15 @@ const PG = { radius: 0, hurtsYou: !1 }, GG = {
   wand_tides: { radius: 1, hurtsYou: !1 },
   wand_fireblast: { radius: 1, hurtsYou: !0 },
   wand_frost: { radius: 1, hurtsYou: !0 }
-}, qG = { radius: 1, hurtsYou: !0 };
+}, YG = { radius: 1, hurtsYou: !0 };
 function T5(e, t) {
-  return e.category === "potion" && !t ? qG : GG[e.templateId] ?? PG;
+  return e.category === "potion" && !t ? YG : qG[e.templateId] ?? GG;
 }
-const YG = /* @__PURE__ */ new Set(["potion_liquid_flame", "potion_toxic_gas", "seed_firebloom", "wand_fireblast"]);
+const zG = /* @__PURE__ */ new Set(["potion_liquid_flame", "potion_toxic_gas", "seed_firebloom", "wand_fireblast"]);
 function Yh(e, t, n) {
   return !e.match || (e.heroes[n]?.team ?? 0) === (e.heroes[t]?.team ?? 0);
 }
-function zG(e, t, n, s, a) {
+function UG(e, t, n, s, a) {
   const o = (d, h, u) => t.filter((f) => N(f.x, f.y, d, h) <= u).map((f) => f.playerName), i = e.barrels?.find((d) => d.intact && d.kind === "explosive" && d.x === s.x && d.y === s.y);
   if (a.kind === "kick") {
     if (!i) return [];
@@ -35416,7 +35425,7 @@ function zG(e, t, n, s, a) {
     return u.smashed ? o(u.x, u.y, 1) : [];
   }
   if (a.kind !== "throw" && a.kind !== "zap" || !a.item) return [];
-  const r = a.item.category === "potion" && !a.known, l = YG.has(a.item.templateId) || r ? T5(a.item, !!a.known).radius : -1, c = i ? SI(e, s.x, s.y) : [];
+  const r = a.item.category === "potion" && !a.known, l = zG.has(a.item.templateId) || r ? T5(a.item, !!a.known).radius : -1, c = i ? SI(e, s.x, s.y) : [];
   return t.filter((d) => N(d.x, d.y, s.x, s.y) <= l || c.some((h) => N(d.x, d.y, h.x, h.y) <= 1)).map((d) => d.playerName);
 }
 const e1 = {
@@ -35502,12 +35511,12 @@ const e1 = {
     run: [0, 1, 0, 1]
   }
 };
-function UG(e, t = 25) {
+function VG(e, t = 25) {
   if (us(e, t)) return null;
   for (const n of [e + 1, e + 2]) if (n <= t && us(n, t)) return Tn[vn(n)].bossKind;
   return null;
 }
-function bV(e) {
+function xV(e) {
   return e.pattern.slice(0, Math.max(8, Math.floor(2400 / e.tempoMs / 4) * 4)).map((t) => t < 0 ? 0 : e.scale[t]);
 }
 function Pn(e, t, n, s) {
@@ -35516,8 +35525,8 @@ function Pn(e, t, n, s) {
   const i = o < 0 ? "North" : o > 0 ? "South" : "", r = a > 0 ? "East" : a < 0 ? "West" : "";
   return i && r ? `${i}-${r}` : i || r;
 }
-const VG = /* @__PURE__ */ new Set([y.Void, y.Wall, y.Floor, y.Water, y.Ice, y.Grass, y.HighGrass, y.Embers, y.Ledge, y.Basin, y.Bookshelf, y.Crystal, y.Statue, y.Fungus, y.IronBars]), KG = /* @__PURE__ */ new Set(["Water", "Tall Grass", "Dungeon Bookshelf", "Glowing Crystal", "Iron Bars", "Raised Ledge", "Sunken Basin"]), XG = /* @__PURE__ */ new Set([y.TrapRevealed, y.Chasm, y.Lava, y.CollapsingBridge]);
-function ZG(e, t, n = 6) {
+const KG = /* @__PURE__ */ new Set([y.Void, y.Wall, y.Floor, y.Water, y.Ice, y.Grass, y.HighGrass, y.Embers, y.Ledge, y.Basin, y.Bookshelf, y.Crystal, y.Statue, y.Fungus, y.IronBars]), XG = /* @__PURE__ */ new Set(["Water", "Tall Grass", "Dungeon Bookshelf", "Glowing Crystal", "Iron Bars", "Raised Ledge", "Sunken Basin"]), ZG = /* @__PURE__ */ new Set([y.TrapRevealed, y.Chasm, y.Lava, y.CollapsingBridge]);
+function QG(e, t, n = 6) {
   const { hero: s } = e, a = e.floors[e.currentDepth];
   if (!a) return [];
   const o = [], i = [], r = (c) => Math.max(Math.abs(c.x - s.x), Math.abs(c.y - s.y)), l = (c, d, h, u) => o.push({ x: c, y: d, direction: Pn(s.x, s.y, c, d), distance: r({ x: c, y: d }), category: h, summary: u });
@@ -35536,9 +35545,9 @@ function ZG(e, t, n = 6) {
       const m = a.shopItems.find((k) => k.x === d && k.y === c);
       m && l(d, c, "item", `${t.getDisplayName(m.item)}, for sale at ${m.price} gold`);
       const g = f.length || m ? null : t.inspectTile(d, c);
-      if (!g || VG.has(h.type) && KG.has(g.title)) continue;
+      if (!g || KG.has(h.type) && XG.has(g.title)) continue;
       const w = i.find((k) => k.title === g.title && k.detail === g.detail && k.tiles.some((S) => Math.abs(S.x - d) <= 1 && Math.abs(S.y - c) <= 1));
-      w ? w.tiles.push({ x: d, y: c }) : i.push({ ...g, hazard: XG.has(h.type), tiles: [{ x: d, y: c }] });
+      w ? w.tiles.push({ x: d, y: c }) : i.push({ ...g, hazard: ZG.has(h.type), tiles: [{ x: d, y: c }] });
     }
   for (const c of i) {
     const d = c.tiles.reduce((h, u) => r(u) < r(h) ? u : h);
@@ -35547,7 +35556,7 @@ function ZG(e, t, n = 6) {
   return o.sort((c, d) => c.y - d.y || c.x - d.x);
 }
 let Kn = 1;
-function QG(e, t) {
+function JG(e, t) {
   switch (e.type) {
     case "trap_triggered":
       return {
@@ -35604,7 +35613,7 @@ function QG(e, t) {
         priority: "normal"
       };
     case "way_sensed":
-      return { id: Kn++, direction: Pn(t.x, t.y, e.x, e.y), text: Br(e.seal)?.caption ?? "A hollow sound", priority: "high" };
+      return { id: Kn++, direction: Pn(t.x, t.y, e.x, e.y), text: Hr(e.seal)?.caption ?? "A hollow sound", priority: "high" };
     case "way_opened":
       return { id: Kn++, direction: Pn(t.x, t.y, e.x, e.y), text: e.forced ? "Stone breaks" : "Stone slides open", priority: "normal" };
     case "hollow_stir":
@@ -35641,7 +35650,7 @@ function QG(e, t) {
       return null;
   }
 }
-function Dd(e) {
+function Ld(e) {
   return e.dead ? "Hero is incapacitated" : e.cooldown && e.cooldown > 0 ? e.cooldown === 1 ? "Cooldown: 1 turn" : `Cooldown: ${e.cooldown} turns` : e.maxCharges !== void 0 && (e.charges ?? 0) <= 0 ? "No charges left" : e.locked && !e.hasKey ? "Requires a key" : e.outOfRange ? "Target out of range" : null;
 }
 const t1 = [
@@ -35751,13 +35760,13 @@ const t1 = [
     keywords: ["coop", "multiplayer", "revive", "ping", "swap", "handoff"]
   }
 ];
-function xV(e) {
+function vV(e) {
   const t = e.trim().toLowerCase();
   return t ? t1.filter(
     (n) => n.title.toLowerCase().includes(t) || n.category.toLowerCase().includes(t) || n.body.toLowerCase().includes(t) || n.keywords.some((s) => s.includes(t))
   ) : t1;
 }
-function JG(e) {
+function eq(e) {
   return {
     seed: e.config.seed,
     depth: e.currentDepth,
@@ -35777,19 +35786,19 @@ function JG(e) {
     mode: e.config.bossRush ? "boss_rush" : "standard"
   };
 }
-const eq = [["north", 0, -1], ["east", 1, 0], ["south", 0, 1], ["west", -1, 0]], zp = 3, tq = (e) => e.length < 2 ? e.join("") : `${e.slice(0, -1).join(", ")} and ${e[e.length - 1]}`;
-function nq(e, t) {
+const tq = [["north", 0, -1], ["east", 1, 0], ["south", 0, 1], ["west", -1, 0]], Up = 3, nq = (e) => e.length < 2 ? e.join("") : `${e.slice(0, -1).join(", ")} and ${e[e.length - 1]}`;
+function sq(e, t) {
   const n = Math.max(Math.abs(t.x - e.x), Math.abs(t.y - e.y));
   return n === 0 ? "here" : `${Pn(e.x, e.y, t.x, t.y).toLowerCase()}, ${n === 1 ? "beside you" : `${n} tiles`}`;
 }
-function sq(e, t) {
-  const n = eq.filter(([, s, a]) => {
+function aq(e, t) {
+  const n = tq.filter(([, s, a]) => {
     const o = E(e, t.x + s, t.y + a);
     return !!o && Se(o.type);
   }).map(([s]) => s);
-  return n.length === 4 ? "open on all sides" : n.length ? `open ${tq(n)}` : "no way on";
+  return n.length === 4 ? "open on all sides" : n.length ? `open ${nq(n)}` : "no way on";
 }
-function aq(e, t, n, s) {
+function oq(e, t, n, s) {
   const a = n.filter((o) => !o.isAlly && o.hp > 0).sort((o, i) => Math.max(Math.abs(o.x - e.x), Math.abs(o.y - e.y)) - Math.max(Math.abs(i.x - e.x), Math.abs(i.y - e.y)));
   return {
     depth: s,
@@ -35797,40 +35806,40 @@ function aq(e, t, n, s) {
     y: e.y,
     hp: e.hp,
     shield: e.shield,
-    foes: new Map(a.map((o) => [o.id, `${o.name}${o.aiState === "sleeping" ? ", asleep" : ""}, ${nq(e, o)}, ${o.hp} of ${o.maxHp}`])),
-    ways: sq(t, e)
+    foes: new Map(a.map((o) => [o.id, `${o.name}${o.aiState === "sleeping" ? ", asleep" : ""}, ${sq(e, o)}, ${o.hp} of ${o.maxHp}`])),
+    ways: aq(t, e)
   };
 }
 function n1(e, t, n) {
   const s = [];
   e && (t.hp !== e.hp || t.shield < e.shield) && s.push(`Health ${t.hp} of ${n}${t.shield ? `, shield ${t.shield}` : ""}`);
   const a = [...t.foes].filter(([o, i]) => e?.foes.get(o) !== i).map(([, o]) => o);
-  return s.push(...a.slice(0, zp)), a.length > zp && s.push(`${a.length - zp} more`), e && e.foes.size && !t.foes.size && s.push("No foe in sight"), (!e || e.depth !== t.depth || (e.x !== t.x || e.y !== t.y) && e.ways !== t.ways) && s.push(t.ways[0].toUpperCase() + t.ways.slice(1)), s;
+  return s.push(...a.slice(0, Up)), a.length > Up && s.push(`${a.length - Up} more`), e && e.foes.size && !t.foes.size && s.push("No foe in sight"), (!e || e.depth !== t.depth || (e.x !== t.x || e.y !== t.y) && e.ways !== t.ways) && s.push(t.ways[0].toUpperCase() + t.ways.slice(1)), s;
 }
-const oq = /* @__PURE__ */ new Set(["danger", "boss", "positive"]);
+const iq = /* @__PURE__ */ new Set(["danger", "boss", "positive"]);
 function C5(e) {
   return e.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "").replace(/\s+/g, " ").trim();
 }
-function iq(e, t, n = !1) {
-  return e.filter((s) => s.id > t && (n || oq.has(s.tone))).slice(n ? -5 : -3).map((s) => C5(s.text)).filter(Boolean);
+function rq(e, t, n = !1) {
+  return e.filter((s) => s.id > t && (n || iq.has(s.tone))).slice(n ? -5 : -3).map((s) => C5(s.text)).filter(Boolean);
 }
-const rq = (e) => e.map((t) => /[.!?…"”]$/.test(t) ? t : `${t}.`).join(" "), lq = ({ log: e, aside: t, now: n, maxHp: s = 0 }) => {
+const lq = (e) => e.map((t) => /[.!?…"”]$/.test(t) ? t : `${t}.`).join(" "), cq = ({ log: e, aside: t, now: n, maxHp: s = 0 }) => {
   const a = R.useRef(null), o = R.useRef(null), i = R.useRef(0), [r, l] = R.useState(""), c = e.length ? e[e.length - 1].id : 0, d = (u) => {
-    u.length && l(rq(u) + (i.current++ % 2 ? " " : ""));
+    u.length && l(lq(u) + (i.current++ % 2 ? " " : ""));
   }, h = n && JSON.stringify([n.depth, n.x, n.y, n.hp, n.shield, [...n.foes]]);
   return R.useEffect(() => {
     if (a.current === null || c < a.current) {
       a.current = c, o.current = n ?? null, n && d(n1(null, n, s));
       return;
     }
-    const u = iq(e, a.current, !!n);
+    const u = rq(e, a.current, !!n);
     a.current = c, n && u.push(...n1(o.current, n, s)), o.current = n ?? null, d(u);
   }, [c, h]), R.useEffect(() => {
     t && d([C5(t)]);
   }, [t]), /* @__PURE__ */ p.jsx("div", { className: "spd-sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true", "data-testid": "announcer", children: r });
 };
-function vV({ state: e, look: t, onClose: n, onWalk: s }) {
-  const a = ZG(e, t, 8);
+function _V({ state: e, look: t, onClose: n, onWalk: s }) {
+  const a = QG(e, t, 8);
   return /* @__PURE__ */ p.jsx("div", { className: "spd-modal-backdrop", onClick: n, children: /* @__PURE__ */ p.jsxs("section", { className: "spd-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "spd-look-title", "data-testid": "look-around", onClick: (o) => o.stopPropagation(), children: [
     /* @__PURE__ */ p.jsxs("div", { className: "spd-modal-head", children: [
       /* @__PURE__ */ p.jsx("h3", { id: "spd-look-title", children: "Look around" }),
@@ -35851,20 +35860,20 @@ function vV({ state: e, look: t, onClose: n, onWalk: s }) {
     }) })
   ] }) });
 }
-const cq = 9;
-function dq(e, t) {
+const dq = 9;
+function hq(e, t) {
   if (!("x" in e) || typeof e.x != "number" || !("y" in e) || typeof e.y != "number") return !0;
   const n = t.floors[t.currentDepth];
-  return n?.tiles[e.y * n.width + e.x]?.visible ? !0 : Math.max(Math.abs(e.x - t.hero.x), Math.abs(e.y - t.hero.y)) <= cq;
+  return n?.tiles[e.y * n.width + e.x]?.visible ? !0 : Math.max(Math.abs(e.x - t.hero.x), Math.abs(e.y - t.hero.y)) <= dq;
 }
 function s1(e, t) {
-  return dq(e, t) ? QG(e, t.hero) : null;
+  return hq(e, t) ? JG(e, t.hero) : null;
 }
-const lg = /* @__PURE__ */ new Set();
+const cg = /* @__PURE__ */ new Set();
 function a1(e) {
-  lg.forEach((t) => t(e));
+  cg.forEach((t) => t(e));
 }
-function hq() {
+function uq() {
   const [e, t] = R.useState([]);
   return R.useEffect(() => {
     const n = /* @__PURE__ */ new Set(), s = (a) => {
@@ -35874,8 +35883,8 @@ function hq() {
       }, a.priority === "high" ? 4200 : 2600);
       n.add(o);
     };
-    return lg.add(s), () => {
-      lg.delete(s), n.forEach((a) => window.clearTimeout(a));
+    return cg.add(s), () => {
+      cg.delete(s), n.forEach((a) => window.clearTimeout(a));
     };
   }, []), e.length ? /* @__PURE__ */ p.jsx("div", { className: "spd-captions", role: "status", "aria-live": "polite", "data-testid": "sound-captions", children: e.map((n) => /* @__PURE__ */ p.jsxs("span", { className: `is-${n.priority}`, children: [
     "[",
@@ -35884,8 +35893,8 @@ function hq() {
     "]"
   ] }, n.id)) }) : null;
 }
-function _V({ state: e, build: t, onClose: n }) {
-  const s = JG(e), a = [
+function SV({ state: e, build: t, onClose: n }) {
+  const s = eq(e), a = [
     ["Build", t],
     ["Seed", s.seed],
     ["Floor", `${s.depth} (${Tn[s.region]?.name ?? s.region})`],
@@ -35923,7 +35932,7 @@ function _V({ state: e, build: t, onClose: n }) {
     /* @__PURE__ */ p.jsx("p", { role: "status", children: c })
   ] }) });
 }
-function Qi(e = typeof window < "u" ? window.location : void 0) {
+function Zi(e = typeof window < "u" ? window.location : void 0) {
   if (!e) return !1;
   const t = e.hostname;
   return t === "localhost" || t === "127.0.0.1" || t === "::1" || t === "[::1]" ? !0 : (/^10\./.test(t) || /^192\.168\./.test(t) || /^172\.(1[6-9]|2\d|3[01])\./.test(t) || t.endsWith(".local") || t.endsWith(".lan")) && /(?:^|[?&])debug=1(?:&|$)/.test(e.search);
@@ -35943,7 +35952,7 @@ const o1 = {
   revive: "revive",
   stairs: "stairs"
 };
-function uq(e, t, n) {
+function fq(e, t, n) {
   const s = ["Back with the party."];
   if (n) {
     const a = o1[n.label] ? `Your last action (${o1[n.label]})` : "Your last action";
@@ -35958,13 +35967,13 @@ function uq(e, t, n) {
   }
   return s.join(" ");
 }
-function fq(e, t, n) {
+function pq(e, t, n) {
   const s = E(e, t, n);
   if (!s) return [];
   const a = [];
   return s.type === y.Lava && a.push({ x: t, y: n, kind: "lava", label: "Lava" }), s.type === y.TrapRevealed && a.push({ x: t, y: n, kind: "trap", label: s.trap?.kind ? `${s.trap.kind} trap` : "Trap" }), s.type === y.Chasm && a.push({ x: t, y: n, kind: "chasm", label: "Chasm" }), s.fire > 0 && a.push({ x: t, y: n, kind: "fire", label: "Fire" }), s.toxicGas > 0 && a.push({ x: t, y: n, kind: "toxic", label: "Toxic gas" }), s.paralyticGas > 0 && a.push({ x: t, y: n, kind: "paralytic", label: "Paralytic gas" }), a;
 }
-function pq(e, t, n) {
+function mq(e, t, n) {
   const s = e.floors[e.currentDepth];
   if (!s || !Qn(s, t, n)) return null;
   const { hero: a } = e;
@@ -35994,11 +36003,11 @@ function pq(e, t, n) {
     };
   const h = d.length, u = Ve(a), f = Zn(a) ? 0 : u === "bright" ? 1 : u === "low" ? 0.5 : 0, m = Math.round(h * f * 10) / 10, g = [];
   for (const b of d) {
-    g.push(...fq(s, b.x, b.y));
+    g.push(...pq(s, b.x, b.y));
     for (const x of i)
       x.isAlly || !x.windup || x.windup.tiles.some((I) => I.x === b.x && I.y === b.y) && g.push({ x: b.x, y: b.y, kind: "windup", label: `${x.name}: ${x.windup.name}` });
   }
-  const w = Ir(a, or(s, a), !1, s), k = [];
+  const w = Sr(a, ar(s, a), !1, s), k = [];
   for (const b of i) {
     const x = N(b.x, b.y, a.x, a.y), I = st(s, b.x, b.y, a.x, a.y) && x <= Math.max(w, 8), M = N(b.x, b.y, t, n), v = st(s, b.x, b.y, t, n) && M <= Math.max(w, 8);
     !I && v && k.push({
@@ -36016,7 +36025,7 @@ function pq(e, t, n) {
     if (M?.now) S = `Kick now: ${M.label}`;
     else if (I >= 2) S = `⚡ Lightning spreads to ${I} wet foes`;
     else if (N(a.x, a.y, r.x, r.y) <= 1) {
-      const v = wc(s, a.x, a.y, r, { heroes: [a] });
+      const v = yc(s, a.x, a.y, r, { heroes: [a] });
       (v.kind === "wall" || v.kind === "door" || v.kind === "foe" || v.kind === "basin") && (S = `Kick: ${v.label}`);
     }
   }
@@ -36033,7 +36042,7 @@ function pq(e, t, n) {
     ...S ? { tacticalNote: S } : {}
   };
 }
-const mq = ["wait", "search", "sneak", "explore", "flare", "rest"], SV = { wait: "Wait", search: "Search", sneak: "Sneak", explore: "Explore", flare: "Flare", rest: "Rest" }, Up = {
+const gq = ["wait", "search", "sneak", "explore", "flare", "rest"], IV = { wait: "Wait", search: "Search", sneak: "Sneak", explore: "Explore", flare: "Flare", rest: "Rest" }, Vp = {
   actionBarMode: "standard",
   mobileInputMode: "auto",
   logCollapsed: !1,
@@ -36042,34 +36051,34 @@ const mq = ["wait", "search", "sneak", "explore", "flare", "rest"], SV = { wait:
   mapHidden: !1,
   dockSide: "right"
 }, A5 = "torchworn.hudLayout.v1";
-function gq() {
+function yq() {
   try {
     const e = typeof localStorage < "u" ? localStorage.getItem(A5) : null;
-    if (!e) return { ...Up };
+    if (!e) return { ...Vp };
     const t = JSON.parse(e);
     return {
       actionBarMode: t.actionBarMode === "compact" ? "compact" : "standard",
       mobileInputMode: t.mobileInputMode === "dpad" || t.mobileInputMode === "tap" ? t.mobileInputMode : "auto",
       logCollapsed: !!t.logCollapsed,
       hudDensity: t.hudDensity === "compact" || t.hudDensity === "full" ? t.hudDensity : "auto",
-      dockHidden: Array.isArray(t.dockHidden) ? mq.filter((n) => t.dockHidden.includes(n)) : [...Up.dockHidden],
+      dockHidden: Array.isArray(t.dockHidden) ? gq.filter((n) => t.dockHidden.includes(n)) : [...Vp.dockHidden],
       mapHidden: !!t.mapHidden,
       dockSide: t.dockSide === "left" ? "left" : "right"
     };
   } catch {
-    return { ...Up };
+    return { ...Vp };
   }
 }
-function yq(e) {
+function wq(e) {
   try {
     typeof localStorage < "u" && localStorage.setItem(A5, JSON.stringify(e));
   } catch {
   }
 }
-function wq(e, t, n) {
+function kq(e, t, n) {
   return e.hudDensity === "compact" ? !0 : e.hudDensity === "full" ? !1 : t < 600 || n < 500;
 }
-function kq(e, t, n) {
+function bq(e, t, n) {
   return e.mobileInputMode === "dpad" ? !0 : e.mobileInputMode === "tap" ? !1 : t || n;
 }
 function $5(e, t) {
@@ -36092,14 +36101,14 @@ function $5(e, t) {
     event: t
   };
 }
-function bq(e, t, n = 200) {
+function xq(e, t, n = 200) {
   const s = e[e.length - 1];
   if (s && s.turn === t.turn && s.depth === t.depth && s.heroX === t.heroX && s.heroY === t.heroY && s.heroHp === t.heroHp)
     return [...e];
   const a = [...e, t];
   return a.length > n ? a.slice(a.length - n) : a;
 }
-function IV(e, t) {
+function MV(e, t) {
   const n = t.length > 0 ? [...t] : [$5(e)];
   return {
     version: 1,
@@ -36110,10 +36119,10 @@ function IV(e, t) {
     frames: n
   };
 }
-function MV(e) {
+function TV(e) {
   return JSON.stringify(e, null, 2);
 }
-function TV(e) {
+function CV(e) {
   try {
     const t = JSON.parse(e);
     if (!t || t.version !== 1 || !Array.isArray(t.frames) || t.frames.length === 0)
@@ -36133,10 +36142,10 @@ function TV(e) {
     return null;
   }
 }
-function CV(e, t, n) {
+function AV(e, t, n) {
   return n <= 0 ? 0 : Math.max(0, Math.min(n - 1, e + t));
 }
-function AV(e, t, n, s, a) {
+function $V(e, t, n, s, a) {
   const o = a * Math.PI / 180, i = Math.cos(o), r = Math.sin(o), l = e - n, c = t - s;
   return {
     x: Math.round(l * i - c * r),
@@ -36144,7 +36153,7 @@ function AV(e, t, n, s, a) {
   };
 }
 const L5 = "torchworn.runBuilds.v1";
-function xq() {
+function vq() {
   try {
     const e = typeof localStorage < "u" ? localStorage.getItem(L5) : null;
     return e ? JSON.parse(e) : {};
@@ -36152,10 +36161,10 @@ function xq() {
     return {};
   }
 }
-function vq(e) {
+function _q(e) {
   try {
     if (typeof localStorage > "u") return;
-    const t = xq();
+    const t = vq();
     t[e.runId] = e;
     const n = Object.keys(t);
     if (n.length > 60)
@@ -36164,11 +36173,11 @@ function vq(e) {
   } catch {
   }
 }
-function $V(e, t = {}) {
+function LV(e, t = {}) {
   const n = t.outcome ?? "all", s = t.heroClass && t.heroClass !== "all" ? t.heroClass : null, a = t.query?.trim().toLowerCase() ?? "", o = t.sortBy ?? "date";
   return [...e.filter((r) => !(n !== "all" && r.outcome !== n || s && r.heroClass !== s || t.kind && t.kind !== "all" && a5(r) !== t.kind || a && !`${r.name ?? ""} ${r.seed} ${r.heroClass ?? ""} ${r.subclass ?? ""} ${r.cause} ${[...r.finalGear ?? [], ...r.rareFinds ?? [], ...r.relics ?? []].join(" ")}`.toLowerCase().includes(a)))].sort((r, l) => o === "score" ? l.score - r.score : o === "depth" ? l.depth - r.depth || l.score - r.score : o === "turns" ? (l.turns ?? 0) - (r.turns ?? 0) : o === "kills" ? l.kills - r.kills : (l.date || "").localeCompare(r.date || ""));
 }
-function LV(e, t, n = {}) {
+function DV(e, t, n = {}) {
   const s = n[e.id], a = n[t.id], o = new Set(s?.gear ?? e.finalGear ?? []), i = new Set(a?.gear ?? t.finalGear ?? []), r = [...o].filter((b) => i.has(b)), l = [...o].filter((b) => !i.has(b)), c = [...i].filter((b) => !o.has(b)), d = new Set(s?.talents ?? e.talents ?? []), h = new Set(a?.talents ?? t.talents ?? []), u = [...d].filter((b) => h.has(b)), f = [...d].filter((b) => !h.has(b)), m = [...h].filter((b) => !d.has(b)), g = new Map((s?.floorPacing ?? []).map((b) => [b.depth, b.turn])), w = new Map((a?.floorPacing ?? []).map((b) => [b.depth, b.turn])), S = [.../* @__PURE__ */ new Set([...g.keys(), ...w.keys()])].sort((b, x) => b - x).map((b) => ({
     depth: b,
     turnA: g.get(b) ?? null,
@@ -36192,7 +36201,7 @@ function LV(e, t, n = {}) {
     pacingRows: S
   };
 }
-const Ed = ({ kind: e, value: t, max: n, cells: s = 10, icon: a, text: o, over: i = 0, tick: r, tone: l = "", className: c = "" }) => {
+const Dd = ({ kind: e, value: t, max: n, cells: s = 10, icon: a, text: o, over: i = 0, tick: r, tone: l = "", className: c = "" }) => {
   const d = (h) => `${Math.max(0, Math.min(100, h / Math.max(1, n) * 100))}%`;
   return /* @__PURE__ */ p.jsxs("span", { className: `tw-gauge tw-${e} ${l} ${c}`, children: [
     a,
@@ -36210,7 +36219,7 @@ const Ed = ({ kind: e, value: t, max: n, cells: s = 10, icon: a, text: o, over: 
   "/",
   t
 ] }) : /* @__PURE__ */ p.jsx("span", { className: "tw-pips", role: "img", "aria-label": `${e} of ${t} charges`, children: Array.from({ length: t }, (n, s) => /* @__PURE__ */ p.jsx("span", { className: `tw-pip${s < e ? " on" : ""}` }, s)) }), E5 = "spd_inv_view_v1";
-function _q() {
+function Sq() {
   try {
     const e = typeof localStorage < "u" ? localStorage.getItem(E5) : null;
     if (!e) return {};
@@ -36224,7 +36233,7 @@ function _q() {
     return {};
   }
 }
-const Rd = {
+const Ed = {
   category: "all",
   tab: "gear",
   quick: "none",
@@ -36236,37 +36245,37 @@ const Rd = {
   scrollTop: 0,
   selectedId: null,
   seenSeq: null,
-  ..._q()
+  ...Sq()
 };
-function DV(e) {
-  if (Object.assign(Rd, e), "view" in e || "sort" in e || "equipOpen" in e)
+function EV(e) {
+  if (Object.assign(Ed, e), "view" in e || "sort" in e || "equipOpen" in e)
     try {
-      localStorage.setItem(E5, JSON.stringify({ view: Rd.view, sort: Rd.sort, equipOpen: Rd.equipOpen }));
+      localStorage.setItem(E5, JSON.stringify({ view: Ed.view, sort: Ed.sort, equipOpen: Ed.equipOpen }));
     } catch {
     }
 }
 function R5(e) {
   return un(e) ? gt(e) : null;
 }
-function Sq(e) {
+function Iq(e) {
   const t = R5(e);
-  return t ? { "--rar": Mr[t].color } : {};
+  return t ? { "--rar": Ir[t].color } : {};
 }
-const Iq = ({ item: e, compact: t }) => {
+const Mq = ({ item: e, compact: t }) => {
   const n = R5(e);
   if (!n) return null;
-  const s = Mr[n];
+  const s = Ir[n];
   return /* @__PURE__ */ p.jsxs("span", { className: `spd-rar-tag spd-rar-${n}`, style: { "--rar": s.color }, title: `${s.name}: ${s.blurb}`, children: [
     /* @__PURE__ */ p.jsx("span", { "aria-hidden": "true", children: s.glyph }),
     t ? /* @__PURE__ */ p.jsx("span", { className: "spd-sr-only", children: s.name }) : ` ${s.name}`
   ] });
-}, Mq = ({ verdict: e, compact: t }) => {
+}, Tq = ({ verdict: e, compact: t }) => {
   const n = Uy[e];
   return e === "none" ? null : /* @__PURE__ */ p.jsxs("span", { className: `spd-verdict spd-verdict-${n.tone}`, title: n.label, children: [
     /* @__PURE__ */ p.jsx("span", { "aria-hidden": "true", children: n.glyph }),
     t ? /* @__PURE__ */ p.jsx("span", { className: "spd-sr-only", children: n.label }) : ` ${n.label}`
   ] });
-}, Tq = ({ ev: e, wornName: t }) => {
+}, Cq = ({ ev: e, wornName: t }) => {
   const n = e.deltas.filter((a) => a.key !== "props");
   if (!n.length) return null;
   const s = n.some((a) => a.vs !== void 0);
@@ -36291,7 +36300,7 @@ const Iq = ({ item: e, compact: t }) => {
   on: { label: "● Active now", cls: "on", title: "Its condition holds where you stand" },
   off: { label: "○ Not now", cls: "off", title: "Its condition does not hold where you stand" },
   moment: { label: "When it happens", cls: "moment", title: "Depends on the foe or the blow" }
-}, Cq = ({ item: e, known: t, hero: n, floor: s, worn: a }) => {
+}, Aq = ({ item: e, known: t, hero: n, floor: s, worn: a }) => {
   const o = (e.affixes ?? []).map((d) => as.get(d)).filter((d) => !!d), i = e.socketedRune ? Ws[e.socketedRune] : null, r = $s.get(e.templateId);
   if (!o.length && !i && !r) return null;
   const l = r && n ? i1[Vk(r, n, s)] : null, c = r && /* @__PURE__ */ p.jsxs("li", { className: "spd-affix spd-affix-notable", style: { color: si[r.theme].color }, children: [
@@ -36329,7 +36338,7 @@ const Iq = ({ item: e, compact: t }) => {
           d.drawback
         ] }),
         a && r0(d, n) && /* @__PURE__ */ p.jsxs("span", { className: "spd-affix-text spd-affix-off", children: [
-          Aq(r0(d, n)),
+          $q(r0(d, n)),
           "."
         ] })
       ] }, d.id);
@@ -36347,9 +36356,9 @@ const Iq = ({ item: e, compact: t }) => {
       "."
     ] })
   ] }) : r ? /* @__PURE__ */ p.jsx("ul", { className: "spd-affix-list", children: c }) : null;
-}, Aq = (e) => e[0].toUpperCase() + e.slice(1), $q = ({ item: e, rival: t, known: n, rivalKnown: s }) => {
+}, $q = (e) => e[0].toUpperCase() + e.slice(1), Lq = ({ item: e, rival: t, known: n, rivalKnown: s }) => {
   if (!n || !t) return null;
-  const { gains: a, loses: o } = P8(e, s ? t : null, (i) => Dh[i] ?? "");
+  const { gains: a, loses: o } = G8(e, s ? t : null, (i) => Dh[i] ?? "");
   return o.length ? /* @__PURE__ */ p.jsxs("div", { className: "spd-play", "data-testid": "play-change", children: [
     a.length > 0 && /* @__PURE__ */ p.jsxs("p", { children: [
       /* @__PURE__ */ p.jsx("b", { className: "spd-cmp-up", children: "You gain" }),
@@ -36363,7 +36372,7 @@ const Iq = ({ item: e, compact: t }) => {
       "."
     ] })
   ] }) : null;
-}, Lq = ({ item: e, known: t, hero: n, isKnown: s }) => {
+}, Dq = ({ item: e, known: t, hero: n, isKnown: s }) => {
   if (!t) return null;
   const { links: a, lacks: o } = VS(n, e, s);
   if (!a.length && !o.length) return null;
@@ -36390,15 +36399,15 @@ const Iq = ({ item: e, compact: t }) => {
       /* @__PURE__ */ p.jsx("ul", { children: i.slice(3).map(r) })
     ] })
   ] });
-}, EV = ({ mates: e }) => e.length ? /* @__PURE__ */ p.jsxs("span", { className: "spd-works", children: [
+}, RV = ({ mates: e }) => e.length ? /* @__PURE__ */ p.jsxs("span", { className: "spd-works", children: [
   /* @__PURE__ */ p.jsx(ke, { name: "spark", size: 12 }),
   " Works with your ",
-  e.map(em).join(" and ")
+  e.map(tm).join(" and ")
 ] }) : null;
-function RV(e) {
+function NV(e) {
   return (e.affixes ?? []).map((t) => as.get(t)).concat($s.get(e.templateId)).map((t) => t ? `${t.name} ${si[t.theme].name} ${t.text}` : "").concat(e.enchant ?? "", e.glyph ?? "").join(" ");
 }
-const NV = ({ hero: e }) => {
+const jV = ({ hero: e }) => {
   const t = XA(e);
   if (!t.length) return null;
   const n = t.filter((s) => s.pieces >= 2);
@@ -36411,8 +36420,8 @@ const NV = ({ hero: e }) => {
       a > 1 ? ` ×${a}` : ""
     ] }, s))
   ] });
-}, jV = ({ rules: e, onChange: t }) => {
-  const n = e ?? lW, s = (a) => t({ ...n, ...a });
+}, FV = ({ rules: e, onChange: t }) => {
+  const n = e ?? cW, s = (a) => t({ ...n, ...a });
   return /* @__PURE__ */ p.jsxs("fieldset", { className: "spd-autosalvage", children: [
     /* @__PURE__ */ p.jsx("legend", { children: "Auto-salvage and kept slot" }),
     /* @__PURE__ */ p.jsxs("label", { className: "spd-check", children: [
@@ -36437,7 +36446,7 @@ const NV = ({ hero: e }) => {
     ] }),
     /* @__PURE__ */ p.jsx("p", { className: "spd-hint-line", children: "Only suggested junk is broken down, for 40% of its sale price. Locked, favourite, unidentified-but-promising and possible-upgrade items are never touched." })
   ] });
-}, FV = ({ rules: e, onChange: t }) => {
+}, HV = ({ rules: e, onChange: t }) => {
   const n = e ?? nI, s = (a) => t({ ...n, ...a });
   return /* @__PURE__ */ p.jsxs("fieldset", { className: "spd-autosalvage", children: [
     /* @__PURE__ */ p.jsx("legend", { children: "Smart auto-pickup filters" }),
@@ -36462,13 +36471,13 @@ const NV = ({ hero: e }) => {
       " Prompt on unread scrolls"
     ] })
   ] });
-}, HV = ({ engine: e, onChange: t }) => {
+}, BV = ({ engine: e, onChange: t }) => {
   const n = e.state.hero, s = (a) => {
     const o = a ? Is(n, a) : void 0;
     return o ? e.getDisplayName(o) : "";
   };
   return /* @__PURE__ */ p.jsx("div", { className: "spd-loadouts", role: "group", "aria-label": "Saved sets of worn gear", children: [0, 1].map((a) => {
-    const o = n.loadouts?.[a], i = !!(o && CW(n, o)), r = o ? Object.values(tw(o)).map(s).filter(Boolean).join(" + ") || "Bare hands" : "Empty";
+    const o = n.loadouts?.[a], i = !!(o && AW(n, o)), r = o ? Object.values(tw(o)).map(s).filter(Boolean).join(" + ") || "Bare hands" : "Empty";
     return /* @__PURE__ */ p.jsxs("div", { className: "spd-loadout", children: [
       /* @__PURE__ */ p.jsxs("span", { className: "spd-loadout-name", children: [
         /* @__PURE__ */ p.jsxs("b", { children: [
@@ -36487,19 +36496,19 @@ const NV = ({ hero: e }) => {
     ] }, a);
   }) });
 };
-let ti = null, Dq = null;
-function Eq() {
-  return ti ? Promise.resolve(ti) : Dq ?? (Dq = import("./torchworn-chunk-itemThumbnails-DqlMsXwg.js").then((e) => (ti = {
+let ti = null, Eq = null;
+function Rq() {
+  return ti ? Promise.resolve(ti) : Eq ?? (Eq = import("./torchworn-chunk-itemThumbnails-BDY6aYbE.js").then((e) => (ti = {
     getCachedItemThumbnail: e.getCachedItemThumbnail,
     requestItemThumbnail: e.requestItemThumbnail
   }, ti)).catch(() => null));
 }
-const Bu = ({ item: e, displayColor: t, size: n = 32, prefer3D: s = !0 }) => {
+const Ou = ({ item: e, displayColor: t, size: n = 32, prefer3D: s = !0 }) => {
   const a = e.templateId, o = t || e.color || "#cbd5e1", i = `${a}:${e.category}:${e.identified ? 1 : 0}:${o}`, [r, l] = R.useState(() => !!ti), [c, d] = R.useState(null), h = s && ti ? ti.getCachedItemThumbnail(e, o) : null;
   R.useEffect(() => {
     if (!s || h) return;
     let m = !0, g;
-    return Eq().then((w) => {
+    return Rq().then((w) => {
       if (!m || !w) return;
       r || l(!0);
       const k = w.getCachedItemThumbnail(e, o);
@@ -36859,7 +36868,7 @@ const Bu = ({ item: e, displayColor: t, size: n = 32, prefer3D: s = !0 }) => {
     }
   );
 };
-function BV(e, t) {
+function OV(e, t) {
   if (t) {
     if (e.templateId === "mages_staff")
       return {
@@ -36872,7 +36881,7 @@ function BV(e, t) {
   } else if (ks(e)) return { label: "Wear", icon: "", iconName: "spark", kind: "equip" };
   return yi(e) ? { label: "Wear", icon: "", iconName: "shield", kind: "equip" } : e.category === "weapon" ? { label: "Equip Weapon", icon: "", iconName: "sword", kind: "equip" } : e.category === "armor" ? { label: "Equip Armor", icon: "", iconName: "shield", kind: "equip" } : e.category === "ring" ? { label: "Equip Ring", icon: "", iconName: "spark", kind: "equip" } : e.category === "wand" ? e.templateId === "spirit_bow" ? { label: "Shoot Bow", icon: "", iconName: "target", kind: "zap" } : e.templateId === "holy_tome" ? { label: `Cast Spell (${e.charges ?? 0}/${e.maxCharges ?? 5})`, icon: "", iconName: "spark", kind: "zap" } : e.templateId === "artifact_chains" ? { label: `Pull Chains (${e.charges ?? 0}/${e.maxCharges ?? 5})`, icon: "", iconName: "target", kind: "zap" } : { label: `Zap Wand (${e.charges ?? 0}/${e.maxCharges ?? 0})`, icon: "", iconName: "bolt", kind: "zap" } : e.templateId === "cloak_of_shadows" ? { label: `Activate Cloak (${e.charges ?? 0}/${e.maxCharges ?? 5})`, icon: "", iconName: "sneak", kind: "cloak" } : e.templateId === "surveyors_chalk" ? { label: `Mark the floor (${e.quantity} left)`, icon: "", iconName: "spark", kind: "use" } : e.templateId === "stillglass_ward" ? { label: "Raise the ward", icon: "", iconName: "shield", kind: "use" } : e.templateId === "lampblack_salt" ? { label: "Burn charges for oil", icon: "", iconName: "spark", kind: "use" } : e.templateId === "vigil_candle" ? { label: "Set it down, lit", icon: "", iconName: "spark", kind: "use" } : e.templateId === "wick_cordial" ? { label: "Drink the cordial", icon: "", iconName: "potion", kind: "use" } : e.templateId === "glassroot_lamp" ? { label: "Set down the lamp", icon: "", iconName: "spark", kind: "use" } : Ck.has(e.templateId) ? { label: `Activate (${e.charges ?? 0}/${e.maxCharges ?? 0})`, icon: "", iconName: "spark", kind: "use" } : e.category === "potion" ? { label: "Drink Potion", icon: "", iconName: "potion", kind: "use" } : e.category === "scroll" ? e.templateId.startsWith("stone_") ? { label: "Use Runestone", icon: "", iconName: "spark", kind: "use" } : { label: "Read Scroll", icon: "", iconName: "journal", kind: "use" } : e.templateId.startsWith("rune_") ? { label: "Set into gear", icon: "", iconName: "spark", kind: "use" } : e.category === "fuel" ? { label: "Refuel Torch", icon: "", iconName: "oil", kind: "use" } : e.category === "food" ? { label: "Eat Food", icon: "", iconName: "food", kind: "use" } : e.category === "seed" ? { label: "Plant / Use Seed", icon: "", iconName: "spark", kind: "use" } : e.category === "thrown" ? { label: "Throw", icon: "", iconName: "target", kind: "throw" } : { label: "Passive Item", icon: "", iconName: "spark", kind: "none" };
 }
-function Rq(e) {
+function Nq(e) {
   if (ks(e)) return "Trinket";
   if (e.templateId.startsWith("artifact_") || e.templateId === "cloak_of_shadows" || e.templateId === "holy_tome" || e.templateId === "spirit_bow")
     return "Relic";
@@ -36910,14 +36919,14 @@ function Rq(e) {
       return "Item";
   }
 }
-const jl = (e, t) => ({ ...e, equipment: { ...e.equipment, [yg(e, t.id) ?? Tc(e, t) ?? t.category]: t } });
-function Nq(e, t) {
-  const n = { ...t, level: t.level + 1 }, s = [], a = (i, r, l) => r !== l && s.push(`${i} ${r} → ${l}`), o = (i) => `${i.min}–${i.max}`;
-  return t.category === "weapon" && a("Damage", o(ua(t)), o(ua(n))), t.category === "armor" && a("Armor", o(Ma(t)), o(Ma(n))), (t.category === "weapon" || t.category === "armor") && a("Strength needed", String(Rn(t)), String(Rn(n))), (t.category === "weapon" || t.category === "ring") && a("Attack time", Qa(jl(e, t)).toFixed(2), Qa(jl(e, n)).toFixed(2)), (t.category === "armor" || t.category === "ring") && a("Step time", Io(jl(e, t)).toFixed(2), Io(jl(e, n)).toFixed(2)), t.category === "wand" && (t.templateId === "wand_warding" ? a("Ward lasts", `${8 + t.level * 2} turns`, `${8 + n.level * 2} turns`) : t.templateId === "wand_corruption" ? a("Holds a foe for", `${18 + t.level * 4} turns`, `${18 + n.level * 4} turns`) : s.push("Each cast hits harder"), t.maxCharges && s.push(`still ${t.maxCharges} charges`)), t.category === "ring" && !s.length && s.push(`Its bonus grows a step, to +${n.level + 1}`), av.includes(n.level) && ov(t, n.level).length && s.push("Takes an edge of your choice"), s;
-}
+const Nl = (e, t) => ({ ...e, equipment: { ...e.equipment, [wg(e, t.id) ?? Mc(e, t) ?? t.category]: t } });
 function jq(e, t) {
+  const n = { ...t, level: t.level + 1 }, s = [], a = (i, r, l) => r !== l && s.push(`${i} ${r} → ${l}`), o = (i) => `${i.min}–${i.max}`;
+  return t.category === "weapon" && a("Damage", o(ua(t)), o(ua(n))), t.category === "armor" && a("Armor", o(Ma(t)), o(Ma(n))), (t.category === "weapon" || t.category === "armor") && a("Strength needed", String(Rn(t)), String(Rn(n))), (t.category === "weapon" || t.category === "ring") && a("Attack time", Qa(Nl(e, t)).toFixed(2), Qa(Nl(e, n)).toFixed(2)), (t.category === "armor" || t.category === "ring") && a("Step time", Io(Nl(e, t)).toFixed(2), Io(Nl(e, n)).toFixed(2)), t.category === "wand" && (t.templateId === "wand_warding" ? a("Ward lasts", `${8 + t.level * 2} turns`, `${8 + n.level * 2} turns`) : t.templateId === "wand_corruption" ? a("Holds a foe for", `${18 + t.level * 4} turns`, `${18 + n.level * 4} turns`) : s.push("Each cast hits harder"), t.maxCharges && s.push(`still ${t.maxCharges} charges`)), t.category === "ring" && !s.length && s.push(`Its bonus grows a step, to +${n.level + 1}`), av.includes(n.level) && ov(t, n.level).length && s.push("Takes an edge of your choice"), s;
+}
+function Fq(e, t) {
   if (t.category !== "weapon" && t.category !== "armor" && t.category !== "ring") return [];
-  const n = jl(e, t), s = [], a = (r, l, c, d) => {
+  const n = Nl(e, t), s = [], a = (r, l, c, d) => {
     Math.abs(l - c) > 0.05 && s.push({ label: r, now: `${l.toFixed(1)} ${d}`, then: `${c.toFixed(1)} ${d}`, better: c > l });
   }, o = (r) => 10 / Qa(r), i = (r) => {
     const l = r.equipment.weapon, c = l ? ua(l) : { min: 1, max: 3 };
@@ -36925,15 +36934,15 @@ function jq(e, t) {
   };
   return a("Strikes in 10 turns", o(e), o(n), "strikes"), t.category === "weapon" && a("Damage in 10 turns, if all land", i(e), i(n), "damage"), a("Ground covered in 10 turns", 10 / Io(e), 10 / Io(n), "tiles"), s;
 }
-function Fq(e, t, n) {
+function Hq(e, t, n) {
   const s = Qa(e), a = Qa({ ...e, equipment: { ...e.equipment, weapon: t } }), o = n.filter((r) => !r.isAlly && r.hp > 0 && Math.max(Math.abs(r.x - e.x), Math.abs(r.y - e.y)) <= 1), i = o.some((r) => a > r.attackDelay * Q1(r.statuses) + 1e-6);
   return { current: s, candidate: a, hasAdjacentEnemy: o.length > 0, mayActTwice: i };
 }
-const Hq = (e) => ["weapon", "armor", "ring", "wand"].includes(e.category) && e.templateId !== "spirit_bow" && !e.templateId.startsWith("artifact_"), Bq = ({ engine: e, item: t, worn: n = !1, evaluation: s, price: a, copies: o = 1, quickslot: i = null, coop: r = !1, showUpgrade: l = !1, keyNote: c = "", brief: d = !1, headless: h = !1 }) => {
-  const u = e.state.hero, f = e.isItemIdentified(t), m = s && s.verdict !== "none" ? t.junk ? "junk" : s.verdict : null, g = u.equipment, w = Tc(u, t), k = w ? g[w] ?? null : null, S = t.category === "weapon" || t.category === "armor", b = S ? Rn(t) : null, x = f ? t : { ...t, level: 0 }, I = t.category === "weapon" ? Fq(u, t, e.getVisibleEnemies()) : null, M = WC(t), v = Sr(t), T = !n && !d ? jq(u, x) : [], A = d ? null : yT(t.templateId, u.heroClass), $ = d ? [] : G1(u, t), H = t.category === "weapon" ? ua(x) : t.category === "armor" ? Ma(x) : null;
-  return /* @__PURE__ */ p.jsxs("div", { className: "tw-item", style: Sq(t), children: [
+const Bq = (e) => ["weapon", "armor", "ring", "wand"].includes(e.category) && e.templateId !== "spirit_bow" && !e.templateId.startsWith("artifact_"), Oq = ({ engine: e, item: t, worn: n = !1, evaluation: s, price: a, copies: o = 1, quickslot: i = null, coop: r = !1, showUpgrade: l = !1, keyNote: c = "", brief: d = !1, headless: h = !1 }) => {
+  const u = e.state.hero, f = e.isItemIdentified(t), m = s && s.verdict !== "none" ? t.junk ? "junk" : s.verdict : null, g = u.equipment, w = Mc(u, t), k = w ? g[w] ?? null : null, S = t.category === "weapon" || t.category === "armor", b = S ? Rn(t) : null, x = f ? t : { ...t, level: 0 }, I = t.category === "weapon" ? Hq(u, t, e.getVisibleEnemies()) : null, M = WC(t), v = _r(t), T = !n && !d ? Fq(u, x) : [], A = d ? null : yT(t.templateId, u.heroClass), $ = d ? [] : G1(u, t), H = t.category === "weapon" ? ua(x) : t.category === "armor" ? Ma(x) : null;
+  return /* @__PURE__ */ p.jsxs("div", { className: "tw-item", style: Iq(t), children: [
     !h && /* @__PURE__ */ p.jsxs("div", { className: "tw-item-head", children: [
-      /* @__PURE__ */ p.jsx("span", { className: "tw-item-icon", children: /* @__PURE__ */ p.jsx(Bu, { item: t, displayColor: e.getItemDisplayColor(t), size: 44 }) }),
+      /* @__PURE__ */ p.jsx("span", { className: "tw-item-icon", children: /* @__PURE__ */ p.jsx(Ou, { item: t, displayColor: e.getItemDisplayColor(t), size: 44 }) }),
       /* @__PURE__ */ p.jsxs("div", { className: "tw-item-title", children: [
         /* @__PURE__ */ p.jsxs("h4", { className: "spd-rar-name", children: [
           e.getDisplayName(t),
@@ -36941,8 +36950,8 @@ const Hq = (e) => ["weapon", "armor", "ring", "wand"].includes(e.category) && e.
         ] }),
         t.title && f && /* @__PURE__ */ p.jsx("span", { className: "tw-item-base", children: t.name }),
         /* @__PURE__ */ p.jsxs("div", { className: "tw-item-meta", children: [
-          /* @__PURE__ */ p.jsx(Iq, { item: t }),
-          /* @__PURE__ */ p.jsx("span", { children: Rq(t) }),
+          /* @__PURE__ */ p.jsx(Mq, { item: t }),
+          /* @__PURE__ */ p.jsx("span", { children: Nq(t) }),
           n && /* @__PURE__ */ p.jsx("span", { className: "tw-item-worn", children: "Equipped" }),
           o > 1 && /* @__PURE__ */ p.jsxs("span", { children: [
             o,
@@ -36967,14 +36976,14 @@ const Hq = (e) => ["weapon", "armor", "ring", "wand"].includes(e.category) && e.
       /* @__PURE__ */ p.jsx("span", { children: t.cursed && t.cursedKnown ? "Cursed: once worn it stays on until the curse is lifted." : S || t.category === "ring" ? "Unidentified: its level and properties are hidden. Compared here as +0." : "Unidentified: use it, or read a Scroll of Identify, to learn what it does." })
     ] }),
     m && /* @__PURE__ */ p.jsxs("div", { className: `tw-item-verdict spd-verdict-${Uy[m].tone}`, children: [
-      /* @__PURE__ */ p.jsx(Mq, { verdict: m }),
+      /* @__PURE__ */ p.jsx(Tq, { verdict: m }),
       t.junk && s.verdict !== "junk" && /* @__PURE__ */ p.jsx("span", { children: " You marked it." }),
       s.reasons.length > 0 && /* @__PURE__ */ p.jsxs("span", { children: [
         " ",
         s.reasons.join(" ")
       ] })
     ] }),
-    !n && s && s.deltas.length > 0 ? /* @__PURE__ */ p.jsx(Tq, { ev: s, wornName: k ? e.getDisplayName(k) : void 0 }) : H ? /* @__PURE__ */ p.jsxs("dl", { className: "tw-item-stats", children: [
+    !n && s && s.deltas.length > 0 ? /* @__PURE__ */ p.jsx(Cq, { ev: s, wornName: k ? e.getDisplayName(k) : void 0 }) : H ? /* @__PURE__ */ p.jsxs("dl", { className: "tw-item-stats", children: [
       /* @__PURE__ */ p.jsxs("div", { children: [
         /* @__PURE__ */ p.jsx("dt", { children: t.category === "weapon" ? "Damage" : "Armor" }),
         /* @__PURE__ */ p.jsxs("dd", { children: [
@@ -36995,7 +37004,7 @@ const Hq = (e) => ["weapon", "armor", "ring", "wand"].includes(e.category) && e.
         /* @__PURE__ */ p.jsx("dd", { children: I.candidate.toFixed(2) })
       ] })
     ] }) : null,
-    !n && S && /* @__PURE__ */ p.jsx($q, { item: t, rival: k, known: f, rivalKnown: !!(k && e.isItemIdentified(k)) }),
+    !n && S && /* @__PURE__ */ p.jsx(Lq, { item: t, rival: k, known: f, rivalKnown: !!(k && e.isItemIdentified(k)) }),
     (t.maxCharges ?? 0) > 0 && t.templateId !== "spirit_bow" && /* @__PURE__ */ p.jsxs(p.Fragment, { children: [
       /* @__PURE__ */ p.jsxs("p", { className: "tw-item-charges", children: [
         "Charges ",
@@ -37007,7 +37016,7 @@ const Hq = (e) => ["weapon", "armor", "ring", "wand"].includes(e.category) && e.
           t.maxCharges
         ] })
       ] }),
-      t.category === "wand" && !e.getFloor().plainSenses && /* @__PURE__ */ p.jsx("p", { className: "spd-hint-line", children: qy(u, t) ? "Attuned: gathers charge as you go." : `Not attuned: keeps what it holds. Only ${lc(u) === 1 ? "one wand gathers" : `${lc(u)} wands gather`} charge: your best, unless you attune another.` })
+      t.category === "wand" && !e.getFloor().plainSenses && /* @__PURE__ */ p.jsx("p", { className: "spd-hint-line", children: qy(u, t) ? "Attuned: gathers charge as you go." : `Not attuned: keeps what it holds. Only ${rc(u) === 1 ? "one wand gathers" : `${rc(u)} wands gather`} charge: your best, unless you attune another.` })
     ] }),
     (M || v || t.edges?.length || f && (t.enchant || t.glyph) || t.hasSeal) && /* @__PURE__ */ p.jsxs("ul", { className: "tw-item-props", children: [
       f && t.enchant && /* @__PURE__ */ p.jsxs("li", { className: "is-magic", children: [
@@ -37021,7 +37030,7 @@ const Hq = (e) => ["weapon", "armor", "ring", "wand"].includes(e.category) && e.
         Dh[t.glyph] ?? ""
       ] }),
       (t.edges ?? []).map((j) => {
-        const F = Jh.get(j);
+        const F = eu.get(j);
         return F ? /* @__PURE__ */ p.jsxs("li", { className: "is-magic", children: [
           /* @__PURE__ */ p.jsx("b", { children: F.name }),
           " ",
@@ -37043,12 +37052,12 @@ const Hq = (e) => ["weapon", "armor", "ring", "wand"].includes(e.category) && e.
         " Set into this armor."
       ] })
     ] }),
-    /* @__PURE__ */ p.jsx(Cq, { item: t, known: f, hero: u, floor: e.getFloor(), worn: n }),
-    !d && /* @__PURE__ */ p.jsx(Lq, { item: t, known: f, hero: u, isKnown: (j) => e.isItemIdentified(j) }),
+    /* @__PURE__ */ p.jsx(Aq, { item: t, known: f, hero: u, floor: e.getFloor(), worn: n }),
+    !d && /* @__PURE__ */ p.jsx(Dq, { item: t, known: f, hero: u, isKnown: (j) => e.isItemIdentified(j) }),
     !n && !r && I?.hasAdjacentEnemy && !d && /* @__PURE__ */ p.jsx("p", { className: "spd-hint-line", children: I.mayActTwice ? "At this speed a nearby foe may act twice between your attacks." : "No nearby foe is fast enough to act twice between these attacks." }),
-    l && f && Hq(t) && /* @__PURE__ */ p.jsxs("p", { className: "spd-hint-line", "data-testid": "upgrade-preview", children: [
+    l && f && Bq(t) && /* @__PURE__ */ p.jsxs("p", { className: "spd-hint-line", "data-testid": "upgrade-preview", children: [
       "One upgrade: ",
-      Nq(u, t).join(" · ")
+      jq(u, t).join(" · ")
     ] }),
     (f || !S) && /* @__PURE__ */ p.jsx("p", { className: "tw-item-desc", children: f ? t.description : e.getPartialClue(t.templateId) ? `Clue: ${e.getPartialClue(t.templateId)}` : "" }),
     $.map((j) => /* @__PURE__ */ p.jsxs("p", { className: "tw-item-synergy", children: [
@@ -37064,7 +37073,7 @@ const Hq = (e) => ["weapon", "armor", "ring", "wand"].includes(e.category) && e.
     ] }) }),
     !d && !As(t) && !n && /* @__PURE__ */ p.jsxs("p", { className: "spd-hint-line spd-pouch-note", children: [
       c ? `${c} ` : "",
-      ao(t) ? `${K8.find((j) => j.id === ao(t)).label} pouch: you carry ${QS(u.inventory, t.templateId)} of ${Xy(u, t)}.` : "Takes no room."
+      ao(t) ? `${X8.find((j) => j.id === ao(t)).label} pouch: you carry ${QS(u.inventory, t.templateId)} of ${Xy(u, t)}.` : "Takes no room."
     ] }),
     T.length > 0 && /* @__PURE__ */ p.jsxs("details", { className: "spd-trial", "data-testid": "gear-trial", children: [
       /* @__PURE__ */ p.jsx("summary", { children: "Try it out (takes no time)" }),
@@ -37086,8 +37095,8 @@ const Hq = (e) => ["weapon", "armor", "ring", "wand"].includes(e.category) && e.
       ] })
     ] })
   ] });
-}, Oq = 2, Wq = 60, Pq = (e) => gi(e) && un(e) && ct(gt(e)) >= Oq && !e.junk;
-function Gq(e, t) {
+}, Wq = 2, Pq = 60, Gq = (e) => gi(e) && un(e) && ct(gt(e)) >= Wq && !e.junk;
+function qq(e, t) {
   const [, n] = R.useState(0), s = R.useRef({ run: "", ids: /* @__PURE__ */ new Set(), offers: [] });
   if (!e) return { item: null, dismiss: () => {
   } };
@@ -37097,8 +37106,8 @@ function Gq(e, t) {
     for (const h of l) r.ids.add(h.id);
   } else
     for (const h of l)
-      r.ids.has(h.id) || (r.ids.add(h.id), Pq(h) && a.inventory.includes(h) && r.offers.push({ id: h.id, turn: o }));
-  r.offers = r.offers.filter((h) => o - h.turn <= Wq && o >= h.turn && a.inventory.some((u) => u.id === h.id && !u.junk));
+      r.ids.has(h.id) || (r.ids.add(h.id), Gq(h) && a.inventory.includes(h) && r.offers.push({ id: h.id, turn: o }));
+  r.offers = r.offers.filter((h) => o - h.turn <= Pq && o >= h.turn && a.inventory.some((u) => u.id === h.id && !u.junk));
   const d = r.offers[r.offers.length - 1];
   return {
     item: d ? Is(a, d.id) ?? null : null,
@@ -37107,10 +37116,10 @@ function Gq(e, t) {
     }
   };
 }
-const qq = ({ engine: e, item: t, coop: n, onWear: s, onKeep: a, onSalvage: o }) => {
-  const [i, r] = R.useState(null), l = e.state.hero, c = rW(l, [t], e.evalCtx, "salvage").doubts.length > 0;
+const Yq = ({ engine: e, item: t, coop: n, onWear: s, onKeep: a, onSalvage: o }) => {
+  const [i, r] = R.useState(null), l = e.state.hero, c = lW(l, [t], e.evalCtx, "salvage").doubts.length > 0;
   return /* @__PURE__ */ p.jsxs("section", { className: "spd-find-card", "data-testid": "find-card", "aria-label": `Found: ${e.getDisplayName(t)}`, children: [
-    /* @__PURE__ */ p.jsx("div", { className: "spd-find-body", children: /* @__PURE__ */ p.jsx(Bq, { engine: e, item: t, evaluation: e.evaluateItem(t), coop: n, brief: !0 }) }),
+    /* @__PURE__ */ p.jsx("div", { className: "spd-find-body", children: /* @__PURE__ */ p.jsx(Oq, { engine: e, item: t, evaluation: e.evaluateItem(t), coop: n, brief: !0 }) }),
     /* @__PURE__ */ p.jsxs("div", { className: "spd-find-acts", children: [
       /* @__PURE__ */ p.jsx("button", { className: "spd-btn spd-btn-accent", onClick: s, children: "Wear" }),
       /* @__PURE__ */ p.jsx("button", { className: "spd-btn", onClick: a, children: "Keep" }),
@@ -37133,7 +37142,7 @@ function j5() {
     return [];
   }
 }
-function Yq(e) {
+function zq(e) {
   const t = j5();
   if (!t.includes(e))
     try {
@@ -37141,14 +37150,14 @@ function Yq(e) {
     } catch {
     }
 }
-function Vp(e, t) {
+function Kp(e, t) {
   const n = e.floors[e.currentDepth];
   return !!n && n.tiles.some((s) => s.visible && t(s.type));
 }
 function na(e) {
   return e.floors[e.currentDepth];
 }
-const Jo = (e, t, n) => !!na(e)?.tiles[n * na(e).width + t]?.visible, Nd = (e) => !(na(e)?.enemies ?? []).some((t) => t.hp > 0 && !t.isAlly && t.aiState !== "sleeping" && Jo(e, t.x, t.y)), Kp = (e) => (t) => t.currentDepth === e && (na(t)?.enemies ?? []).some((n) => n.companyId === mh(e) && n.hp > 0 && Jo(t, n.x, n.y)), zq = [
+const Jo = (e, t, n) => !!na(e)?.tiles[n * na(e).width + t]?.visible, Rd = (e) => !(na(e)?.enemies ?? []).some((t) => t.hp > 0 && !t.isAlly && t.aiState !== "sleeping" && Jo(e, t.x, t.y)), Xp = (e) => (t) => t.currentDepth === e && (na(t)?.enemies ?? []).some((n) => n.companyId === ph(e) && n.hp > 0 && Jo(t, n.x, n.y)), Uq = [
   {
     id: "first_threat",
     title: "A threat approaches",
@@ -37159,31 +37168,31 @@ const Jo = (e, t, n) => !!na(e)?.tiles[n * na(e).width + t]?.visible, Nd = (e) =
     id: "lesson_1",
     title: "Two of them",
     body: "Fight in a doorway and only one can reach you. Wake them from a distance, step back into the door, and let them come.",
-    when: Kp(1)
+    when: Xp(1)
   },
   {
     id: "lesson_2",
     title: "Watch the floor",
     body: "When a foe winds up, the tiles it will hit are marked. Step off them and the blow meets air, and it stands open for yours.",
-    when: Kp(2)
+    when: Xp(2)
   },
   {
     id: "lesson_3",
     title: "You choose this fight",
     body: "A guard, and a caster behind it. They sleep: walk round, creep up on the caster, or use what stands in the room. A keg burns whoever is beside it.",
-    when: Kp(3)
+    when: Xp(3)
   },
   {
     id: "trap_seen",
     title: "Traps",
     body: "A revealed trap fires when anything steps on it. Walk around it, or kick a foe onto it. Searching (F) uncovers hidden ones nearby.",
-    when: (e) => Vp(e, (t) => t === y.TrapRevealed)
+    when: (e) => Kp(e, (t) => t === y.TrapRevealed)
   },
   {
     id: "light",
     title: "Your torch",
     body: "It shows you the room, and it shows the room you. Every step burns oil: the gauge under your health says how much is left. Tap that gauge, or press T, to turn it low or put it out.",
-    when: (e) => e.currentDepth === 1 && e.turn >= 10 && Nd(e)
+    when: (e) => e.currentDepth === 1 && e.turn >= 10 && Rd(e)
   },
   {
     id: "hunger",
@@ -37201,7 +37210,7 @@ const Jo = (e, t, n) => !!na(e)?.tiles[n * na(e).width + t]?.visible, Nd = (e) =
     id: "mind",
     title: "Your mind",
     body: "The dark wears on you, and something down here listens for that. Firelight steadies you, and so does a meal.",
-    when: (e) => yt(e.hero) < 80 && Nd(e)
+    when: (e) => yt(e.hero) < 80 && Rd(e)
   },
   {
     id: "sleepers",
@@ -37239,7 +37248,7 @@ const Jo = (e, t, n) => !!na(e)?.tiles[n * na(e).width + t]?.visible, Nd = (e) =
     body: "From here down, rest mends you to the mark on your health gauge. A lit sconce, food, a draught or a spring goes further, so finds that heal are worth keeping.",
     when: (e) => {
       const t = na(e);
-      return !!t && Nd(e) && !e.config.bossRush && e.hero.hp < e.hero.maxHp && e.hero.hp === Mc(t, e.hero, e.config.difficulty);
+      return !!t && Rd(e) && !e.config.bossRush && e.hero.hp < e.hero.maxHp && e.hero.hp === Ic(t, e.hero, e.config.difficulty);
     }
   },
   {
@@ -37247,8 +37256,8 @@ const Jo = (e, t, n) => !!na(e)?.tiles[n * na(e).width + t]?.visible, Nd = (e) =
     title: "A small light",
     body: "This deep, a torch steadies your mind only up to the mark on its gauge. Stand by a fire or a candle for the rest.",
     when: (e) => {
-      const t = na(e), n = t ? im[t.region] : 100;
-      return !!t && Nd(e) && n < 100 && yt(e.hero) >= n && yt(e.hero) < 95;
+      const t = na(e), n = t ? rm[t.region] : 100;
+      return !!t && Rd(e) && n < 100 && yt(e.hero) >= n && yt(e.hero) < 95;
     }
   },
   {
@@ -37276,7 +37285,7 @@ const Jo = (e, t, n) => !!na(e)?.tiles[n * na(e).width + t]?.visible, Nd = (e) =
     id: "locked_door",
     title: "Locked doors",
     body: "Locked doors need an iron key from this floor. Keys are always somewhere reachable; the vault behind holds better loot.",
-    when: (e) => Vp(e, (t) => t === y.DoorLocked)
+    when: (e) => Kp(e, (t) => t === y.DoorLocked)
   },
   {
     id: "unknown_potion",
@@ -37303,7 +37312,7 @@ const Jo = (e, t, n) => !!na(e)?.tiles[n * na(e).width + t]?.visible, Nd = (e) =
     id: "alchemy_pot",
     title: "Alchemy pot",
     body: "Stand next to the pot to brew: seeds, raw meat and other finds become potions and safe food. The Alchemy button lists what you can make.",
-    when: (e) => Vp(e, (t) => t === y.AlchemyPot)
+    when: (e) => Kp(e, (t) => t === y.AlchemyPot)
   },
   {
     id: "bounty",
@@ -37311,26 +37320,26 @@ const Jo = (e, t, n) => !!na(e)?.tiles[n * na(e).width + t]?.visible, Nd = (e) =
     body: "Non-boss floors offer an optional bounty: check the event log or tap the target chip under your health bar to read the goal. Meet it before you take the stairs for bonus gold and an item.",
     when: (e) => e.currentDepth >= 2 && e.bounty?.status === "active"
   }
-], xw = (e) => e === "first_threat" || e.startsWith("lesson_"), F5 = /* @__PURE__ */ new Set(["trap_seen", "light", "hunger", "belly", "mind", "sleeping_foe", "hexed_chest"]), Uq = { sleeping_foe: 2, locked_door: 2, unknown_potion: 2, shrine: 2, alchemy_pot: 3, bounty: 3 }, Vq = 40, Kq = 3;
-function Xq(e, t, n) {
+], xw = (e) => e === "first_threat" || e.startsWith("lesson_"), F5 = /* @__PURE__ */ new Set(["trap_seen", "light", "hunger", "belly", "mind", "sleeping_foe", "hexed_chest"]), Vq = { sleeping_foe: 2, locked_door: 2, unknown_potion: 2, shrine: 2, alchemy_pot: 3, bounty: 3 }, Kq = 40, Xq = 3;
+function Zq(e, t, n) {
   const s = n && n.depth === t.currentDepth ? n.waited : 0;
   return { depth: t.currentDepth, turn: t.turn, waited: s + (F5.has(e) || xw(e) ? 0 : 1) };
 }
-function Zq(e, t, n) {
-  return t.currentDepth < (Uq[e] ?? 1) ? !1 : F5.has(e) || xw(e) || !n || n.turn > t.turn ? !0 : t.turn - n.turn >= Vq && (n.depth !== t.currentDepth || n.waited < Kq);
-}
 function Qq(e, t, n) {
+  return t.currentDepth < (Vq[e] ?? 1) ? !1 : F5.has(e) || xw(e) || !n || n.turn > t.turn ? !0 : t.turn - n.turn >= Kq && (n.depth !== t.currentDepth || n.waited < Xq);
+}
+function Jq(e, t, n) {
   if (e.status !== "playing") return null;
-  for (const s of zq)
-    if (!(t.includes(s.id) || n !== void 0 && !Zq(s.id, e, n)))
+  for (const s of Uq)
+    if (!(t.includes(s.id) || n !== void 0 && !Qq(s.id, e, n)))
       try {
         if (s.when(e)) return { id: s.id, title: s.title, body: s.body };
       } catch {
       }
   return null;
 }
-const Xp = "torchworn_play_notes_v1", H5 = "torchworn_local_playtest_counts_v1", B5 = 720 * 60 * 60 * 1e3, Jq = 120 * 1e3, eY = ["under 25%", "25-50%", "50-75%", "over 75%"], tY = ["deaths", "pickups", "packFull", "levelUps", "taps", "deadTaps", "undoneTaps", "promptsOpened", "promptsClosed"], O5 = () => ({ started: Date.now(), counts: {}, floors: {}, heals: [0, 0, 0, 0], guardians: {}, runs: [], run: { sec: 0, turn: 0, floors: [] } }), Wn = (e) => typeof e == "number" && Number.isFinite(e) && e >= 0, yo = (e) => e && typeof e == "object" && !Array.isArray(e) ? e : {};
-function nY(e, t = Date.now()) {
+const Zp = "torchworn_play_notes_v1", H5 = "torchworn_local_playtest_counts_v1", B5 = 720 * 60 * 60 * 1e3, eY = 120 * 1e3, tY = ["under 25%", "25-50%", "50-75%", "over 75%"], nY = ["deaths", "pickups", "packFull", "levelUps", "taps", "deadTaps", "undoneTaps", "promptsOpened", "promptsClosed"], O5 = () => ({ started: Date.now(), counts: {}, floors: {}, heals: [0, 0, 0, 0], guardians: {}, runs: [], run: { sec: 0, turn: 0, floors: [] } }), Wn = (e) => typeof e == "number" && Number.isFinite(e) && e >= 0, yo = (e) => e && typeof e == "object" && !Array.isArray(e) ? e : {};
+function sY(e, t = Date.now()) {
   let n;
   try {
     n = yo(JSON.parse(e ?? "null"));
@@ -37339,7 +37348,7 @@ function nY(e, t = Date.now()) {
   }
   if (!Wn(n.started) || n.started > t || t - n.started >= B5) return null;
   const s = { ...O5(), started: n.started };
-  for (const o of tY) {
+  for (const o of nY) {
     const i = yo(n.counts)[o];
     Wn(i) && (s.counts[o] = i);
   }
@@ -37360,7 +37369,7 @@ function nY(e, t = Date.now()) {
   const a = yo(n.run);
   return Wn(a.sec) && Wn(a.turn) && Array.isArray(a.floors) && (s.run = { sec: a.sec, turn: a.turn, floors: a.floors.filter(Wn) }), s;
 }
-class sY {
+class aY {
   constructor() {
     Fe(this, "notes", null);
     Fe(this, "dirty", !1);
@@ -37371,10 +37380,10 @@ class sY {
     if (this.notes && Date.now() - this.notes.started >= B5 && (this.notes = null), !this.notes) {
       let t = null;
       try {
-        t = localStorage.getItem(Xp);
+        t = localStorage.getItem(Zp);
       } catch {
       }
-      this.notes = nY(t) ?? O5();
+      this.notes = sY(t) ?? O5();
     }
     return this.notes;
   }
@@ -37390,7 +37399,7 @@ class sY {
     if (!(!this.dirty || !this.notes)) {
       this.dirty = !1;
       try {
-        localStorage.setItem(Xp, JSON.stringify(this.notes));
+        localStorage.setItem(Zp, JSON.stringify(this.notes));
       } catch {
       }
     }
@@ -37398,7 +37407,7 @@ class sY {
   clear() {
     this.notes = null, this.dirty = !1, this.guardian = null, this.lastTap = null;
     try {
-      localStorage.removeItem(Xp), localStorage.removeItem(H5);
+      localStorage.removeItem(Zp), localStorage.removeItem(H5);
     } catch {
     }
   }
@@ -37444,7 +37453,7 @@ class sY {
         break;
       case "run_end": {
         const a = this.open();
-        a.runs = [...a.runs, oY(n, a.run.sec, t.outcome === "victory")].slice(-10), a.run = { sec: 0, turn: 0, floors: [] }, this.dirty = !0, this.flush();
+        a.runs = [...a.runs, iY(n, a.run.sec, t.outcome === "victory")].slice(-10), a.run = { sec: 0, turn: 0, floors: [] }, this.dirty = !0, this.flush();
         break;
       }
       case "heal": {
@@ -37473,19 +37482,19 @@ class sY {
       said: t.log[t.log.length - 1]?.text,
       calm: !a?.enemies.some((r) => !r.isAlly && r.hp > 0 && a.tiles[r.y * a.width + r.x]?.visible)
     };
-    return this.count("taps"), aY(this.lastTap, i) && this.count("undoneTaps"), this.lastTap = i, i;
+    return this.count("taps"), oY(this.lastTap, i) && this.count("undoneTaps"), this.lastTap = i, i;
   }
   /** A moment later: did it do anything at all? `busy` when a walk began or a window opened. */
   tapped(t, n, s) {
     s || n.turn !== t.turn || n.log[n.log.length - 1]?.text !== t.said || (this.count("deadTaps"), this.lastTap === t && (this.lastTap = null));
   }
 }
-function aY(e, t) {
+function oY(e, t) {
   if (!e || !e.calm || !t.calm || t.turn - e.turn > 2 || t.turn < e.turn) return !1;
   const n = { x: e.to.x - e.from.x, y: e.to.y - e.from.y }, s = { x: t.to.x - t.from.x, y: t.to.y - t.from.y };
   return !n.x && !n.y || !s.x && !s.y ? !1 : n.x * s.x + n.y * s.y < 0 && N(t.to.x, t.to.y, e.from.x, e.from.y) < N(t.to.x, t.to.y, e.to.x, e.to.y);
 }
-function oY(e, t, n) {
+function iY(e, t, n) {
   const s = on[e.hero.heroClass];
   return {
     sec: Math.round(t),
@@ -37497,12 +37506,12 @@ function oY(e, t, n) {
     killer: n ? void 0 : e.causeOfDeath?.replace(/^Slain by /, "").replace(/ on Floor \d+.*$/, "").slice(0, 60) || void 0
   };
 }
-const Zp = (e) => e < 60 ? `${Math.round(e)} s` : `${(e / 60).toFixed(1)} min`;
-function OV(e, t) {
+const Qp = (e) => e < 60 ? `${Math.round(e)} s` : `${(e / 60).toFixed(1)} min`;
+function WV(e, t) {
   const n = (i) => e.counts[i] ?? 0, s = ["Torchworn play notes", `Build ${t}, since ${new Date(e.started).toLocaleDateString("en-CA")}`], a = Object.entries(e.floors).map(([i, r]) => [Number(i), r]).sort((i, r) => i[0] - r[0]);
-  a.length && (s.push(`Played ${Zp(a.reduce((i, [, r]) => i + r.sec, 0))}, phone down or page hidden not counted`), s.push(`Time per floor: ${a.map(([i, r]) => `F${i} ${Zp(r.sec / Math.max(1, r.runs))}${r.runs > 1 ? ` (${r.runs} runs)` : ""}`).join(", ")}`)), e.runs.length && s.push(`Finished runs: ${e.runs.map((i) => `${[i.hero, i.path && `(${i.path})`, i.hard && "on Hard"].filter(Boolean).join(" ")}${i.hero ? " " : ""}${i.won ? "won" : "died"} on floor ${i.floor}${i.killer ? ` to ${i.killer}` : ""} after ${Zp(i.sec)}`).join("; ")}`);
+  a.length && (s.push(`Played ${Qp(a.reduce((i, [, r]) => i + r.sec, 0))}, phone down or page hidden not counted`), s.push(`Time per floor: ${a.map(([i, r]) => `F${i} ${Qp(r.sec / Math.max(1, r.runs))}${r.runs > 1 ? ` (${r.runs} runs)` : ""}`).join(", ")}`)), e.runs.length && s.push(`Finished runs: ${e.runs.map((i) => `${[i.hero, i.path && `(${i.path})`, i.hard && "on Hard"].filter(Boolean).join(" ")}${i.hero ? " " : ""}${i.won ? "won" : "died"} on floor ${i.floor}${i.killer ? ` to ${i.killer}` : ""} after ${Qp(i.sec)}`).join("; ")}`);
   const o = e.heals.reduce((i, r) => i + r, 0);
-  o && s.push(`Large heals: ${o}, with health at ${eY.map((i, r) => `${i} ×${e.heals[r]}`).filter((i, r) => e.heals[r]).join(", ")}`);
+  o && s.push(`Large heals: ${o}, with health at ${tY.map((i, r) => `${i} ×${e.heals[r]}`).filter((i, r) => e.heals[r]).join(", ")}`);
   for (const [i, r] of Object.entries(e.guardians)) {
     const l = r.won + r.lost + r.left;
     s.push(`Guardian on floor ${i}: won ${r.won}, lost ${r.lost}, left ${r.left}; about ${Math.round(r.turns / l)} turns and ${Math.round(r.hpLost / l)} health lost a fight`);
@@ -37510,13 +37519,13 @@ function OV(e, t) {
   return n("taps") && s.push(`Taps on the dungeon: ${n("taps")}, did nothing ${n("deadTaps")}, turned back at once ${n("undoneTaps")}`), n("promptsOpened") && s.push(`Offers opened: ${n("promptsOpened")}, closed without taking them ${n("promptsClosed")}`), s.push(`Deaths ${n("deaths")}, level-ups ${n("levelUps")}, pickups ${n("pickups")}, pack full ${n("packFull")}`), s.join(`
 `);
 }
-const xa = new sY();
+const xa = new aY();
 try {
   localStorage.removeItem(H5);
 } catch {
 }
 const r1 = "torchworn_run_clock_v1";
-class iY {
+class rY {
   constructor() {
     Fe(this, "at", null);
   }
@@ -37546,7 +37555,7 @@ class iY {
     return this.same(t, n) ? n.sec : 0;
   }
 }
-const rY = new iY(), lY = [
+const lY = new rY(), cY = [
   "danger",
   "loot",
   "gather",
@@ -37555,7 +37564,7 @@ const rY = new iY(), lY = [
   "pull_back",
   "need_oil",
   "chest_trap"
-], jd = {
+], Nd = {
   danger: { kind: "danger", icon: "⚠️", label: "Danger", shortLabel: "Danger", radialAngleDeg: 0 },
   loot: { kind: "loot", icon: "💎", label: "Loot", shortLabel: "Loot", radialAngleDeg: 45 },
   gather: { kind: "gather", icon: "🚩", label: "Gather", shortLabel: "Gather", radialAngleDeg: 90 },
@@ -37565,7 +37574,7 @@ const rY = new iY(), lY = [
   need_oil: { kind: "need_oil", icon: "🕯️", label: "Need oil", shortLabel: "Need oil", radialAngleDeg: 270 },
   chest_trap: { kind: "chest_trap", icon: "📦", label: "Chest / Trap", shortLabel: "Chest/Trap", radialAngleDeg: 315 }
 };
-function cY() {
+function dY() {
   try {
     let e = localStorage.getItem("spd_player_id");
     return e || (e = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`, localStorage.setItem("spd_player_id", e)), e;
@@ -37573,7 +37582,7 @@ function cY() {
     return `p_${Math.random().toString(36).slice(2, 10)}`;
   }
 }
-function dY() {
+function hY() {
   if (typeof window > "u") return "http://localhost:8001";
   const e = window.__SPD_COOP_URL__;
   return typeof e == "string" && e ? e : window.location.protocol === "https:" || window.location.port === "8000" ? window.location.origin : `http://${window.location.hostname || "localhost"}:8001`;
@@ -37581,22 +37590,22 @@ function dY() {
 function l1(e, t = 8) {
   return e.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, t);
 }
-function hY(e, t) {
+function uY(e, t) {
   try {
-    const n = t ?? cY(), s = JSON.parse(sessionStorage.getItem(`spd_coop_session_${n}`) ?? "null");
+    const n = t ?? dY(), s = JSON.parse(sessionStorage.getItem(`spd_coop_session_${n}`) ?? "null");
     return !s || s.serverUrl !== e || typeof s.code != "string" || l1(s.code) !== s.code || !s.code || typeof s.name != "string" || typeof s.spectator != "boolean" ? !1 : !!localStorage.getItem(`spd_seat_${l1(s.code)}_${n}`);
   } catch {
     return !1;
   }
 }
-const Ou = "2.0.0+e7ea97f3";
-function uY(e) {
+const Wu = "2.0.0+fcc634c1";
+function fY(e) {
   let t = 2166136261;
   for (let n = 0; n < e.length; n++)
     t ^= e.charCodeAt(n), t = Math.imul(t, 16777619) >>> 0;
   return t.toString(16).padStart(8, "0");
 }
-const W5 = [{ quality: "low", sharp: !1 }, { quality: "medium", sharp: !1 }, { quality: "high", sharp: !1 }], P5 = [{ quality: "low", sharp: !1 }, { quality: "low", sharp: !0 }, { quality: "medium", sharp: !0 }], fY = [{ quality: "low", sharp: !1 }, { quality: "medium", sharp: !1 }], G5 = {
+const W5 = [{ quality: "low", sharp: !1 }, { quality: "medium", sharp: !1 }, { quality: "high", sharp: !1 }], P5 = [{ quality: "low", sharp: !1 }, { quality: "low", sharp: !0 }, { quality: "medium", sharp: !0 }], pY = [{ quality: "low", sharp: !1 }, { quality: "medium", sharp: !1 }], G5 = {
   windowSec: 3,
   downFps: 40,
   upFps: 56,
@@ -37607,21 +37616,21 @@ const W5 = [{ quality: "low", sharp: !1 }, { quality: "medium", sharp: !1 }, { q
   slowFrameSec: 0.036,
   slowShareDown: 0.25,
   small: !0
-}, WV = { ...G5, downFps: 34, upFps: 46, retryAfterSec: 600, small: !1 }, pY = { low: 0, medium: 1, high: 2, ultra: 3 };
+}, PV = { ...G5, downFps: 34, upFps: 46, retryAfterSec: 600, small: !1 }, mY = { low: 0, medium: 1, high: 2, ultra: 3 };
 function zh(e, t, n) {
   let s = 0;
-  const a = (o, i) => pY[o] + (i ? 0.5 : 0);
+  const a = (o, i) => mY[o] + (i ? 0.5 : 0);
   return e.forEach((o, i) => {
     a(o.quality, o.sharp) <= a(t, n) && (s = i);
   }), s;
 }
-function mY(e, t = !0, n = 1) {
-  return e ? t && n > 1 ? P5 : fY : W5;
+function gY(e, t = !0, n = 1) {
+  return e ? t && n > 1 ? P5 : pY : W5;
 }
-function gY(e, t, n, s = e.length - 1) {
+function yY(e, t, n, s = e.length - 1) {
   return e[Math.min(Math.max(0, s), zh(e, t, n))];
 }
-class PV {
+class GV {
   constructor(t, n = G5, s = W5, a = !1) {
     Fe(this, "level");
     Fe(this, "ceiling");
@@ -37688,40 +37697,40 @@ class PV {
     this.frames = 0, this.time = 0, this.slowFrames = 0;
   }
 }
-const cg = Ou.split("+")[0], yY = 20, wY = 5e3;
+const dg = Wu.split("+")[0], wY = 20, kY = 5e3;
 let q5 = -1 / 0;
 typeof document < "u" && document.addEventListener("visibilitychange", () => {
   q5 = performance.now();
 });
-const kY = () => typeof document > "u" || !document.hidden && performance.now() - q5 > wY;
-function bY(e, t, n = rw(), s = kY()) {
-  if (!n || !s || t.elapsed < yY) return e;
+const bY = () => typeof document > "u" || !document.hidden && performance.now() - q5 > kY;
+function xY(e, t, n = rw(), s = bY()) {
+  if (!n || !s || t.elapsed < wY) return e;
   const a = zh(P5, t.quality, t.sharp);
-  return { version: cg, step: e?.version === cg ? Math.min(e.step, a) : a };
+  return { version: dg, step: e?.version === dg ? Math.min(e.step, a) : a };
 }
 function Y5(e) {
-  return e?.version === cg ? Math.max(0, e.step - 1) : void 0;
+  return e?.version === dg ? Math.max(0, e.step - 1) : void 0;
 }
-function xY(e) {
-  const t = mY(rw(), e.sharperPhone !== !1, typeof window > "u" ? 1 : window.devicePixelRatio);
-  return gY(t, e.gfxQuality, !!e.gfxSharp, Y5(e.viewLost));
+function vY(e) {
+  const t = gY(rw(), e.sharperPhone !== !1, typeof window > "u" ? 1 : window.devicePixelRatio);
+  return yY(t, e.gfxQuality, !!e.gfxSharp, Y5(e.viewLost));
 }
-const vY = [
+const _Y = [
   { id: "baseline", label: "Normal (Low)", hint: "Low graphics, nothing switched off: the control run" },
   { id: "no_water", label: "No water", hint: "Water surfaces, ripples and mist hidden" },
   { id: "no_lava", label: "No lava / ground glow", hint: "Magma shader, fissures and glowing ground detail hidden" },
   { id: "no_lights", label: "No torch lights", hint: "Torch budget 0: no point lights besides the hero" },
   { id: "no_atmosphere", label: "No atmosphere / AO", hint: "Atmosphere and ambient occlusion off" },
   { id: "half_res", label: "Half resolution", hint: "Quarter the pixels: tests heat and fill rate" }
-], GV = 31, c1 = { water: !1, lava: !1 };
+], qV = 31, c1 = { water: !1, lava: !1 };
 function d1(e) {
   return e === "no_lights" ? { torchBudget: 0 } : e === "no_atmosphere" ? { atmosphere: !1, ambientOcclusion: !1 } : e === "half_res" ? { resolutionScale: 0.5 } : {};
 }
-function Qp(e) {
+function Jp(e) {
   c1.water = e === "no_water", c1.lava = e === "no_lava";
 }
 const Uh = { tier: "ambient", guardian: null, stage: 1 };
-function _Y(e, t = Uh) {
+function SY(e, t = Uh) {
   let n = Uh;
   for (const s of e.enemies) {
     if (s.hp <= 0 || s.isAlly || s.aiState === "sleeping") continue;
@@ -37731,7 +37740,7 @@ function _Y(e, t = Uh) {
   }
   return n;
 }
-function SY(e) {
+function IY(e) {
   let t = e.width, n = e.height, s = -1, a = -1;
   for (let h = 0; h < e.height; h++)
     for (let u = 0; u < e.width; u++)
@@ -37760,7 +37769,7 @@ function z5(e) {
   }
   return n.filter((s) => e.tiles[s.y * e.width + s.x]?.explored);
 }
-function IY(e) {
+function MY(e) {
   const t = (r, l) => !!e.tiles[l * e.width + r]?.explored, n = new Set(e.tiles.filter((r) => r.explored).map((r) => r.type)), s = e.enemies.filter((r) => r.hp > 0 && e.tiles[r.y * e.width + r.x]?.visible), a = e.merchant?.closed ? void 0 : e.merchant?.slots[0] ?? e.shopItems[0], o = z5(e);
   return [
     [!0, "●", "#ffffff", "You"],
@@ -37784,7 +37793,7 @@ const h1 = 450;
 function u1(e) {
   return Math.max(1, Math.min(620, e.clientWidth - 46, Math.floor(e.clientHeight * 0.62)));
 }
-const MY = ({ floor: e, hero: t, allies: n = [], version: s, onNavigate: a, onFollowRoute: o, onMapNote: i, size: r = 132, flame: l }) => {
+const TY = ({ floor: e, hero: t, allies: n = [], version: s, onNavigate: a, onFollowRoute: o, onMapNote: i, size: r = 132, flame: l }) => {
   const c = R.useRef(null), [d, h] = R.useState(!1), [u, f] = R.useState(null), [m, g] = R.useState(r), w = R.useRef(null), k = R.useRef(null), S = R.useRef(!1), b = u !== null, x = (se) => {
     const z = se ? c.current?.closest(".spd-root") : null;
     z && (S.current = !0, g(u1(z))), f(z ?? null);
@@ -37810,7 +37819,7 @@ const MY = ({ floor: e, hero: t, allies: n = [], version: s, onNavigate: a, onFo
     if (!z) return;
     const q = 5, lt = Math.min(2, window.devicePixelRatio || 1), dt = Math.round(de * lt);
     se.width = dt, se.height = dt;
-    const pt = SY(e), ot = b ? I : 1, et = dt / (Math.max(pt.w, pt.h) * q) * ot, me = (dt - pt.w * q * et) / 2 - pt.x * q * et, ht = (dt - pt.h * q * et) / 2 - pt.y * q * et;
+    const pt = IY(e), ot = b ? I : 1, et = dt / (Math.max(pt.w, pt.h) * q) * ot, me = (dt - pt.w * q * et) / 2 - pt.x * q * et, ht = (dt - pt.h * q * et) / 2 - pt.y * q * et;
     U.current = { k: et, ox: me, oy: ht }, z.setTransform(1, 0, 0, 1, 0, 0), z.fillStyle = "#0a090b", z.fillRect(0, 0, se.width, se.height), z.setTransform(et, 0, 0, et, me, ht);
     const tt = (ue, Ae) => {
       for (let K = -1; K <= 1; K++)
@@ -38059,7 +38068,7 @@ const MY = ({ floor: e, hero: t, allies: n = [], version: s, onNavigate: a, onFo
           "."
         ] }),
         (d || b) && /* @__PURE__ */ p.jsxs("ul", { className: "tw-map-legend", "aria-label": "Map marks", children: [
-          IY(e).map(([se, z, q]) => /* @__PURE__ */ p.jsxs("li", { children: [
+          MY(e).map(([se, z, q]) => /* @__PURE__ */ p.jsxs("li", { children: [
             /* @__PURE__ */ p.jsx("b", { style: { color: z }, "aria-hidden": "true", children: se }),
             " ",
             q
@@ -38082,8 +38091,8 @@ const MY = ({ floor: e, hero: t, allies: n = [], version: s, onNavigate: a, onFo
     }
   );
   return u ? JM.createPortal(ee, u) : ee;
-}, TY = Bt.memo(MY, (e, t) => e.version === t.version && e.size === t.size && e.floor === t.floor);
-function CY(e) {
+}, CY = Bt.memo(TY, (e, t) => e.version === t.version && e.size === t.size && e.floor === t.floor);
+function AY(e) {
   let t = 0, n = 0;
   for (let s = 0; s < e.tiles.length; s++) {
     const a = e.tiles[s];
@@ -38094,7 +38103,7 @@ function CY(e) {
   }
   return `${n}.${t}`;
 }
-function AY({ offer: e, onChoose: t, onSound: n, onOpenSandbox: s }) {
+function $Y({ offer: e, onChoose: t, onSound: n, onOpenSandbox: s }) {
   const [a, o] = R.useState(!1);
   return /* @__PURE__ */ p.jsxs("div", { className: "sanctuary", role: "dialog", "aria-modal": "true", "aria-labelledby": "sanctuary-title", "data-testid": "boon-draft", children: [
     /* @__PURE__ */ p.jsxs("div", { className: "sanctuary-architecture", "aria-hidden": "true", children: [
@@ -38114,7 +38123,7 @@ function AY({ offer: e, onChoose: t, onSound: n, onOpenSandbox: s }) {
           if (!r) return null;
           const l = r.items?.[0]?.tpl ?? r.ringFrom?.[0], c = l ? Qt[l] : void 0, d = c && l ? { id: `offering-${i}`, templateId: l, name: c.name, category: c.category, quantity: 1, level: 0, identified: !0, stackable: c.stackable } : null;
           return /* @__PURE__ */ p.jsxs("button", { className: "sanctuary-offering", "data-boon": i, onClick: () => t(i), children: [
-            /* @__PURE__ */ p.jsx("span", { className: "sanctuary-item-art", children: d && c ? /* @__PURE__ */ p.jsx(Bu, { item: d, displayColor: c.color, size: 54, prefer3D: !1 }) : /* @__PURE__ */ p.jsxs("svg", { viewBox: "0 0 48 48", width: "54", height: "54", "aria-hidden": "true", children: [
+            /* @__PURE__ */ p.jsx("span", { className: "sanctuary-item-art", children: d && c ? /* @__PURE__ */ p.jsx(Ou, { item: d, displayColor: c.color, size: 54, prefer3D: !1 }) : /* @__PURE__ */ p.jsxs("svg", { viewBox: "0 0 48 48", width: "54", height: "54", "aria-hidden": "true", children: [
               /* @__PURE__ */ p.jsx("path", { d: "M24 40S8 30 8 19c0-9 11-12 16-4 5-8 16-5 16 4 0 11-16 21-16 21Z", fill: "#773c32", stroke: "#e1bc75", strokeWidth: "2" }),
               /* @__PURE__ */ p.jsx("path", { d: "M15 24h6l3-7 3 12 3-5h4", fill: "none", stroke: "#f3d89b", strokeWidth: "2" })
             ] }) }),
@@ -38136,7 +38145,7 @@ function AY({ offer: e, onChoose: t, onSound: n, onOpenSandbox: s }) {
     ] })
   ] });
 }
-function qV({ region: e, depth: t, onDone: n }) {
+function YV({ region: e, depth: t, onDone: n }) {
   return R.useEffect(() => {
     const s = window.setTimeout(n, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 350 : 2600);
     return () => window.clearTimeout(s);
@@ -38156,7 +38165,7 @@ function qV({ region: e, depth: t, onDone: n }) {
     }, children: "Skip" })
   ] });
 }
-class $Y {
+class LY {
   constructor(t, n = 3600) {
     Fe(this, "waiting", []);
     Fe(this, "shown", null);
@@ -38182,28 +38191,28 @@ class $Y {
     clearTimeout(this.timer), this.timer = void 0, !(t === null && this.shown === null) && (this.shown = t, this.show(t), t !== null && (this.timer = setTimeout(() => this.next(), this.ms)));
   }
 }
-function LY(e, t, n) {
+function DY(e, t, n) {
   const s = n && t.find((o) => o.x === n.x && o.y === n.y);
   if (s) return s;
   const a = (o) => Math.max(Math.abs(o.x - e.x), Math.abs(o.y - e.y));
   return [...t].sort((o, i) => a(o) - a(i) || o.hp - i.hp)[0] ?? null;
 }
 const U5 = (e) => e?.templateId === "holy_tome";
-function dg(e, t) {
+function hg(e, t) {
   const n = e.state.hero, s = e.getFloor(), a = [
     ...e.getKickTargets().filter((i) => E(s, i.x, i.y)?.visible),
-    ...Nc(t, n.id).filter((i) => N(n.x, n.y, i.x, i.y) === 1)
+    ...Rc(t, n.id).filter((i) => N(n.x, n.y, i.x, i.y) === 1)
   ], o = t ? Object.values(t.heroes).filter((i) => i && !i.dead) : [n];
   return a.map((i) => ({
     x: i.x,
     y: i.y,
     name: "playerName" in i ? i.playerName : i.name,
-    outcome: wc(s, n.x, n.y, i, { heroes: o })
+    outcome: yc(s, n.x, n.y, i, { heroes: o })
   }));
 }
-function DY(e, t, n = null) {
+function EY(e, t, n = null) {
   if (!e) return null;
-  if (e.kind === "kick") return { kind: "adjacent", kicks: t ? dg(t, n) : [] };
+  if (e.kind === "kick") return { kind: "adjacent", kicks: t ? hg(t, n) : [] };
   if (e.kind === "duelist")
     return { kind: "enemy", range: t?.getWeaponArtInfo().range ?? 1 };
   if (e.kind === "flare") return { kind: "line", aoe: 3 };
@@ -38218,24 +38227,24 @@ function DY(e, t, n = null) {
 }
 function f1(e, t, n, s, a) {
   if (t.kind !== "duelist" && t.kind !== "kick") return null;
-  const o = e.state.hero, i = e.getFloor(), l = Nc(a, o.id).find((h) => h.x === n && h.y === s) ?? i.enemies.find(
+  const o = e.state.hero, i = e.getFloor(), l = Rc(a, o.id).find((h) => h.x === n && h.y === s) ?? i.enemies.find(
     (h) => h.hp > 0 && !h.isAlly && h.x === n && h.y === s && E(i, n, s)?.visible
   );
   if (t.kind === "kick")
     return l ? Math.max(Math.abs(n - o.x), Math.abs(s - o.y)) === 1 ? null : "Kick only reaches a foe right next to you." : "Tap a ringed foe next to you to kick it.";
   const c = e.getWeaponArtInfo();
   if (!l) return `Tap a ringed foe for ${c.name}.`;
-  const d = Iu(i, o, c.range, n, s);
+  const d = Mu(i, o, c.range, n, s);
   return d ? `${c.name}: ${d}` : null;
 }
-function EY(e, t) {
-  const n = e.state.hero, s = e.getFloor(), a = e.getWeaponArtInfo(), o = FS(s, n, a.range, e.getVisibleEnemies()), i = Nc(t, n.id).filter(
-    (r) => !Iu(s, n, a.range, r.x, r.y)
+function RY(e, t) {
+  const n = e.state.hero, s = e.getFloor(), a = e.getWeaponArtInfo(), o = FS(s, n, a.range, e.getVisibleEnemies()), i = Rc(t, n.id).filter(
+    (r) => !Mu(s, n, a.range, r.x, r.y)
   );
   return { targets: [...o, ...i], artName: a.name, range: a.range };
 }
-function RY(e, t, n, s) {
-  const a = e.state.hero, { targets: o, artName: i, range: r } = EY(e, t);
+function NY(e, t, n, s) {
+  const a = e.state.hero, { targets: o, artName: i, range: r } = RY(e, t);
   if (o.length === 1)
     return { action: "fire", x: o[0].x, y: o[0].y };
   if (o.length === 0)
@@ -38244,24 +38253,24 @@ function RY(e, t, n, s) {
       text: r === 1 ? `${i}: no foe next to you (a wall corner blocks diagonal blows).` : `${i}: no foe within ${r} tiles.`
     };
   if (n?.kind === "duelist") {
-    const l = LY(a, o, s);
+    const l = DY(a, o, s);
     if (l) return { action: "fire", x: l.x, y: l.y };
   }
   return { action: "aim" };
 }
-function NY(e, t, n, s, a) {
+function jY(e, t, n, s, a) {
   if (n?.kind !== s || n.itemId !== a)
     return { action: "aim", mode: { kind: s, itemId: a } };
   const o = e.state.hero, i = [
     ...e.getVisibleEnemies().filter((r) => !r.isAlly),
-    ...Nc(t, o.id)
+    ...Rc(t, o.id)
   ];
   return i.sort(
     (r, l) => Math.hypot(r.x - o.x, r.y - o.y) - Math.hypot(l.x - o.x, l.y - o.y)
   ), i.length ? { action: "fire", x: i[0].x, y: i[0].y } : { action: "toast", text: "No visible target nearby. Tap a tile to aim." };
 }
-function jY(e, t, n, s, a, o, i) {
-  const r = e.state.hero, l = "itemId" in s ? [...r.inventory, r.equipment.weapon].find((u) => u?.id === s.itemId) ?? void 0 : void 0, c = t.match ? [] : t.heroOrder.filter((u) => u !== n).map((u) => t.heroes[u]).filter((u) => u && !u.dead && !u.downed), d = zG(e.getFloor(), c, r, { x: a, y: o }, {
+function FY(e, t, n, s, a, o, i) {
+  const r = e.state.hero, l = "itemId" in s ? [...r.inventory, r.equipment.weapon].find((u) => u?.id === s.itemId) ?? void 0 : void 0, c = t.match ? [] : t.heroOrder.filter((u) => u !== n).map((u) => t.heroes[u]).filter((u) => u && !u.dead && !u.downed), d = UG(e.getFloor(), c, r, { x: a, y: o }, {
     kind: s.kind,
     item: l,
     known: l ? e.isItemIdentified(l) : !1
@@ -38272,16 +38281,16 @@ function jY(e, t, n, s, a, o, i) {
     nextKey: h
   } : { warn: !1, nextKey: null };
 }
-function FY(e, t, n) {
+function HY(e, t, n) {
   return e.kind === "throw" ? { type: "throw_item", itemId: e.itemId, tx: t, ty: n } : e.kind === "zap" ? { type: "zap_item", itemId: e.itemId, tx: t, ty: n } : e.kind === "duelist" ? { type: "weapon_art", tx: t, ty: n } : e.kind === "kick" ? { type: "kick", tx: t, ty: n } : e.kind === "spirit_spark" ? { type: "spirit_spark", tx: t, ty: n } : null;
 }
-function HY(e, t, n, s) {
+function BY(e, t, n, s) {
   t.kind === "throw" ? e.throwItem(t.itemId, n, s) : t.kind === "zap" ? e.zapItem(t.itemId, n, s) : t.kind === "duelist" ? e.useDuelistAbility(n, s) : t.kind === "kick" ? e.kickAt(n, s) : t.kind === "flare" && e.tossFlare(n, s);
 }
 function p1(e, t, n) {
   return !!(e || t || n);
 }
-const BY = ({
+const OY = ({
   hoverInfo: e,
   turnPreview: t,
   rootSize: n,
@@ -38547,7 +38556,7 @@ const BY = ({
       ]
     }
   );
-}, OY = ({ state: e, underWay: t, firstTime: n, runs: s, endings: a, onBegin: o, aside: i, onNewRun: r, onJournal: l, onRuns: c, onSettings: d, offer: h }) => {
+}, WY = ({ state: e, underWay: t, firstTime: n, runs: s, endings: a, onBegin: o, aside: i, onNewRun: r, onJournal: l, onRuns: c, onSettings: d, offer: h }) => {
   const u = on[e.hero.heroClass], f = e.chronicle?.name ?? k2(e.config.seed);
   return /* @__PURE__ */ p.jsxs("section", { className: "sanctuary spd-title", "aria-label": "Torchworn", "data-testid": "title-screen", children: [
     /* @__PURE__ */ p.jsxs("div", { className: "sanctuary-architecture", "aria-hidden": "true", children: [
@@ -38572,7 +38581,7 @@ const BY = ({
               f,
               ", ",
               u.name,
-              t ? ` · Level ${e.hero.level} · Floor ${an(e)}` : n ? "" : ` · ${e.config.bossRush ? "Boss Rush" : A7(e.config.maxDepth)}`
+              t ? ` · Level ${e.hero.level} · Floor ${an(e)}` : n ? "" : ` · ${e.config.bossRush ? "Boss Rush" : $7(e.config.maxDepth)}`
             ] })
           ] })
         ] }),
@@ -38602,7 +38611,7 @@ const BY = ({
 }, m1 = (e) => `${Math.round(e * 100)}%`, g1 = ({ title: e, children: t }) => /* @__PURE__ */ p.jsxs("section", { className: "spd-set-section", "aria-label": e, children: [
   /* @__PURE__ */ p.jsx("h4", { children: e }),
   t
-] }), hg = ({
+] }), ug = ({
   label: e,
   hint: t,
   checked: n,
@@ -38615,7 +38624,7 @@ const BY = ({
     t && /* @__PURE__ */ p.jsx("small", { children: t })
   ] }),
   /* @__PURE__ */ p.jsx("input", { type: "checkbox", checked: n, disabled: a, onChange: (i) => s(i.target.checked), "data-testid": o })
-] }), YV = ({
+] }), zV = ({
   label: e,
   hint: t,
   value: n,
@@ -38643,29 +38652,29 @@ function y1({ label: e, hint: t, value: n, options: s, onChange: a, testId: o })
     /* @__PURE__ */ p.jsx("div", { className: "spd-set-options", role: "group", "aria-label": e, children: s.map(([i, r]) => /* @__PURE__ */ p.jsx("button", { type: "button", className: `spd-btn ${n === i ? "spd-btn-accent" : ""}`, "aria-pressed": n === i, "data-testid": o && `${o}-${i}`, onClick: () => a(i), children: r }, i)) })
   ] });
 }
-const WY = ({ prefs: e, onChange: t }) => /* @__PURE__ */ p.jsxs(p.Fragment, { children: [
+const PY = ({ prefs: e, onChange: t }) => /* @__PURE__ */ p.jsxs(p.Fragment, { children: [
   /* @__PURE__ */ p.jsx(y1, { label: "Interface size", testId: "easy-size", value: e.uiScale, options: [[90, "90%"], [100, "100%"], [115, "115%"], [130, "130%"]], onChange: (n) => t({ ...e, uiScale: n }) }),
-  /* @__PURE__ */ p.jsx(hg, { label: "Larger text", checked: e.largeText, onChange: (n) => t({ ...e, largeText: n }), testId: "easy-large-text" }),
+  /* @__PURE__ */ p.jsx(ug, { label: "Larger text", checked: e.largeText, onChange: (n) => t({ ...e, largeText: n }), testId: "easy-large-text" }),
   /* @__PURE__ */ p.jsx(
     y1,
     {
       label: "Colour vision",
       testId: "easy-colour",
       value: e.colorVision ?? "off",
-      options: vG.map(({ id: n, label: s }) => [n, s]),
+      options: _G.map(({ id: n, label: s }) => [n, s]),
       onChange: (n) => t({ ...e, colorVision: n, shapeCues: n !== "off" ? !0 : e.shapeCues })
     }
   ),
-  /* @__PURE__ */ p.jsx(hg, { label: "Speak every turn", hint: "For a screen reader", checked: !!e.speakTurns, onChange: (n) => t({ ...e, speakTurns: n, ...n ? { announceLog: !0 } : {} }), testId: "easy-speak" })
-] }), PY = ({ value: e, onChange: t, disabled: n }) => /* @__PURE__ */ p.jsx(p.Fragment, { children: Gm.map((s) => /* @__PURE__ */ p.jsx(
-  hg,
+  /* @__PURE__ */ p.jsx(ug, { label: "Speak every turn", hint: "For a screen reader", checked: !!e.speakTurns, onChange: (n) => t({ ...e, speakTurns: n, ...n ? { announceLog: !0 } : {} }), testId: "easy-speak" })
+] }), GY = ({ value: e, onChange: t, disabled: n }) => /* @__PURE__ */ p.jsx(p.Fragment, { children: qm.map((s) => /* @__PURE__ */ p.jsx(
+  ug,
   {
     label: s.name,
     hint: s.desc,
     checked: e.includes(s.id),
     disabled: n,
     testId: `aid-${s.id}`,
-    onChange: (a) => t(Gm.filter((o) => o.id === s.id ? a : e.includes(o.id)).map((o) => o.id))
+    onChange: (a) => t(qm.filter((o) => o.id === s.id ? a : e.includes(o.id)).map((o) => o.id))
   },
   s.id
 )) }), V5 = ({ prefs: e, onChange: t, startOpen: n }) => {
@@ -38676,14 +38685,14 @@ const WY = ({ prefs: e, onChange: t }) => /* @__PURE__ */ p.jsxs(p.Fragment, { c
       /* @__PURE__ */ p.jsx("small", { children: "Text size, colours, and aids for a gentler dungeon" })
     ] }) }),
     s && /* @__PURE__ */ p.jsxs("div", { className: "spd-easy-body", children: [
-      /* @__PURE__ */ p.jsx(g1, { title: "Text and colours", children: /* @__PURE__ */ p.jsx(WY, { prefs: e, onChange: t }) }),
+      /* @__PURE__ */ p.jsx(g1, { title: "Text and colours", children: /* @__PURE__ */ p.jsx(PY, { prefs: e, onChange: t }) }),
       /* @__PURE__ */ p.jsxs(g1, { title: "Aids", children: [
-        /* @__PURE__ */ p.jsx(PY, { value: e.aids ?? [], onChange: (o) => t({ ...e, aids: o }) }),
+        /* @__PURE__ */ p.jsx(GY, { value: e.aids ?? [], onChange: (o) => t({ ...e, aids: o }) }),
         /* @__PURE__ */ p.jsx("p", { className: "spd-hint-line", children: "A run with aids counts like any other, but opens no Ascension level. All of this stays under Settings, Accessibility." })
       ] })
     ] })
   ] });
-}, GY = ({ prefs: e, onChange: t, onDone: n }) => {
+}, qY = ({ prefs: e, onChange: t, onDone: n }) => {
   const [s, a] = R.useState(!1);
   return /* @__PURE__ */ p.jsxs("section", { className: `spd-tip-card spd-easy-card ${s ? "is-open" : ""}`, "aria-label": "Easier to read, easier to play", "data-testid": "easy-card", children: [
     s ? /* @__PURE__ */ p.jsx(V5, { prefs: e, onChange: t, startOpen: !0 }) : /* @__PURE__ */ p.jsx("p", { children: "First time down? Set the text size, colours and aids for a gentler dungeon." }),
@@ -38693,14 +38702,14 @@ const WY = ({ prefs: e, onChange: t }) => /* @__PURE__ */ p.jsxs(p.Fragment, { c
     ] })
   ] });
 };
-function qY(e, t, n) {
+function YY(e, t, n) {
   const s = e && t ? e.heroes[t] : void 0;
   if (!e || !s || s.dead || e.match || e.status !== "playing") return null;
-  const a = qm(n);
+  const a = Ym(n);
   return s.aids ? e.currentDepth === 1 && a.join() !== s.aids.join() ? a : null : a.length ? a : null;
 }
-function YY(e, t, n, s) {
-  const a = R.useRef({ key: "", n: 0 }), o = qY(e, t, n), i = o && e ? `${e.roomCode}|${e.settings.seed}|${o.join()}` : "";
+function zY(e, t, n, s) {
+  const a = R.useRef({ key: "", n: 0 }), o = YY(e, t, n), i = o && e ? `${e.roomCode}|${e.settings.seed}|${o.join()}` : "";
   R.useEffect(() => {
     if (!o) {
       a.current = { key: "", n: 0 };
@@ -38713,26 +38722,26 @@ function YY(e, t, n, s) {
     return () => window.clearTimeout(r);
   }, [i, e?.stateRevision]);
 }
-const zY = ".spd-modal-backdrop";
-function UY(e) {
+const UY = ".spd-modal-backdrop";
+function VY(e) {
   let t = null;
   const n = (a) => {
     t = a.target;
   }, s = (a) => {
     const o = t;
     if (t = null, a.detail === 0 || !(o instanceof Node) || !(a.target instanceof Element)) return;
-    const i = a.target.closest(zY);
+    const i = a.target.closest(UY);
     !i || i.contains(o) || (a.stopPropagation(), a.preventDefault());
   };
   return e.addEventListener("pointerdown", n, !0), e.addEventListener("click", s, !0), () => {
     e.removeEventListener("pointerdown", n, !0), e.removeEventListener("click", s, !0);
   };
 }
-function VY(e) {
+function KY(e) {
   return e.coopExpected ? e.coopArrived || e.coopFailed && e.soloHydrated : e.soloHydrated;
 }
-const KY = 6e3, w1 = 12e3;
-function XY(e, t) {
+const XY = 6e3, w1 = 12e3;
+function ZY(e, t) {
   const n = new Set((e.merchant ? e.merchant.slots : e.shopItems).map((s) => s.y * e.width + s.x));
   for (let s = t.y + t.h - 2; s > t.y; s--)
     for (let a = t.x + t.w - 2; a > t.x; a--) {
@@ -38744,14 +38753,14 @@ function XY(e, t) {
 function K5(e, t, n, s) {
   if (e.enemies.some((o) => o.hp > 0 && o.x === t && o.y === n)) return null;
   const a = (o) => !!o && o.x === t && o.y === n;
-  return E(e, t, n)?.type === y.AlchemyPot ? "alchemy" : a(e.questNpc) && !e.questNpc?.rewardClaimed ? "quest" : e.meeting && !e.meeting.done && a(e.meeting) ? "meeting" : e.shrines?.some((o) => !o.used && a(o)) ? "shrine" : s && !e.merchant?.closed && (e.shopItems.some(a) || e.rooms.some((o) => o.kind === "shop" && a(XY(e, o)))) ? "shop" : null;
+  return E(e, t, n)?.type === y.AlchemyPot ? "alchemy" : a(e.questNpc) && !e.questNpc?.rewardClaimed ? "quest" : e.meeting && !e.meeting.done && a(e.meeting) ? "meeting" : e.shrines?.some((o) => !o.used && a(o)) ? "shrine" : s && !e.merchant?.closed && (e.shopItems.some(a) || e.rooms.some((o) => o.kind === "shop" && a(ZY(e, o)))) ? "shop" : null;
 }
-function ZY(e, t, n, s) {
+function QY(e, t, n, s) {
   if (!E(e, t, n)?.explored || s.x === t && s.y === n && e.groundItems.some((o) => o.x === t && o.y === n)) return null;
   const a = K5(e, t, n, !1);
   return a === "shop" ? null : a;
 }
-function QY(e, t) {
+function JY(e, t) {
   const n = (f) => Math.max(Math.abs(f.x - t.x), Math.abs(f.y - t.y)) === 1, s = (f) => n(f) && !!E(e, f.x, f.y)?.visible && !e.enemies.some((m) => m.hp > 0 && m.x === f.x && m.y === f.y) && !qn(e, t.x, t.y, f.x - t.x, f.y - t.y), a = (f) => f.fx === t.x && f.fy === t.y, o = [-1, 0, 1].flatMap((f) => [-1, 0, 1].map((m) => ({ x: t.x + m, y: t.y + f }))), i = (...f) => o.filter((m) => f.includes(E(e, m.x, m.y)?.type)).find(s), r = e.inscription, l = e.veiled, c = e.strange, d = e.wayside, u = [
     e.chests.find((f) => !f.opened && s(f)),
     e.explorer?.state === "waiting" && s(e.explorer) && e.explorer,
@@ -38770,14 +38779,14 @@ function QY(e, t) {
   ].find(Boolean);
   return u ? { dx: u.x - t.x, dy: u.y - t.y } : null;
 }
-const k1 = 6, JY = 1500, ez = () => ({ noticed: /* @__PURE__ */ new Set() }), tz = { anvil: "An anvil", brazier: "An enchanting brazier" };
-function ug(e) {
+const k1 = 6, ez = 1500, tz = () => ({ noticed: /* @__PURE__ */ new Set() }), nz = { anvil: "An anvil", brazier: "An enchanting brazier" };
+function fg(e) {
   const t = [], n = (c, d) => !!E(e, c, d)?.explored, s = (c, d, h, u) => {
     n(h, u) && t.push({ key: c, text: d, x: h, y: u });
   };
   for (const c of e.chests) c.opened || s(`chest:${c.id}`, "A chest", c.x, c.y);
   for (const c of e.shrines ?? []) c.used || s(`shrine:${c.id}`, "A shrine", c.x, c.y);
-  for (const c of e.stations ?? []) c.used || s(`station:${c.id}`, tz[c.kind] ?? "A distillation bench", c.x, c.y);
+  for (const c of e.stations ?? []) c.used || s(`station:${c.id}`, nz[c.kind] ?? "A distillation bench", c.x, c.y);
   for (const c of e.campfires ?? []) s(`camp:${c.id}`, c.npc && !c.npc.traded ? `A campfire, and ${c.npc.name}` : "A campfire", c.x, c.y);
   if (!e.merchant?.closed) {
     const c = e.shopItems.find((d) => n(d.x, d.y));
@@ -38790,7 +38799,7 @@ function ug(e) {
   const i = e.inscription;
   i?.seen && !i.read && s("inscription", "Writing on the wall", i.x, i.y);
   const r = e.meeting;
-  r?.found && !r.done && s(`met:${r.id}`, Or(r.id)?.name ?? "Somebody", r.x, r.y);
+  r?.found && !r.done && s(`met:${r.id}`, Br(r.id)?.name ?? "Somebody", r.x, r.y);
   for (const c of e.ways ?? []) c.seen && !c.open && s(`way:${c.id}`, "Something about a wall", c.fx, c.fy);
   e.strange?.found && s("strange", "Something strange", e.strange.x, e.strange.y);
   const l = e.width;
@@ -38802,7 +38811,7 @@ function ug(e) {
   }
   return t;
 }
-function fg(e, t, n = []) {
+function pg(e, t, n = []) {
   if (Ve(t) !== "doused") return !0;
   const s = Eg(e, t, n).band;
   return s === "warm" || s === "steady" || s === "refuge";
@@ -38811,22 +38820,22 @@ function b1(e, t) {
   const n = t.x - e.x, s = t.y - e.y, a = Math.abs(s) * 2 >= Math.abs(n) && s ? s < 0 ? "north" : "south" : "", o = Math.abs(n) * 2 >= Math.abs(s) && n ? n < 0 ? "west" : "east" : "";
   return a && o ? `${a}-${o}` : a || o;
 }
-const nz = { fed: 0, peckish: 1, hungry: 2, starving: 3 };
+const sz = { fed: 0, peckish: 1, hungry: 2, starving: 3 };
 function x1(e) {
   const t = kt(e), n = Ve(e) === "doused";
   return {
     hp: e.hp / Math.max(1, e.maxHp) <= 0.25 ? 1 : 0,
-    oil: n ? 0 : t <= Zl ? 2 : t <= Ta ? 1 : 0,
-    hunger: nz[ou(e)],
+    oil: n ? 0 : t <= Xl ? 2 : t <= Ta ? 1 : 0,
+    hunger: sz[iu(e)],
     mind: ca(yt(e)),
     torchOut: t <= 0
   };
 }
-function sz(e, t, n) {
+function az(e, t, n) {
   if (t.torchOut && !e.torchOut) return "Your torch is out";
   if (t.hp > e.hp) return "Badly hurt";
   if (t.oil > e.oil) {
-    const s = au(n);
+    const s = ou(n);
     return s === null ? "Torch low" : `Torch low: about ${s} turns`;
   }
   return t.hunger > e.hunger && t.hunger >= 2 ? t.hunger === 3 ? "You are starving" : "You are hungry" : t.mind > e.mind ? "Your nerve is fraying" : null;
@@ -38845,7 +38854,7 @@ function X5(e, t, n) {
   const i = e.knownBarrelAt(t, n);
   return i ? `${i.kind === "explosive" ? "a powder keg" : "an oil barrel"} fills the way. Step into it to kick it` : null;
 }
-function az(e) {
+function oz(e) {
   const t = e.getFloor(), { hero: n } = e.state, s = t.width, a = te(n.statuses, "levitation"), o = new Uint8Array(s * t.height), i = [n.y * s + n.x];
   o[i[0]] = 1;
   let r = null;
@@ -38865,7 +38874,7 @@ function az(e) {
   }
   return { tiles: o, past: r };
 }
-class oz {
+class iz {
   constructor(t, n, s = () => []) {
     Fe(this, "steps", 0);
     /** Steps taken without light: only those count towards the short dark walk. */
@@ -38880,7 +38889,7 @@ class oz {
     this.memory = t, this.allies = s;
     const a = n.state.hero;
     this.was = x1(a), this.hp = a.hp, this.depth = n.state.currentDepth, this.carried = new Set(a.inventory.map((o) => o.id)), this.track(a, n.getFloor());
-    for (const o of ug(n.getFloor())) t.noticed.add(this.key(o.key));
+    for (const o of fg(n.getFloor())) t.noticed.add(this.key(o.key));
     for (const o of n.getFloor().groundItems) this.left(n, o) && t.noticed.add(this.key(`full:${o.item.id}`));
   }
   key(t) {
@@ -38904,13 +38913,13 @@ class oz {
   leg(t) {
     const n = this.foe(t);
     if (n) return n;
-    const s = t.getFloor(), a = fg(s, t.state.hero, this.allies());
+    const s = t.getFloor(), a = pg(s, t.state.hero, this.allies());
     if (!a && this.darkSteps >= k1) return this.felt();
-    const o = s.width, i = az(t), r = (u, f) => a || !!s.tiles[f * o + u]?.visible || this.trail.has(f * o + u), l = t.findAutoExploreTarget((u, f) => i.tiles[f * o + u] === 1 && r(u, f));
+    const o = s.width, i = oz(t), r = (u, f) => a || !!s.tiles[f * o + u]?.visible || this.trail.has(f * o + u), l = t.findAutoExploreTarget((u, f) => i.tiles[f * o + u] === 1 && r(u, f));
     if (!l && a && i.past && t.findAutoExploreTarget()) return { why: "blocked", text: `Nothing more without a risk: ${i.past}` };
     if (!l) return a ? { why: "done", text: "Floor explored" } : { why: "dark", text: "Too dark to tell the way. A flame would show more" };
     const c = s.tiles.reduce((u, f) => u + (f.explored ? 1 : 0), 0), d = `${l.x},${l.y}:${c}:${s.groundItems.length}`, h = (this.visits.get(d) ?? 0) + 1;
-    return this.visits.set(d, h), h > 2 || this.steps >= JY ? { why: "limit", text: "Nothing new this way" } : l;
+    return this.visits.set(d, h), h > 2 || this.steps >= ez ? { why: "limit", text: "Nothing new this way" } : l;
   }
   felt() {
     return { why: "dark", text: "You feel your way forward" };
@@ -38923,9 +38932,9 @@ class oz {
     this.track(n, s);
     const a = n.hp < this.hp;
     this.hp = n.hp;
-    const o = x1(n), i = sz(this.was, o, n);
-    this.darkSteps = fg(s, n, this.allies()) ? 0 : this.darkSteps + 1, this.was = o;
-    const r = ug(s).filter((u) => !this.memory.noticed.has(this.key(u.key)));
+    const o = x1(n), i = az(this.was, o, n);
+    this.darkSteps = pg(s, n, this.allies()) ? 0 : this.darkSteps + 1, this.was = o;
+    const r = fg(s).filter((u) => !this.memory.noticed.has(this.key(u.key)));
     for (const u of r) this.memory.noticed.add(this.key(u.key));
     const l = s.groundItems.filter((u) => this.left(t, u) && !this.memory.noticed.has(this.key(`full:${u.item.id}`)));
     for (const u of l) this.memory.noticed.add(this.key(`full:${u.item.id}`));
@@ -38944,8 +38953,8 @@ class oz {
     return h ? { why: "find", text: `${t.getDisplayName(h)} looks better than what you wear` } : l.length ? { why: "find", text: `Gear bag full: ${t.getDisplayName(l[0].item)} left there` } : this.darkSteps >= k1 ? this.felt() : null;
   }
 }
-function iz(e) {
-  const t = (r, l) => E(e, r, l)?.explored, n = e.groundItems.filter((r) => t(r.x, r.y)).length, s = ug(e), a = (r) => s.filter((l) => l.key.startsWith(r)).length, o = (r, l, c) => r ? [r === 1 ? l : `${r} ${c}`] : [], i = [
+function rz(e) {
+  const t = (r, l) => E(e, r, l)?.explored, n = e.groundItems.filter((r) => t(r.x, r.y)).length, s = fg(e), a = (r) => s.filter((l) => l.key.startsWith(r)).length, o = (r, l, c) => r ? [r === 1 ? l : `${r} ${c}`] : [], i = [
     ...o(n, "an item", "items"),
     ...o(a("chest:"), "a chest", "chests"),
     ...o(a("door:") + a("gate:"), "a locked door", "locked doors"),
@@ -38953,19 +38962,19 @@ function iz(e) {
   ];
   return i.length < 2 ? i.join("") : `${i.slice(0, -1).join(", ")} and ${i[i.length - 1]}`;
 }
-function rz(e) {
+function lz(e) {
   const t = E(e, e.exit.x, e.exit.y);
   if (t?.explored && t.type === y.StairsDown) return e.exit;
   const n = e.tiles.findIndex((s) => s.explored && s.type === y.StairsDown);
   return n < 0 ? null : { x: n % e.width, y: n / e.width | 0 };
 }
-function lz(e, t) {
-  const n = rz(e.getFloor());
+function cz(e, t) {
+  const n = lz(e.getFloor());
   if (!n) return null;
   const s = t(n.x, n.y);
   return s.length && s[s.length - 1].x === n.x && s[s.length - 1].y === n.y ? s.slice(0, -1) : s;
 }
-function cz(e, t) {
+function dz(e, t) {
   switch (e) {
     case "throw":
       return { what: `Throw ${t.item ?? "it"}`, how: "Pick any tile you can see" };
@@ -38981,15 +38990,15 @@ function cz(e, t) {
       return { what: "Spirit Spark", how: "Pick a tile within 6 tiles (shields adjacent ally or lights area)" };
   }
 }
-const dz = ({ engine: e, kind: t, itemId: n, under: s, kicks: a, onKick: o, onCancel: i }) => {
-  const r = e.state.hero, l = n ? r.inventory.find((d) => d.id === n) ?? Object.values(r.equipment).find((d) => d?.id === n) ?? void 0 : void 0, c = cz(t, {
+const hz = ({ engine: e, kind: t, itemId: n, under: s, kicks: a, onKick: o, onCancel: i }) => {
+  const r = e.state.hero, l = n ? r.inventory.find((d) => d.id === n) ?? Object.values(r.equipment).find((d) => d?.id === n) ?? void 0 : void 0, c = dz(t, {
     item: l ? e.getDisplayName(l) : void 0,
     charges: l?.maxCharges && l.identified ? `${l.charges ?? 0} of ${l.maxCharges} charges` : void 0,
     self: U5(l),
     art: t === "duelist" ? e.getWeaponArtInfo().name : void 0
   });
   return /* @__PURE__ */ p.jsxs("div", { className: "spd-target-banner", role: "status", children: [
-    l ? /* @__PURE__ */ p.jsx(Bu, { item: l, displayColor: e.getItemDisplayColor(l), size: 26 }) : /* @__PURE__ */ p.jsx(ke, { name: t === "kick" ? "kick" : t === "flare" ? "torch" : "target", size: 20 }),
+    l ? /* @__PURE__ */ p.jsx(Ou, { item: l, displayColor: e.getItemDisplayColor(l), size: 26 }) : /* @__PURE__ */ p.jsx(ke, { name: t === "kick" ? "kick" : t === "flare" ? "torch" : "target", size: 20 }),
     /* @__PURE__ */ p.jsxs("span", { className: "tw-aim", children: [
       /* @__PURE__ */ p.jsx("b", { children: c.what }),
       t === "kick" ? /* @__PURE__ */ p.jsxs("span", { className: "tw-kick-choices", children: [
@@ -39008,7 +39017,7 @@ const dz = ({ engine: e, kind: t, itemId: n, under: s, kicks: a, onKick: o, onCa
     ] }),
     /* @__PURE__ */ p.jsx("button", { className: "spd-btn", onClick: i, children: "Cancel" })
   ] });
-}, hz = ({ value: e, still: t }) => {
+}, uz = ({ value: e, still: t }) => {
   const [n, s] = R.useState(e), a = R.useRef(e);
   return R.useEffect(() => {
     const o = a.current;
@@ -39029,32 +39038,32 @@ const dz = ({ engine: e, kind: t, itemId: n, under: s, kicks: a, onKick: o, onCa
     "g"
   ] });
 }, Z5 = (e) => e.reduce((t, n) => t + n.quantity, 0), v1 = ["oil_flask", "oil_flask_large"];
-function uz(e) {
-  const t = e.inventory.filter((o) => o.category === "fuel"), n = (o) => v1.includes(o.templateId) ? v1.indexOf(o.templateId) : 9, s = [...t].sort((o, i) => n(o) - n(i))[0] ?? null, a = kt(e) + cm / 2 > hn;
+function fz(e) {
+  const t = e.inventory.filter((o) => o.category === "fuel"), n = (o) => v1.includes(o.templateId) ? v1.indexOf(o.templateId) : 9, s = [...t].sort((o, i) => n(o) - n(i))[0] ?? null, a = kt(e) + dm / 2 > hn;
   return { item: s, count: Z5(t), why: s ? a ? "Your torch is nearly full: most of the flask would spill." : null : "You carry no lamp oil." };
 }
-function fz(e) {
+function pz(e) {
   const t = e.inventory.filter((l) => l.category === "food"), n = t.filter((l) => l.templateId !== "mystery_meat"), s = bi(e), a = (l) => vv(l.templateId), o = [...n.length ? n : t].sort((l, c) => a(l) - a(c)), i = o.filter((l) => a(l) <= s).pop() ?? o[0] ?? null, r = i !== null && e.hp >= e.maxHp && s < a(i) / 2;
   return { item: i, count: Z5(t), why: i ? r ? "You are not hungry enough to need a meal yet." : null : "You carry no food." };
 }
-function pz(e) {
-  const { fuel: t, stance: n, turnsLeft: s, look: a } = e, o = a?.band ?? null, i = o === "warm" || o === "steady" || o === "refuge", r = a?.light.main ? Su[a.light.main.kind].label : null, l = a?.light.main?.kind === "torch", c = o === "dark";
+function mz(e) {
+  const { fuel: t, stance: n, turnsLeft: s, look: a } = e, o = a?.band ?? null, i = o === "warm" || o === "steady" || o === "refuge", r = a?.light.main ? Iu[a.light.main.kind].label : null, l = a?.light.main?.kind === "torch", c = o === "dark";
   if (n !== "doused")
-    return s !== null && t <= Ta ? { text: `Torch out in ${s} turn${s === 1 ? "" : "s"}`, tone: t <= Zl ? "crit" : "warn", pitchDark: c } : null;
+    return s !== null && t <= Ta ? { text: `Torch out in ${s} turn${s === 1 ? "" : "s"}`, tone: t <= Xl ? "crit" : "warn", pitchDark: c } : null;
   const d = t <= 0 ? "Torch burnt out" : "Torch doused";
   return i && r && !l ? { text: `${d}, lit by ${r}`, tone: "calm", pitchDark: !1 } : c ? { text: `${d}, no light`, tone: "crit", pitchDark: !0 } : o === "dim" ? { text: `${d}, faint light`, tone: "warn", pitchDark: !1 } : o === "weak" ? { text: `${d}, cold light`, tone: "warn", pitchDark: !1 } : { text: d, tone: t <= 0 ? "crit" : "warn", pitchDark: !1 };
 }
-function mz(e, t) {
-  const n = (i) => Ir({ ...e, torchStance: i }, t, !1), s = Ir(e, t, !1), a = Ve(e) === "doused", o = t && a ? `Foes can see you from ${s} tiles: the light around you gives you away. Step out of it to hide.` : `Foes can see you from ${s} tiles. Bright ${n("bright")}, Low ${n("low")}, Doused ${n("doused")}. Sleepers don't wake to a doused or sneaking hero who keeps two tiles off.`;
+function gz(e, t) {
+  const n = (i) => Sr({ ...e, torchStance: i }, t, !1), s = Sr(e, t, !1), a = Ve(e) === "doused", o = t && a ? `Foes can see you from ${s} tiles: the light around you gives you away. Step out of it to hide.` : `Foes can see you from ${s} tiles. Bright ${n("bright")}, Low ${n("low")}, Doused ${n("doused")}. Sleepers don't wake to a doused or sneaking hero who keeps two tiles off.`;
   return { range: s, tone: t && a ? "warn" : "calm", explain: o };
 }
-function gz(e, t) {
+function yz(e, t) {
   return e.trend === "falling" ? e.grace > 0 ? { text: `Nerve holds ${e.grace} turn${e.grace === 1 ? "" : "s"}`, tone: "warn" } : { text: `Sanity −${Math.abs(e.rate).toFixed(1)} a turn`, tone: t >= 2 ? "crit" : "warn" } : t > 0 && e.trend === "rising" ? { text: `Sanity +${e.rate.toFixed(1)} a turn`, tone: "calm" } : t >= 2 ? { text: "No recovery here", tone: "warn" } : null;
 }
-function yz(e, t, n) {
+function wz(e, t, n) {
   return e.trend === "rising" || t === 0 && e.trend !== "falling" ? "" : n > 0 ? "Light your torch, or stand by a fire, to recover." : "Refuel the torch, or stand by a fire, to recover.";
 }
-const wz = {
+const kz = {
   poison: /* @__PURE__ */ p.jsx("path", { d: "M8 1.5C5.5 5 3.5 7.3 3.5 10a4.5 4.5 0 0 0 9 0C12.500 7.300 10.500 5 8 1.500ZM6 9h1.500v1.500H6Zm2.800 0h1.500v1.500H8.800ZM6.500 12h3v1h-3Z", fillRule: "evenodd" }),
   burning: /* @__PURE__ */ p.jsx("path", { d: "M8.500 1c.6 2.700 4 4.200 4 8.200A4.500 4.500 0 0 1 8 14.500a4.500 4.500 0 0 1-4.500-4.700c0-2 1.200-3 1.700-4.600.9.6 1.300 1.300 1.400 2.200C8 6 8.800 3.700 8.500 1Zm-.4 7.500c-1.400 1.300-2 2-2 3a2 2 0 0 0 3.900 0c0-1-.9-1.700-1.900-3Z", fillRule: "evenodd" }),
   bleeding: /* @__PURE__ */ p.jsx("path", { d: "M10 1 5.500 7.500A4 4 0 1 0 12.300 8ZM3.500 2 2 5.500a1.700 1.700 0 1 0 3 0Z" }),
@@ -39078,12 +39087,12 @@ const wz = {
   rooted: /* @__PURE__ */ p.jsx("path", { d: "M7 1h2v5l3-2 1 1.500L9.500 8v2l4.500 4-1 1-5-4-5 4-1-1 4.500-4V8L3 5.500 4 4l3 2Z" }),
   braced: /* @__PURE__ */ p.jsx("path", { d: "M2 2h12v7c0 3-3 5-6 6-3-1-6-3-6-6Zm5 2v3.500H4V9h3v4h2V9h3V7.500H9V4Z", fillRule: "evenodd" }),
   rallied: /* @__PURE__ */ p.jsx("path", { d: "M3 1h1.500v14H3Zm2.500 1H13l-2 3 2 3H5.500Z" })
-}, kz = ({ kind: e, size: t = 14 }) => /* @__PURE__ */ p.jsx("svg", { width: t, height: t, viewBox: "0 0 16 16", fill: "currentColor", "aria-hidden": "true", focusable: "false", className: "tw-status-glyph", children: wz[e] }), Jp = {
+}, bz = ({ kind: e, size: t = 14 }) => /* @__PURE__ */ p.jsx("svg", { width: t, height: t, viewBox: "0 0 16 16", fill: "currentColor", "aria-hidden": "true", focusable: "false", className: "tw-status-glyph", children: kz[e] }), em = {
   peckish: "Peckish: no effect yet. Eat when it is safe.",
   hungry: "Hungry: wounds no longer mend on their own. Eat something.",
   starving: "Starving: blows land softer and charges come back slowly. Eat!"
-}, _1 = (e) => `Combo ${e}: melee blows deal up to ${Math.min(8, e)} more${e >= 3 ? ", and you are harder to hit" : ""}. A miss ends it.`, bz = ({ engine: e, hero: t, stance: n, fuel: s, torchTactics: a, seen: o, mind: i, mindText: r, belly: l, lowHp: c, restTo: d, statusColor: h, onSheet: u, onTorch: f, onUse: m, hungers: g, onExplain: w }) => {
-  const [k, S] = R.useState(!1), [b, x] = R.useState(!1), I = on[t.heroClass], M = t.level >= 3 && t.subclass === "none", v = I.subclasses.find((X) => X.id === t.subclass)?.name ?? I.name, T = Math.max(s > 0 ? 1 : 0, Math.round(s / hn * 100)), A = au(t), $ = pz({ fuel: s, stance: n, turnsLeft: A, look: i?.look ?? null }), H = i ? gz(i.look, i.tier) : null, j = t.statuses.length > 0 ? e.getDotForecast() : null, F = e.state.bounty, O = F && e.getBountyLabel() ? F.status !== "active" ? `${ii[F.kind].name} ${F.status}` : F.kind === "swift" ? `${Math.max(0, (F.turnLimit ?? 0) - (e.state.turn - F.startTurn))} turns left` : F.kind === "survey" ? `${F.rooms ?? 0}/${F.roomTarget} rooms` : ii[F.kind].name : null, Y = `Torch ${s <= 0 ? "burnt out" : Xk[n].toLowerCase()}, ${T} percent oil${A !== null ? `, about ${A} turns left` : ""}. ${a} Tap or press T to change it.`, P = i ? [r, yz(i.look, i.tier, s)].filter(Boolean).join(" ") : "", de = (X, fe, ae, ie) => {
+}, _1 = (e) => `Combo ${e}: melee blows deal up to ${Math.min(8, e)} more${e >= 3 ? ", and you are harder to hit" : ""}. A miss ends it.`, xz = ({ engine: e, hero: t, stance: n, fuel: s, torchTactics: a, seen: o, mind: i, mindText: r, belly: l, lowHp: c, restTo: d, statusColor: h, onSheet: u, onTorch: f, onUse: m, hungers: g, onExplain: w }) => {
+  const [k, S] = R.useState(!1), [b, x] = R.useState(!1), I = on[t.heroClass], M = t.level >= 3 && t.subclass === "none", v = I.subclasses.find((X) => X.id === t.subclass)?.name ?? I.name, T = Math.max(s > 0 ? 1 : 0, Math.round(s / hn * 100)), A = ou(t), $ = mz({ fuel: s, stance: n, turnsLeft: A, look: i?.look ?? null }), H = i ? yz(i.look, i.tier) : null, j = t.statuses.length > 0 ? e.getDotForecast() : null, F = e.state.bounty, O = F && e.getBountyLabel() ? F.status !== "active" ? `${ii[F.kind].name} ${F.status}` : F.kind === "swift" ? `${Math.max(0, (F.turnLimit ?? 0) - (e.state.turn - F.startTurn))} turns left` : F.kind === "survey" ? `${F.rooms ?? 0}/${F.roomTarget} rooms` : ii[F.kind].name : null, Y = `Torch ${s <= 0 ? "burnt out" : Xk[n].toLowerCase()}, ${T} percent oil${A !== null ? `, about ${A} turns left` : ""}. ${a} Tap or press T to change it.`, P = i ? [r, wz(i.look, i.tier, s)].filter(Boolean).join(" ") : "", de = (X, fe, ae, ie) => {
     const ee = X.why ?? `${ae} with ${X.item ? e.getDisplayName(X.item) : ""}, ${X.count} left`;
     return /* @__PURE__ */ p.jsxs(
       "button",
@@ -39113,7 +39122,7 @@ const wz = {
           onClick: u,
           "aria-label": `Character sheet, ${v}, level ${t.level}${t.talentPoints > 0 ? `, ${t.talentPoints} talent point${t.talentPoints === 1 ? "" : "s"} to spend` : ""}${M ? ", subclass ready" : ""}`,
           children: [
-            Pm[I.id] ? /* @__PURE__ */ p.jsx(ke, { name: Pm[I.id], size: 30 }) : I.icon,
+            Gm[I.id] ? /* @__PURE__ */ p.jsx(ke, { name: Gm[I.id], size: 30 }) : I.icon,
             /* @__PURE__ */ p.jsx("span", { className: "tw-level", "aria-hidden": "true", children: t.level }),
             (t.talentPoints > 0 || M) && /* @__PURE__ */ p.jsx("span", { className: "spd-portrait-badge", "aria-hidden": "true" })
           ]
@@ -39130,7 +39139,7 @@ const wz = {
           ] })
         ] }),
         /* @__PURE__ */ p.jsx("span", { role: "img", "aria-label": `Health ${t.hp} of ${t.maxHp}${t.shield > 0 ? `, ${t.shield} shield` : ""}`, title: `Health ${t.hp}/${t.maxHp}${t.shield > 0 ? `, shield ${t.shield}` : ""}${d < t.maxHp ? `. Rest by torchlight mends to ${d}; a lit sconce or a hearth mends more` : ""}`, children: /* @__PURE__ */ p.jsx(
-          Ed,
+          Dd,
           {
             kind: "hp",
             tick: d,
@@ -39156,14 +39165,14 @@ const wz = {
         /* @__PURE__ */ p.jsxs("div", { className: "tw-lights", children: [
           /* @__PURE__ */ p.jsxs("button", { type: "button", className: "tw-vital-btn spd-torch-chip", "data-stance": n, onClick: f, title: Y, "aria-label": Y, children: [
             /* @__PURE__ */ p.jsx(
-              Ed,
+              Dd,
               {
                 kind: "torch",
                 value: s,
                 max: hn,
                 cells: 6,
                 className: n === "doused" ? "doused" : "",
-                tone: s <= Zl ? "crit" : s <= Ta ? "warn" : "",
+                tone: s <= Xl ? "crit" : s <= Ta ? "warn" : "",
                 icon: /* @__PURE__ */ p.jsx(ke, { name: "torch", size: 15, className: n === "doused" ? "tw-unlit" : "" }),
                 text: `${T}%`
               }
@@ -39182,7 +39191,7 @@ const wz = {
               onClick: () => w(P, i.tier >= 2 ? "danger" : "warn"),
               children: [
                 /* @__PURE__ */ p.jsx(
-                  Ed,
+                  Dd,
                   {
                     kind: "mind",
                     tick: i.look.most,
@@ -39204,10 +39213,10 @@ const wz = {
         ] })
       ] }),
       m && /* @__PURE__ */ p.jsxs("div", { className: "tw-supplies", role: "group", "aria-label": "Supplies", children: [
-        de(uz(t), "oil", "Refill the torch", s <= Ta),
-        g && de(fz(t), "food", "Eat", l !== "fed")
+        de(fz(t), "oil", "Refill the torch", s <= Ta),
+        g && de(pz(t), "food", "Eat", l !== "fed")
       ] }),
-      /* @__PURE__ */ p.jsx("span", { className: "tw-xpline", role: "img", "aria-label": `Experience ${Math.floor(t.exp)} of ${t.expToNext}`, title: `Experience ${Math.floor(t.exp)}/${t.expToNext}`, children: /* @__PURE__ */ p.jsx(Ed, { kind: "xp", value: t.exp, max: t.expToNext, cells: 1 }) })
+      /* @__PURE__ */ p.jsx("span", { className: "tw-xpline", role: "img", "aria-label": `Experience ${Math.floor(t.exp)} of ${t.expToNext}`, title: `Experience ${Math.floor(t.exp)}/${t.expToNext}`, children: /* @__PURE__ */ p.jsx(Dd, { kind: "xp", value: t.exp, max: t.expToNext, cells: 1 }) })
     ] }),
     /* @__PURE__ */ p.jsxs("div", { className: "tw-strip tw-alert-strip", children: [
       j && (j.lethal || j.gas > 0) && /* @__PURE__ */ p.jsxs("span", { className: `tw-tag ${j.lethal ? "tw-tag-crit spd-dot-forecast lethal" : "tw-tag-warn spd-dot-forecast"}`, "data-lethal": j.lethal ? "1" : "0", role: "status", children: [
@@ -39242,7 +39251,7 @@ const wz = {
             "aria-label": ee,
             onClick: () => w(ee, fe.positive ? "warn" : "danger"),
             children: [
-              /* @__PURE__ */ p.jsx(kz, { kind: X.kind }),
+              /* @__PURE__ */ p.jsx(bz, { kind: X.kind }),
               /* @__PURE__ */ p.jsx("span", { className: "tw-st-left", children: Math.ceil(X.duration) }),
               !ae && X.power > 1 && /* @__PURE__ */ p.jsxs("span", { className: "tw-st-power", children: [
                 "×",
@@ -39267,7 +39276,7 @@ const wz = {
         " Seen from ",
         o.range
       ] }),
-      l !== "fed" && /* @__PURE__ */ p.jsxs("button", { type: "button", className: `tw-tag ${l === "starving" ? "tw-tag-crit" : l === "hungry" ? "tw-tag-warn" : ""}`, title: Jp[l], "aria-label": Jp[l], onClick: () => w(Jp[l], l === "peckish" ? "warn" : "danger"), children: [
+      l !== "fed" && /* @__PURE__ */ p.jsxs("button", { type: "button", className: `tw-tag ${l === "starving" ? "tw-tag-crit" : l === "hungry" ? "tw-tag-warn" : ""}`, title: em[l], "aria-label": em[l], onClick: () => w(em[l], l === "peckish" ? "warn" : "danger"), children: [
         /* @__PURE__ */ p.jsx(ke, { name: "food", size: 13 }),
         " ",
         bv[l]
@@ -39280,7 +39289,7 @@ const wz = {
       /* @__PURE__ */ p.jsxs("span", { className: "tw-tag tw-gold", "data-spd-gold": !0, title: `${t.gold} gold`, children: [
         /* @__PURE__ */ p.jsx(ke, { name: "gold", size: 13 }),
         " ",
-        /* @__PURE__ */ p.jsx(hz, { value: t.gold })
+        /* @__PURE__ */ p.jsx(uz, { value: t.gold })
       ] }),
       F && O && /* @__PURE__ */ p.jsxs(
         "button",
@@ -39323,7 +39332,7 @@ const wz = {
       })()
     ] })
   ] });
-}, Fd = ({ kind: e, icon: t, label: n, title: s, charges: a, note: o, keycap: i, why: r, whyShort: l = "Recharging", onWhy: c, onClick: d, testId: h }) => /* @__PURE__ */ p.jsxs(
+}, jd = ({ kind: e, icon: t, label: n, title: s, charges: a, note: o, keycap: i, why: r, whyShort: l = "Recharging", onWhy: c, onClick: d, testId: h }) => /* @__PURE__ */ p.jsxs(
   "button",
   {
     className: `spd-btn spd-act spd-act-${e}`,
@@ -39342,8 +39351,8 @@ const wz = {
       i && /* @__PURE__ */ p.jsx("kbd", { className: "spd-keycap", children: i })
     ]
   }
-), xz = Bt.lazy(() => import("./torchworn-chunk-CoopTeamwork-DwnX4RXe.js").then((e) => ({ default: e.TeamworkActions })));
-function vz(e) {
+), vz = Bt.lazy(() => import("./torchworn-chunk-CoopTeamwork-BFuMjmBc.js").then((e) => ({ default: e.TeamworkActions })));
+function _z(e) {
   const {
     hero: t,
     eng: n,
@@ -39395,7 +39404,7 @@ function vz(e) {
           " ",
           U.read ? "Reread" : "Read",
           " ",
-          bc(U).form
+          kc(U).form
         ]
       }
     ),
@@ -39413,7 +39422,7 @@ function vz(e) {
       },
       ee.id
     )),
-    s && !a && o && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(xz, { state: s, myId: i, send: (ee) => void M(ee, () => {
+    s && !a && o && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(vz, { state: s, myId: i, send: (ee) => void M(ee, () => {
     }) }) }),
     s && t && s.heroOrder.some((ee) => {
       const se = s.heroes[ee];
@@ -39497,27 +39506,27 @@ function vz(e) {
       ] })
     ] }),
     X && /* @__PURE__ */ p.jsx(
-      Fd,
+      jd,
       {
         kind: "spell",
         icon: "bolt",
         label: "Staff",
         title: "Cast from your staff",
         charges: { n: X.charges ?? 0, max: X.maxCharges ?? 4 },
-        why: Dd({ charges: X.charges ?? 0, maxCharges: X.maxCharges ?? 4 }),
+        why: Ld({ charges: X.charges ?? 0, maxCharges: X.maxCharges ?? 4 }),
         onWhy: $,
         onClick: () => l({ kind: "zap", itemId: X.id })
       }
     ),
     fe && /* @__PURE__ */ p.jsx(
-      Fd,
+      jd,
       {
         kind: "spell",
         icon: "sneak",
         label: "Cloak",
         title: "Vanish for a few turns",
         charges: { n: fe.charges ?? 0, max: fe.maxCharges ?? 5 },
-        why: Dd({ charges: fe.charges ?? 0, maxCharges: fe.maxCharges ?? 5 }),
+        why: Ld({ charges: fe.charges ?? 0, maxCharges: fe.maxCharges ?? 5 }),
         onWhy: $,
         onClick: () => {
           M({ type: "activate_cloak" }, () => n.activateCloak());
@@ -39530,11 +39539,11 @@ function vz(e) {
     ] }),
     t.maxWeaponCharges > 0 && (() => {
       const ee = n.getWeaponArtInfo(), se = n.getFloor(), z = FS(se, t, ee.range, n.getVisibleEnemies()), q = s && !s.match ? Object.values(s.heroes).filter((pt) => pt.id !== t.id && !pt.dead && pt.hp > 0) : void 0, lt = s?.match ? null : TL(se, t, ee.range, z, {
-        isSurprise: (pt) => wu(se, t, pt),
+        isSurprise: (pt) => ku(se, t, pt),
         allies: q
       }), dt = t.weaponCharges > 0 && !!lt;
       return /* @__PURE__ */ p.jsx(
-        Fd,
+        jd,
         {
           kind: "art",
           icon: "sword",
@@ -39543,7 +39552,7 @@ function vz(e) {
           title: `${ee.name} (G): ${s?.match ? `in a match always ${Math.round(qv[ee.family] * 100)}% damage.` : ee.summary}${lt ? ` — Moment ready on ${lt.name}!` : ""}`,
           keycap: "G",
           charges: { n: t.weaponCharges, max: t.maxWeaponCharges },
-          why: Dd({ charges: t.weaponCharges, maxCharges: t.maxWeaponCharges }),
+          why: Ld({ charges: t.weaponCharges, maxCharges: t.maxWeaponCharges }),
           onWhy: $,
           onClick: () => k.current(n)
         }
@@ -39630,7 +39639,7 @@ function vz(e) {
       ) : null;
     })(),
     (() => {
-      const ee = n.getAdjacentMeeting(), se = ee && Or(ee.id);
+      const ee = n.getAdjacentMeeting(), se = ee && Br(ee.id);
       return se && /* @__PURE__ */ p.jsxs("button", { className: "spd-btn spd-btn-accent spd-act spd-act-env", "data-interact": !0, "data-testid": "meeting-open", onClick: () => b("meeting"), children: [
         se.icon,
         " ",
@@ -39645,18 +39654,18 @@ function vz(e) {
         se.icon,
         " ",
         se.name,
-        !H && /* @__PURE__ */ p.jsx("kbd", { className: "spd-keycap", children: qh(Er("stairs", j.keyBindings)[0]) })
+        !H && /* @__PURE__ */ p.jsx("kbd", { className: "spd-keycap", children: qh(Dr("stairs", j.keyBindings)[0]) })
       ] });
     })(),
     ie && /* @__PURE__ */ p.jsx(
-      Fd,
+      jd,
       {
         kind: "spell",
         icon: "spark",
         label: "Ember Psalter",
         title: "Read a verse from the psalter",
         charges: { n: ie.charges ?? 0, max: ie.maxCharges ?? 5 },
-        why: Dd({ charges: ie.charges ?? 0, maxCharges: ie.maxCharges ?? 5 }),
+        why: Ld({ charges: ie.charges ?? 0, maxCharges: ie.maxCharges ?? 5 }),
         onWhy: $,
         onClick: () => l({ kind: "zap", itemId: ie.id })
       }
@@ -39687,7 +39696,7 @@ function vz(e) {
       }
     ),
     (() => {
-      const ee = wP(n.getFloor(), t), se = ee && gP(t);
+      const ee = kP(n.getFloor(), t), se = ee && yP(t);
       return !ee || !se ? null : /* @__PURE__ */ p.jsxs(
         "button",
         {
@@ -39724,15 +39733,15 @@ function vz(e) {
             " (",
             ee.hitChance,
             "%)",
-            !H && /* @__PURE__ */ p.jsx("kbd", { className: "spd-keycap", children: qh(Er("quickThrow", j.keyBindings)[0]) })
+            !H && /* @__PURE__ */ p.jsx("kbd", { className: "spd-keycap", children: qh(Dr("quickThrow", j.keyBindings)[0]) })
           ]
         }
       ) : null;
     })()
   ] });
 }
-const _z = Bt.lazy(() => import("./torchworn-chunk-PromptHost-izApdB86.js").then((e) => ({ default: e.PromptHost }))), Sz = Bt.lazy(() => import("./torchworn-chunk-PerfPanel-YRqTmSLf.js").then((e) => ({ default: e.PerfPanel }))), Iz = Bt.lazy(() => import("./torchworn-chunk-PerfPanel-YRqTmSLf.js").then((e) => ({ default: e.SoakChip }))), Mz = Bt.lazy(() => import("./torchworn-chunk-SwapModal-D2oZ0pwG.js").then((e) => ({ default: e.SwapModal }))), Tz = Bt.lazy(() => import("./torchworn-chunk-WorldUi-SLUIT6mA.js").then((e) => ({ default: e.ChapterCard }))), Cz = Bt.lazy(() => import("./torchworn-chunk-WorldUi-SLUIT6mA.js").then((e) => ({ default: e.JournalToast }))), Az = Bt.lazy(() => import("./torchworn-chunk-CoopBanners-CGZ5ers9.js").then((e) => ({ default: e.CoopBanners }))), $z = Bt.lazy(() => import("./torchworn-chunk-CoopPartyPanel-CLrrWKV9.js").then((e) => ({ default: e.CoopPartyPanel }))), Lz = Bt.lazy(() => import("./torchworn-chunk-PartyCommand-_bkxbrQ3.js").then((e) => ({ default: e.PartyAlerts }))), Dz = Bt.lazy(() => import("./torchworn-chunk-PartyCommand-_bkxbrQ3.js").then((e) => ({ default: e.PartyOrdersPanel }))), Ez = Bt.lazy(() => import("./torchworn-chunk-MatchHud-B-OceOV8.js").then((e) => ({ default: e.SpectatorControls })));
-function Rz(e) {
+const Sz = Bt.lazy(() => import("./torchworn-chunk-PromptHost-D0ZBLImk.js").then((e) => ({ default: e.PromptHost }))), Iz = Bt.lazy(() => import("./torchworn-chunk-PerfPanel-Bkp52fC2.js").then((e) => ({ default: e.PerfPanel }))), Mz = Bt.lazy(() => import("./torchworn-chunk-PerfPanel-Bkp52fC2.js").then((e) => ({ default: e.SoakChip }))), Tz = Bt.lazy(() => import("./torchworn-chunk-SwapModal-CPqElnJH.js").then((e) => ({ default: e.SwapModal }))), Cz = Bt.lazy(() => import("./torchworn-chunk-WorldUi-jLjPFo6Z.js").then((e) => ({ default: e.ChapterCard }))), Az = Bt.lazy(() => import("./torchworn-chunk-WorldUi-jLjPFo6Z.js").then((e) => ({ default: e.JournalToast }))), $z = Bt.lazy(() => import("./torchworn-chunk-CoopBanners-DQETN0bx.js").then((e) => ({ default: e.CoopBanners }))), Lz = Bt.lazy(() => import("./torchworn-chunk-CoopPartyPanel-N2EDI0g2.js").then((e) => ({ default: e.CoopPartyPanel }))), Dz = Bt.lazy(() => import("./torchworn-chunk-PartyCommand-BQwRpef2.js").then((e) => ({ default: e.PartyAlerts }))), Ez = Bt.lazy(() => import("./torchworn-chunk-PartyCommand-BQwRpef2.js").then((e) => ({ default: e.PartyOrdersPanel }))), Rz = Bt.lazy(() => import("./torchworn-chunk-MatchHud-DL6TBreO.js").then((e) => ({ default: e.SpectatorControls })));
+function Nz(e) {
   const t = e.match;
   return t?.flame ? [{ kind: "hearth", x: t.flame.hx, y: t.flame.hy }] : !t || t.mode !== "relic_rush" && t.mode !== "hollow_hunt" ? [] : [
     ...t.relics.filter((n) => !n.extracted && !n.carrierId && n.depth === e.currentDepth && n.x >= 0).map((n) => ({ kind: "relic", x: n.x, y: n.y, value: n.value })),
@@ -39744,7 +39753,7 @@ function S1(e, t) {
   return n === t ? {} : { asHeroId: n };
 }
 const I1 = "Torchworn has been updated since this page was opened. Reload the page to play with the party; your own run is saved.";
-function Nz(e) {
+function jz(e) {
   const t = e.partyObjective;
   if (!t || t.done || t.depth !== e.currentDepth || !e.floors[e.currentDepth]) return e.floors;
   const n = e.floors[e.currentDepth], s = t.shards.filter((a) => !a.found).map((a, o) => ({ x: a.x, y: a.y, item: J("relic_shard", `relic_${t.depth}_${o}`, { identified: !0 }) }));
@@ -39760,7 +39769,7 @@ function M1(e, t) {
     // the light carries the warmth now; extra saturation only reddened it
   }[e] ?? ""}${t ? " grayscale(0.45)" : ""}`.trim() || "none";
 }
-const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, T1 = (e) => e.entry === "seeded" || e.bossRush || ws(e) || /^(DAILY|WEEKLY)-/.test(e.seed) ? {} : { loreKnown: fw(), ...lw().legacyTraces === !1 ? {} : { legacy: N7(Ja(), e.seed, fa().met) } }, jz = ({
+const Fd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, T1 = (e) => e.entry === "seeded" || e.bossRush || ws(e) || /^(DAILY|WEEKLY)-/.test(e.seed) ? {} : { loreKnown: fw(), ...lw().legacyTraces === !1 ? {} : { legacy: j7(Ja(), e.seed, fa().met) } }, Fz = ({
   seed: e,
   difficulty: t,
   heroClass: n = "warrior",
@@ -39791,11 +39800,11 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
   }, [O]);
   const [P, de] = R.useState(0), [X, fe] = R.useState("none"), [ae, ie] = R.useState(null), [ee, se] = R.useState(null), z = R.useRef(!1), [q, lt] = R.useState(null), dt = R.useRef(null);
   dt.current || (dt.current = UO());
-  const pt = R.useRef(""), [ot, et] = R.useState(!1), [me, ht] = R.useState(() => lw()), [tt, mt] = R.useState(() => _a()), [$t, _n] = R.useState([]), Ct = me.animMode !== "normal", it = R.useCallback(() => de((_) => _ + 1), []), $e = R.useRef(null), Ye = R.useRef(null), [, ue] = R.useState(0), Ae = R.useCallback(() => $e.current ? Promise.resolve($e.current) : Ye.current ?? (Ye.current = import("./torchworn-chunk-coopClient-CT4Rt7uU.js").then(({ CoopClient: _ }) => ($e.current || ($e.current = new _(c?.playerId), ue((L) => L + 1)), $e.current))), [c?.playerId]), K = R.useRef(!1), [ye, tn] = R.useState(() => dY()), [Oe, Yt] = R.useState(!1), [Te, rn] = R.useState(() => !c && !i && hY(ye)), Ht = R.useRef(Te);
+  const pt = R.useRef(""), [ot, et] = R.useState(!1), [me, ht] = R.useState(() => lw()), [tt, mt] = R.useState(() => _a()), [$t, _n] = R.useState([]), Ct = me.animMode !== "normal", it = R.useCallback(() => de((_) => _ + 1), []), $e = R.useRef(null), Ye = R.useRef(null), [, ue] = R.useState(0), Ae = R.useCallback(() => $e.current ? Promise.resolve($e.current) : Ye.current ?? (Ye.current = import("./torchworn-chunk-coopClient-B8ak45cM.js").then(({ CoopClient: _ }) => ($e.current || ($e.current = new _(c?.playerId), ue((L) => L + 1)), $e.current))), [c?.playerId]), K = R.useRef(!1), [ye, tn] = R.useState(() => hY()), [Oe, Yt] = R.useState(!1), [Te, rn] = R.useState(() => !c && !i && uY(ye)), Ht = R.useRef(Te);
   Ht.current = Te;
-  const xs = R.useRef(!1), ma = R.useRef(!1), [Ra, Ls] = R.useState(null), [he, lo] = R.useState(null), ze = R.useRef(null), jc = R.useRef(null), Us = R.useRef(null), [Yr, Fc] = R.useState([]), Pt = R.useRef([]);
-  Pt.current = Yr;
-  const Ot = R.useRef({ roomCode: "", seed: "", rev: -1 }), Vs = R.useRef(0), ga = R.useRef(!1), Na = R.useRef(!1), zr = R.useRef(ez()), [fn, Wu] = R.useState(""), [nn, Hc] = R.useState(""), [Ur, Bc] = R.useState(null), [Vr, ja] = R.useState(!1), Nn = R.useRef({
+  const xs = R.useRef(!1), ma = R.useRef(!1), [Ra, Ls] = R.useState(null), [he, lo] = R.useState(null), ze = R.useRef(null), Nc = R.useRef(null), Us = R.useRef(null), [qr, jc] = R.useState([]), Pt = R.useRef([]);
+  Pt.current = qr;
+  const Ot = R.useRef({ roomCode: "", seed: "", rev: -1 }), Vs = R.useRef(0), ga = R.useRef(!1), Na = R.useRef(!1), Yr = R.useRef(tz()), [fn, Pu] = R.useState(""), [nn, Fc] = R.useState(""), [zr, Hc] = R.useState(null), [Ur, ja] = R.useState(!1), Nn = R.useRef({
     connected: !1,
     packetsReceived: 0,
     lastRevision: 0,
@@ -39803,9 +39812,9 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     lastCommandLabel: "",
     lastCommandOk: null,
     lastCommandError: ""
-  }), [ya, Ds] = R.useState([]), [Kr, Pu] = R.useState(null), [pn, co] = R.useState(!1), Lo = R.useRef(pn);
+  }), [ya, Ds] = R.useState([]), [Vr, Gu] = R.useState(null), [pn, co] = R.useState(!1), Lo = R.useRef(pn);
   Lo.current = pn;
-  const [Do, Xr] = R.useState(!1), [Mi, Gu] = R.useState(""), [C, B] = R.useState(null), [G, ce] = R.useState(null), [ne, oe] = R.useState(() => {
+  const [Do, Kr] = R.useState(!1), [Mi, qu] = R.useState(""), [C, B] = R.useState(null), [G, ce] = R.useState(null), [ne, oe] = R.useState(() => {
     try {
       return localStorage.getItem("spd_comms_open") === "1";
     } catch {
@@ -39828,49 +39837,49 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     const L = window.setTimeout(() => Me(null), 6e3);
     return () => window.clearTimeout(L);
   }, [ya, ne, re]);
-  const [Ee, Ce] = R.useState(() => i && Qi()), [Ge, Ue] = R.useState(() => i && Qi()), [vt, Sn] = R.useState(null), [wa, ka] = R.useState(0), qu = R.useRef(!1), Ti = R.useRef(!1), ho = R.useRef(!0), Oc = R.useRef(null), Yu = R.useRef(!1), [zu, Uu] = R.useState(null), [Vu, Ku] = R.useState(null), [Q5, Xu] = R.useState(!1), [J5, eM] = R.useState(!1), mn = VY({
+  const [Ee, Ce] = R.useState(() => i && Zi()), [Ge, Ue] = R.useState(() => i && Zi()), [vt, Sn] = R.useState(null), [wa, ka] = R.useState(0), Yu = R.useRef(!1), Ti = R.useRef(!1), ho = R.useRef(!0), Bc = R.useRef(null), zu = R.useRef(!1), [Uu, Vu] = R.useState(null), [Ku, Xu] = R.useState(null), [Q5, Zu] = R.useState(!1), [J5, eM] = R.useState(!1), mn = KY({
     soloHydrated: Ge,
     coopExpected: !!c || Te,
     coopArrived: !!he,
     coopFailed: Q5 || J5
-  }), Zu = R.useRef(mn), [Qu, tM] = R.useState(null), [Zr, nM] = R.useState({ kind: "rat", count: 1, elite: "", asleep: !1, ally: !1, item: "potion_healing", level: 0, qty: 1 }), [sM, vw] = R.useState(null), [Wc, Ju] = R.useState(null), [aM, oM] = R.useState(null), [Ks, iM] = R.useState(() => gq()), [Qr, ef] = R.useState(!1), _w = R.useRef(Qr);
-  _w.current = Qr;
-  const [Jr, Sw] = R.useState(!1), Iw = R.useRef(Jr);
-  Iw.current = Jr;
-  const tf = R.useRef([]), nf = R.useRef([]), [rM, Pc] = R.useState(!1), [Ci, sf] = R.useState(!1), Mw = R.useRef(Ci);
+  }), Qu = R.useRef(mn), [Ju, tM] = R.useState(null), [Xr, nM] = R.useState({ kind: "rat", count: 1, elite: "", asleep: !1, ally: !1, item: "potion_healing", level: 0, qty: 1 }), [sM, vw] = R.useState(null), [Oc, ef] = R.useState(null), [aM, oM] = R.useState(null), [Ks, iM] = R.useState(() => yq()), [Zr, tf] = R.useState(!1), _w = R.useRef(Zr);
+  _w.current = Zr;
+  const [Qr, Sw] = R.useState(!1), Iw = R.useRef(Qr);
+  Iw.current = Qr;
+  const nf = R.useRef([]), sf = R.useRef([]), [rM, Wc] = R.useState(!1), [Ci, af] = R.useState(!1), Mw = R.useRef(Ci);
   Mw.current = Ci;
-  const [Fa, el] = R.useState(null), tl = R.useRef(0), af = R.useRef(/* @__PURE__ */ new Map()), [of, nl] = R.useState(null), [Gc, Tw] = R.useState(null), [rf, lM] = R.useState(null), [sl] = R.useState(() => new $Y(lM)), [Cw, qc] = R.useState(!1), lf = R.useRef(!1), [Ai, Xe] = R.useState(null), [Aw, Yc] = R.useState(null), cf = R.useRef(null), In = R.useRef(null), [df, $w] = R.useState(null), [cM, Lw] = R.useState("");
+  const [Fa, Jr] = R.useState(null), el = R.useRef(0), of = R.useRef(/* @__PURE__ */ new Map()), [rf, tl] = R.useState(null), [Pc, Tw] = R.useState(null), [lf, lM] = R.useState(null), [nl] = R.useState(() => new LY(lM)), [Cw, Gc] = R.useState(!1), cf = R.useRef(!1), [Ai, Xe] = R.useState(null), [Aw, qc] = R.useState(null), df = R.useRef(null), In = R.useRef(null), [hf, $w] = R.useState(null), [cM, Lw] = R.useState("");
   R.useEffect(() => () => {
-    In.current && window.clearInterval(In.current.timer), In.current = null, Qp(null);
+    In.current && window.clearInterval(In.current.timer), In.current = null, Jp(null);
   }, []);
-  const al = (_, L, D) => {
+  const sl = (_, L, D) => {
     if (!_) return;
     const W = In.current, Z = os.current, V = !W && Z.gfxAuto !== !1 && Object.keys(D).length === 0;
     W ? _.setGraphicsQuality("low", d1(W.variant), !1) : _.setGraphicsQuality(L, D, V && !!Z.gfxSharp && Z.sharperPhone !== !1), _.setEvenBeat(Z.frameRate !== "fast"), _.setAutoQuality(V, { sharper: Z.sharperPhone !== !1, ceiling: Y5(Z.viewLost) });
-  }, [hf, Eo] = R.useState(!1), [dM, uo] = R.useState(null), uf = R.useRef([]), [hM, ff] = R.useState(void 0), [zn, ol] = R.useState(() => l && !c && !i), [uM] = R.useState(() => !q0()), pf = uM && !me.easyOffered;
-  Zu.current = mn && !zn;
+  }, [uf, Eo] = R.useState(!1), [dM, uo] = R.useState(null), ff = R.useRef([]), [hM, pf] = R.useState(void 0), [zn, al] = R.useState(() => l && !c && !i), [uM] = R.useState(() => !q0()), mf = uM && !me.easyOffered;
+  Qu.current = mn && !zn;
   const [Dw, Ew] = R.useState(!1), Rw = R.useRef({ subscribe: () => () => {
   }, get: () => {
-  } }).current, fM = R.useSyncExternalStore(f?.subscribe ?? Rw.subscribe, f?.get ?? Rw.get), [pM, mM] = R.useState(!1), [Ha, $i] = R.useState(!1), [Li, gM] = R.useState(!1), An = R.useRef(null), Nw = R.useRef(!1), Ro = R.useRef(null), Di = R.useRef(null), [No, yM] = R.useState({ w: 1280, h: 800 }), [jo, zc] = R.useState(!1), il = R.useRef(!1), [Fo, mf] = R.useState(null), [ps, rl] = R.useState(null), gf = R.useRef(null), vs = q !== null;
+  } }).current, fM = R.useSyncExternalStore(f?.subscribe ?? Rw.subscribe, f?.get ?? Rw.get), [pM, mM] = R.useState(!1), [Ha, $i] = R.useState(!1), [Li, gM] = R.useState(!1), An = R.useRef(null), Nw = R.useRef(!1), Ro = R.useRef(null), Di = R.useRef(null), [No, yM] = R.useState({ w: 1280, h: 800 }), [jo, Yc] = R.useState(!1), ol = R.useRef(!1), [Fo, gf] = R.useState(null), [ps, il] = R.useState(null), yf = R.useRef(null), vs = q !== null;
   R.useEffect(() => {
     if (!vs) return;
     const _ = document.activeElement;
-    return gf.current = _ instanceof HTMLElement && _ !== document.body ? _ : null, () => {
-      const L = gf.current;
-      gf.current = null, L && (L.isConnected ? L : document.querySelector("[data-spd-bag]"))?.focus({ preventScroll: !0 });
+    return yf.current = _ instanceof HTMLElement && _ !== document.body ? _ : null, () => {
+      const L = yf.current;
+      yf.current = null, L && (L.isConnected ? L : document.querySelector("[data-spd-bag]"))?.focus({ preventScroll: !0 });
     };
   }, [vs]);
-  const yf = R.useRef(Fo);
-  yf.current = Fo;
+  const wf = R.useRef(Fo);
+  wf.current = Fo;
   const jw = R.useRef(ps);
   jw.current = vs ? null : ps;
-  const Ei = R.useRef(q), Uc = R.useRef(null), Ri = R.useRef(null), Fw = R.useRef(() => !1), Hw = R.useRef(() => !1);
+  const Ei = R.useRef(q), zc = R.useRef(null), Ri = R.useRef(null), Fw = R.useRef(() => !1), Hw = R.useRef(() => !1);
   Ei.current = q, R.useEffect(() => {
-    Uc.current = null;
+    zc.current = null;
   }, [q]);
   const Bw = q?.kind === "kick" ? he : null;
   R.useEffect(() => {
-    k.current?.setTargeting(DY(q, A.current, Bw));
+    k.current?.setTargeting(EY(q, A.current, Bw));
   }, [q, Bw]);
   const Ow = Ra?.phase;
   R.useEffect(() => {
@@ -39878,17 +39887,17 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
   }, [Ow, c]);
   const Ww = R.useRef(jo);
   Ww.current = jo;
-  const wf = R.useRef(Ha);
-  wf.current = Ha;
-  const os = R.useRef(me), Pw = R.useRef(null), [kf, wM] = R.useState(0);
+  const kf = R.useRef(Ha);
+  kf.current = Ha;
+  const os = R.useRef(me), Pw = R.useRef(null), [bf, wM] = R.useState(0);
   os.current = me;
-  const [kM, Gw] = R.useState(!1), qw = R.useRef(0), bf = R.useRef(null), [Ho, xf] = R.useState(() => {
+  const [kM, Gw] = R.useState(!1), qw = R.useRef(0), xf = R.useRef(null), [Ho, vf] = R.useState(() => {
     try {
       return localStorage.getItem("spd_tips_seen") === "1" ? -1 : 0;
     } catch {
       return -1;
     }
-  }), vf = R.useRef(/* @__PURE__ */ new Set()), Vc = R.useRef("fed"), _f = R.useRef(!1), Yw = R.useCallback((_, L) => {
+  }), _f = R.useRef(/* @__PURE__ */ new Set()), Uc = R.useRef("fed"), Sf = R.useRef(!1), Yw = R.useCallback((_, L) => {
     const D = _.heroes[L] ?? _.heroes[_.heroOrder[0]];
     return {
       version: Hh,
@@ -39904,7 +39913,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       turn: _.turnId,
       time: _.time,
       currentDepth: _.currentDepth,
-      floors: Nz(_),
+      floors: jz(_),
       hero: { ...D, gold: _.sharedGold },
       scheduler: _.scheduler,
       identifiedTemplates: _.identifiedTemplates,
@@ -39926,10 +39935,10 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       bounty: _.bounty,
       ..._.abyssalContract ? { abyssalContract: _.abyssalContract, envKills: _.envKills, darkKills: _.darkKills } : {}
     };
-  }, []), Sf = R.useCallback(
+  }, []), If = R.useCallback(
     (_, L) => ({
       pan: (D, W) => k.current?.screenPan(D, W) ?? 0,
-      footSurface: (D, W) => E9(_, E(_.getFloor(), D, W)?.type),
+      footSurface: (D, W) => R9(_, E(_.getFloor(), D, W)?.type),
       isHero: L,
       heroMaxHp: _.state.hero.maxHp,
       heroId: _.state.hero.id,
@@ -39943,19 +39952,19 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       }
     }),
     []
-  ), If = R.useCallback(
+  ), Mf = R.useCallback(
     (_) => {
       if (_.type === "discovery") {
-        const { isNew: L } = Hp(_.entry);
+        const { isNew: L } = Bp(_.entry);
         if (_.readerId && _.readerId === (ze.current ? $e.current?.playerId : A.current?.state.hero.id)) {
           L && x.current?.playDiscovery(!1), fe((D) => D === "none" ? "inscription" : D);
           return;
         }
         if (_.landmark && x.current?.playDiscovery(!0), !L || _.quiet) return;
-        _.landmark || x.current?.playDiscovery(!1), sl.push(_.entry);
+        _.landmark || x.current?.playDiscovery(!1), nl.push(_.entry);
       } else _.type === "lore_found" ? OI(_.loreId) : _.type === "region_enter" && _.chapter && (Tw({ region: _.region, depth: _.depth, subtitle: _.subtitle.startsWith("Region ") ? void 0 : _.subtitle }), window.setTimeout(() => Tw((L) => L && L.depth === _.depth ? null : L), 4600));
     },
-    [sl]
+    [nl]
   ), zw = R.useCallback(
     (_, L = []) => {
       if (os.current.soundCaptions) for (const V of L) {
@@ -39964,10 +39973,10 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       }
       const D = x.current, W = I.current;
       if (!D || !W) return;
-      const Z = Sf(_, (V) => V === _.state.hero.id || !!ze.current?.heroes[V]);
+      const Z = If(_, (V) => V === _.state.hero.id || !!ze.current?.heroes[V]);
       for (const V of L) W.playEventSound(D, V, Z);
     },
-    [Sf]
+    [If]
   ), Bo = R.useCallback(
     (_) => {
       const L = $e.current, D = _.state.stateRevision ?? _.stateRevision ?? _.state.turnId, W = Ot.current.roomCode === _.state.roomCode && Ot.current.seed === _.state.settings.seed;
@@ -39977,23 +39986,23 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
         roomCode: _.state.roomCode,
         seed: _.state.settings.seed,
         rev: D
-      }, Nn.current.packetsReceived += 1, Nn.current.lastRevision = D, Nn.current.lastPacketAt = Date.now(), ze.current = _.state, lo(_.state), Qi() && (window.__spdCoop = {
+      }, Nn.current.packetsReceived += 1, Nn.current.lastRevision = D, Nn.current.lastPacketAt = Date.now(), ze.current = _.state, lo(_.state), Zi() && (window.__spdCoop = {
         state: _.state,
         me: L.playerId,
         // world-direction commands for multiplayer probes (keys follow the camera)
         send: (be) => L.sendCommand(be, { confirm: !0, expectedDepth: _.state.currentDepth, expectedTurnId: ze.current?.turnMode === "combat" ? ze.current.turnId : void 0 })
       });
-      const Z = nh(_.state, L.playerId, Us.current);
+      const Z = th(_.state, L.playerId, Us.current);
       if (!Z || !_.state.heroes[Z]) {
         it();
         return;
       }
       const V = Yw(_.state, Z);
-      let Ne = jc.current;
-      Ne && A.current === Ne ? Ne.loadMirrorState(V) : (Ne = Ms.fromState(V, { preserveFov: !0 }), jc.current = Ne), A.current = Ne, k.current?.applyExternalState(Ne, _.events ?? []), k.current?.setAimRivals(Nc(_.state, Z)), zw(Ne, _.events ?? []);
-      for (const be of _.events ?? []) If(be);
+      let Ne = Nc.current;
+      Ne && A.current === Ne ? Ne.loadMirrorState(V) : (Ne = Ms.fromState(V, { preserveFov: !0 }), Nc.current = Ne), A.current = Ne, k.current?.applyExternalState(Ne, _.events ?? []), k.current?.setAimRivals(Rc(_.state, Z)), zw(Ne, _.events ?? []);
+      for (const be of _.events ?? []) Mf(be);
       const ge = _.state.heroOrder.filter((be) => be !== Z).map((be) => _.state.heroes[be]).filter(Boolean);
-      k.current?.setCoopOverlay(ge, _.state.intents, Pt.current, _.state.currentDepth, _.state.match ? _.state.heroes[L.playerId]?.team ?? 0 : void 0), k.current?.setMatchMarkers(Rz(_.state)), k.current?.setFlameZones(
+      k.current?.setCoopOverlay(ge, _.state.intents, Pt.current, _.state.currentDepth, _.state.match ? _.state.heroes[L.playerId]?.team ?? 0 : void 0), k.current?.setMatchMarkers(Nz(_.state)), k.current?.setFlameZones(
         _.state.floors[_.state.currentDepth]?.width ?? 1,
         _.state.match?.flameView?.dark ?? [],
         _.state.match?.flameView?.warn ?? []
@@ -40029,8 +40038,8 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           H.current && (H.current = !1, uo(null), k.current?.concludeMood(null)), d?.(We);
         else if (!H.current) {
           H.current = !0;
-          const _e = _.state.match, Ze = _e ? _e.winnerTeam === (_.state.heroes[L.playerId]?.team ?? -2) : _.state.status === "victory", Qe = Q9(_.state, L.playerId);
-          uo(Qe), Qe.record && (_n(Ja()), mt(_a())), Cf(Ze, _.state.match ? void 0 : _.state.ending), h?.({
+          const _e = _.state.match, Ze = _e ? _e.winnerTeam === (_.state.heroes[L.playerId]?.team ?? -2) : _.state.status === "victory", Qe = J9(_.state, L.playerId);
+          uo(Qe), Qe.record && (_n(Ja()), mt(_a())), Af(Ze, _.state.match ? void 0 : _.state.ending), h?.({
             ...We,
             outcome: Ze ? "victory" : "dead",
             cause: _e ? _e.endReason : _.state.causeOfDeath,
@@ -40041,11 +40050,11 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       it();
     },
     [Yw, zw, it, d, h]
-  ), Mf = R.useCallback(async () => {
+  ), Tf = R.useCallback(async () => {
     if (!ze.current || !$e.current) return;
     const _ = await $e.current.requestSync();
     _.ok && _.lobby && Ls(_.lobby), _.ok && _.packet && Bo(_.packet);
-  }, [Bo]), Kc = R.useCallback(() => {
+  }, [Bo]), Vc = R.useCallback(() => {
     Ae().then((_) => {
       _.connect(ye, {
         onConnect: () => {
@@ -40055,7 +40064,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           Yt(!1), Nn.current.connected = !1, Ot.current.rev = -1;
         },
         onRejoined: (L) => {
-          const D = uq(ze.current, _.playerId, L);
+          const D = fq(ze.current, _.playerId, L);
           Xe({ text: D, tone: "warn" }), window.setTimeout(() => Xe((W) => W?.text === D ? null : W), 7e3);
         },
         onRejoinError: (L) => {
@@ -40068,10 +40077,10 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           Bo(L), Ht.current && rn(!1), L.state.status === "playing" && fe((D) => D === "coop" ? "none" : D);
         },
         onPing: (L) => {
-          x.current?.playPickup(), Fc((D) => {
+          x.current?.playPickup(), jc((D) => {
             const W = [...D.slice(-10), L], Z = ze.current;
             if (Z) {
-              const V = nh(Z, _.playerId, Us.current), Ne = Z.heroOrder.filter((ge) => ge !== V).map((ge) => Z.heroes[ge]).filter(Boolean);
+              const V = th(Z, _.playerId, Us.current), Ne = Z.heroOrder.filter((ge) => ge !== V).map((ge) => Z.heroes[ge]).filter(Boolean);
               k.current?.setCoopOverlay(Ne, Z.intents, W, Z.currentDepth, Z.match ? Z.heroes[_.playerId]?.team ?? 0 : void 0);
             }
             return W;
@@ -40093,12 +40102,12 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     X === "coop" && Ae();
   }, [X, Ae]), R.useEffect(() => {
     if (!Te || xs.current) return;
-    xs.current = !0, Kc();
+    xs.current = !0, Vc();
     const _ = window.setTimeout(() => {
       ze.current || (rn(!1), fe("coop"), Xe({ text: "The party has not responded. Reconnect from the party lobby.", tone: "warn" }));
     }, w1);
     return () => window.clearTimeout(_);
-  }, [Te, Kc]);
+  }, [Te, Vc]);
   const bM = R.useCallback((_) => {
     $e.current?.takeoverHero(_).then((L) => {
       if (L.ok || !L.error) return;
@@ -40106,15 +40115,15 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       Xe({ text: D, tone: "warn" }), window.setTimeout(() => Xe((W) => W?.text === D ? null : W), 2600);
     });
   }, []);
-  YY(he, $e.current?.playerId, me.aids, (_) => $e.current?.sendCommand(_, { expectedDepth: ze.current?.currentDepth, expectedTurnId: ze.current?.turnId }));
-  const ll = R.useRef(!1), ut = R.useCallback(
+  zY(he, $e.current?.playerId, me.aids, (_) => $e.current?.sendCommand(_, { expectedDepth: ze.current?.currentDepth, expectedTurnId: ze.current?.turnId }));
+  const rl = R.useRef(!1), ut = R.useCallback(
     (_, L) => {
-      Uc.current = null, _.type !== "wait" && (ll.current = !1);
+      zc.current = null, _.type !== "wait" && (rl.current = !1);
       const D = ze.current;
-      if (D && !mG(D, $e.current?.playerId ?? ""))
+      if (D && !gG(D, $e.current?.playerId ?? ""))
         return Promise.resolve({ ok: !1, error: "Spectators cannot perform gameplay actions." });
       if (_.type === "move" && D && !D.match && A.current && !z.current) {
-        const Z = A.current, V = hp(Z.getFloor(), Z.state.hero.x + _.dx, Z.state.hero.y + _.dy);
+        const Z = A.current, V = up(Z.getFloor(), Z.state.hero.x + _.dx, Z.state.hero.y + _.dy);
         if (V && os.current.skipConfirms) _ = { type: "use_station", stationId: V.id };
         else if (V && Z.getStationOffer(V.id))
           return se(V.id), fe("station"), Promise.resolve({ ok: !0 });
@@ -40146,13 +40155,13 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     if (!_) return;
     const L = ze.current, D = L && $e.current ? L.heroes[xo(L, $e.current.playerId)] : _.state.hero;
     if (!D) return;
-    const W = y$(D?.torchStance ?? "bright"), Z = L?.floors[L.currentDepth] ?? _.getFloor(), V = or(Z, { ...D, torchStance: W }), Ne = Ir({ ...D, torchStance: W }, V, !1), ge = `${V ? "Firelight reveals you. " : ""}Most foes notice you within ${Ne} tiles and line of sight.${W === "doused" ? " Doused surprise hits deal extra damage; darkness alone does not guarantee surprise." : ""}`;
+    const W = y$(D?.torchStance ?? "bright"), Z = L?.floors[L.currentDepth] ?? _.getFloor(), V = ar(Z, { ...D, torchStance: W }), Ne = Sr({ ...D, torchStance: W }, V, !1), ge = `${V ? "Firelight reveals you. " : ""}Most foes notice you within ${Ne} tiles and line of sight.${W === "doused" ? " Doused surprise hits deal extra damage; darkness alone does not guarantee surprise." : ""}`;
     ut({ type: "torch_stance", stance: W }, () => _.setTorchStance(W)).then((Ie) => {
       Ie.ok && (Xe({ text: ge, tone: "warn", kind: "torch" }), window.setTimeout(() => Xe((be) => be?.text === ge ? null : be), 4500));
     });
   }, [ut]), Vw = R.useCallback(async () => {
-    if (!ll.current) {
-      ll.current = !0;
+    if (!rl.current) {
+      rl.current = !0;
       try {
         for (let _ = 0; _ < 60; _++) {
           const L = ze.current, D = L && $e.current ? L.heroes[xo(L, $e.current.playerId)] : void 0, W = A.current;
@@ -40161,12 +40170,12 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           if (D.hp >= Z || Zn(D) || W && W.getVisibleEnemies().some((Ie) => !Ie.isAlly)) break;
           const V = D.hp;
           if (!(await ut({ type: "wait" }, () => {
-          })).ok || !ll.current) break;
+          })).ok || !rl.current) break;
           const ge = ze.current?.heroes[xo(ze.current, $e.current.playerId)];
           if (ge && ge.hp < V) break;
         }
       } finally {
-        ll.current = !1;
+        rl.current = !1;
       }
     }
   }, [ut]);
@@ -40190,7 +40199,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
             difficulty: t,
             maxDepth: s,
             bossRush: a,
-            unlocks: tG(),
+            unlocks: nG(),
             roster: c.roster,
             myPlayerId: c.playerId,
             myName: c.playerName,
@@ -40202,7 +40211,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           let D = await L();
           for (let W = 0; W < 2 && !D.ok && /try again|slow down/i.test(D.error ?? ""); W++)
             await new Promise((Z) => window.setTimeout(Z, 1500)), D = await L();
-          !D.ok && !ze.current && (Xu(!0), Xe({ text: `👥 Couldn't join the party: ${D.error ?? "no answer from the server."} Playing solo for now.`, tone: "warn" }), window.setTimeout(() => Xe((W) => W?.tone === "warn" ? null : W), 1e4)), D.ok && D.lobby && Ls(D.lobby), D.ok && D.packet && (Bo(D.packet), fe((W) => W === "coop" ? "none" : W));
+          !D.ok && !ze.current && (Zu(!0), Xe({ text: `👥 Couldn't join the party: ${D.error ?? "no answer from the server."} Playing solo for now.`, tone: "warn" }), window.setTimeout(() => Xe((W) => W?.tone === "warn" ? null : W), 1e4)), D.ok && D.lobby && Ls(D.lobby), D.ok && D.packet && (Bo(D.packet), fe((W) => W === "coop" ? "none" : W));
         },
         onDisconnect: () => {
           Yt(!1), Nn.current.connected = !1, Ot.current.rev = -1;
@@ -40212,13 +40221,13 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           Bo(L), fe((D) => D === "coop" ? "none" : D);
         },
         onOutdated: () => {
-          Xu(!0), ma.current = !0, Xe({ text: I1, tone: "warn" });
+          Zu(!0), ma.current = !0, Xe({ text: I1, tone: "warn" });
         },
         onError: () => {
-          Xu(!0), !ma.current && (ma.current = !0, Xe({ text: "👥 Co-op server unavailable — playing solo for now.", tone: "warn" }), window.setTimeout(() => Xe((L) => L?.tone === "warn" ? null : L), 5e3));
+          Zu(!0), !ma.current && (ma.current = !0, Xe({ text: "👥 Co-op server unavailable — playing solo for now.", tone: "warn" }), window.setTimeout(() => Xe((L) => L?.tone === "warn" ? null : L), 5e3));
         },
         onPing: (L) => {
-          x.current?.playPickup(), Fc((D) => [...D.slice(-10), L]);
+          x.current?.playPickup(), jc((D) => [...D.slice(-10), L]);
         },
         onChat: (L) => {
           x.current?.playUI(), Ds((D) => [...D.slice(-30), L]);
@@ -40227,12 +40236,12 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     }));
   }, [c]), R.useEffect(() => {
     const _ = () => {
-      x.current?.onVisibilityChange(document.hidden), document.visibilityState === "visible" && ze.current && Mf();
+      x.current?.onVisibilityChange(document.hidden), document.visibilityState === "visible" && ze.current && Tf();
     }, L = () => x.current?.unlock();
     return document.addEventListener("visibilitychange", _), window.addEventListener("pointerdown", L, { once: !0, passive: !0 }), window.addEventListener("keydown", L, { once: !0, passive: !0 }), () => {
       document.removeEventListener("visibilitychange", _), window.removeEventListener("pointerdown", L), window.removeEventListener("keydown", L);
     };
-  }, [Mf]), R.useEffect(() => {
+  }, [Tf]), R.useEffect(() => {
     if (!c || he) return;
     const _ = window.setTimeout(() => eM(!0), w1);
     return () => window.clearTimeout(_);
@@ -40278,8 +40287,8 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     const W = (Z) => {
       A.current === _ && (Z && (ji.current = { floor: D.currentDepth, turn: D.turn }), Zw(!Z));
     };
-    await cr(o, D).then(W, () => W(!1));
-  }, [o]), Tf = R.useCallback(async () => {
+    await lr(o, D).then(W, () => W(!1));
+  }, [o]), Cf = R.useCallback(async () => {
     const _ = A.current;
     if (_ && !In.current && ho.current)
       for (let L = _.sealNextFloor(); L; L = _.sealNextFloor()) {
@@ -40289,7 +40298,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     await Es();
   }, [Es]), Qw = R.useRef(Es);
   Qw.current = Es;
-  const cl = R.useCallback(() => {
+  const ll = R.useCallback(() => {
     const _ = Date.now();
     Ni.current || (Ni.current = _);
     const L = _ - Ni.current;
@@ -40297,15 +40306,15 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       if (L >= 5e3) return;
       window.clearTimeout(fo.current);
     }
-    const D = Math.max(550, p7(Xw.current));
+    const D = Math.max(550, m7(Xw.current));
     fo.current = window.setTimeout(() => {
       if (fo.current = null, Kw.current && Date.now() - Ni.current < 5e3) {
-        fo.current = window.setTimeout(() => void Tf(), 350);
+        fo.current = window.setTimeout(() => void Cf(), 350);
         return;
       }
-      Tf();
+      Cf();
     }, D);
-  }, [Tf]);
+  }, [Cf]);
   R.useEffect(() => {
     const _ = () => {
       document.visibilityState === "hidden" && (Lt(), Es());
@@ -40314,7 +40323,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       document.removeEventListener("visibilitychange", _), window.removeEventListener("pagehide", L), Es();
     };
   }, [Es, Lt]);
-  const Cf = R.useCallback((_, L) => {
+  const Af = R.useCallback((_, L) => {
     const D = L ? z6(L, 25).mood : void 0;
     k.current?.concludeMood(_ ? D ?? null : "death"), _ && !D ? (x.current?.playVictorySting(), k.current?.celebrate()) : _ ? (x.current?.playEnding(D), (D === "dawn" || D === "gold") && k.current?.celebrate()) : x.current?.playDefeatSting();
   }, []), zt = R.useCallback(() => {
@@ -40332,103 +40341,103 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       score: _.state.score
     };
     _.checkAchievements();
-    const W = ws(_.state.config), Z = M9(_.state);
+    const W = ws(_.state.config), Z = T9(_.state);
     if (Z !== pt.current || _.state.status !== "playing") {
       pt.current = Z;
-      const V = Nu(_.state);
-      dw(_.state.discoveredEnemies, [..._.state.identifiedTemplates, ...V.items], V), !i && !_.state.config.bossRush && !W && Ru(L.deepestFloor, _.state.visitedRegions);
+      const V = ju(_.state);
+      dw(_.state.discoveredEnemies, [..._.state.identifiedTemplates, ...V.items], V), !i && !_.state.config.bossRush && !W && Nu(L.deepestFloor, _.state.visitedRegions);
     }
     if (_.state.status === "playing")
-      cl(), d?.(D);
+      ll(), d?.(D);
     else if (!H.current) {
       H.current = !0;
-      const V = i ? null : X9(_.state, (Ne) => _.getDisplayName(Ne), uf.current);
-      if (uo(V), Cf(_.state.status === "victory", _.state.ending), dr(o).catch(() => {
+      const V = i ? null : Z9(_.state, (Ne) => _.getDisplayName(Ne), ff.current);
+      if (uo(V), Af(_.state.status === "victory", _.state.ending), cr(o).catch(() => {
       }), W || !V) return;
-      _n(Ja()), mt(_a()), V.record && !V.already && vq({ runId: V.record.id, talents: V.record.talents ?? [], gear: V.record.finalGear ?? [], floorPacing: nf.current, mode: "solo" }), h?.({
+      _n(Ja()), mt(_a()), V.record && !V.already && _q({ runId: V.record.id, talents: V.record.talents ?? [], gear: V.record.finalGear ?? [], floorPacing: sf.current, mode: "solo" }), h?.({
         ...D,
         outcome: _.state.status,
         cause: _.state.causeOfDeath
       });
     }
-  }, [o, d, h, cl, Cf, it]);
+  }, [o, d, h, ll, Af, it]);
   R.useEffect(() => {
     let _ = { seed: e, runId: `${o}:${e}` };
-    !i && fa().settled.includes(_.runId) && (_ = r ? { seed: `${e.split("-")[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, runId: Hd() } : { seed: e, runId: Hd(), entry: "seeded" });
-    let L = a ? { ..._, difficulty: t, heroClass: n, maxDepth: 25, bossRush: !0 } : { ..._, difficulty: t, heroClass: n, maxDepth: zl(s), ...z0(n, e.startsWith("DAILY-") || _.entry === "seeded") };
+    !i && fa().settled.includes(_.runId) && (_ = r ? { seed: `${e.split("-")[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, runId: Fd() } : { seed: e, runId: Fd(), entry: "seeded" });
+    let L = a ? { ..._, difficulty: t, heroClass: n, maxDepth: 25, bossRush: !0 } : { ..._, difficulty: t, heroClass: n, maxDepth: Yl(s), ...z0(n, e.startsWith("DAILY-") || _.entry === "seeded") };
     L = { ...L, ...B0() }, e.startsWith("WEEKLY-") && (L.challenges = t5(e)), !i && !c && (L = { ...L, ...T1(L) });
     const D = new Ms(L);
-    Ad(D), A.current = D, H.current = !1;
+    Cd(D), A.current = D, H.current = !1;
     let W = null;
-    import("./torchworn-chunk-runtime-B2PdS-jx.js").then((Je) => {
+    import("./torchworn-chunk-runtime-hC1I3oeo.js").then((Je) => {
       if (I.current = Je, !V) return;
       const je = new Je.DungeonAudio();
       je.startAmbience(), je.startMusic(), W = je, x.current = je, v((ft) => ft + 1);
-    }), _n(Ja()), P9().then(_n).catch(() => {
-    }), z9() && Xe({ text: "Your journal was written by a newer version of the game. It is shown, but nothing new will be added to it here.", tone: "warn" });
+    }), _n(Ja()), G9().then(_n).catch(() => {
+    }), U9() && Xe({ text: "Your journal was written by a newer version of the game. It is shown, but nothing new will be added to it here.", tone: "warn" });
     const Z = (Je, je, ft) => {
       var _s;
       ji.current = { floor: Je.state.currentDepth, turn: Je.state.turn }, A.current = Je;
       const rt = k.current;
-      rt?.setEngine(Je), rt ? (rt.importTerrainMemory(je), rt.rig.restore(ft)) : b.current = { engine: Je, memory: je, camera: ft }, T.current?.(Je), (_s = Je.state.config).runId ?? (_s.runId = Hd()), ol(!1), it();
+      rt?.setEngine(Je), rt ? (rt.importTerrainMemory(je), rt.rig.restore(ft)) : b.current = { engine: Je, memory: je, camera: ft }, T.current?.(Je), (_s = Je.state.config).runId ?? (_s.runId = Fd()), al(!1), it();
     };
     let V = !0;
-    const Ne = i && Qi();
+    const Ne = i && Zi();
     Ue(Ne);
-    const ge = Ne ? null : Rp(o);
-    ho.current = Ne, Sn(null), Uu(null), Ku(null);
+    const ge = Ne ? null : Np(o);
+    ho.current = Ne, Sn(null), Vu(null), Xu(null);
     let Ie = 0;
     const be = () => {
       Ie = window.setTimeout(() => {
         Ie = window.setTimeout(() => V && Sn({ kind: "slow", mark: ge }), 1500);
-      }, KY);
+      }, XY);
     };
     let We = null;
-    !Ne && !c && (We = cG(o, async () => {
-      Lt(), await Qw.current(), ho.current = !1, Ue(!1), Sn({ kind: "lost", mark: Rp(o) });
+    !Ne && !c && (We = dG(o, async () => {
+      Lt(), await Qw.current(), ho.current = !1, Ue(!1), Sn({ kind: "lost", mark: Np(o) });
     })), Ne ? D.debugLoadTestMap(1) : (async () => {
       if (We && !await We.first) {
-        if (!V || (Yu.current || (Sn({ kind: "other", mark: ge }), await new Promise((rt) => {
-          Oc.current = rt;
+        if (!V || (zu.current || (Sn({ kind: "other", mark: ge }), await new Promise((rt) => {
+          Bc.current = rt;
         })), await We.take(), !V)) return;
         Sn(null);
       }
-      Yu.current = !1, be();
-      const Je = await tg(o);
+      zu.current = !1, be();
+      const Je = await ng(o);
       if (window.clearTimeout(Ie), !Je && ge && V) {
         Sn({ kind: "unread", mark: ge }), await new Promise((rt) => {
-          Oc.current = rt;
-        }), await dr(o);
+          Bc.current = rt;
+        }), await cr(o);
         return;
       }
       if (!Je || !V || A.current !== D) return;
       if (D.state.turn > 0) {
-        if (Je.status !== "playing" || th(Je)) return;
-        const rt = await new Promise((_s) => Uu({ floor: an(Je), turn: Je.turn, use: () => _s(!0), drop: () => _s(!1) }));
-        if (Uu(null), !rt || !V) return;
+        if (Je.status !== "playing" || eh(Je)) return;
+        const rt = await new Promise((_s) => Vu({ floor: an(Je), turn: Je.turn, use: () => _s(!0), drop: () => _s(!1) }));
+        if (Vu(null), !rt || !V) return;
       }
       if (Je.config?.seed !== void 0 && Je.status !== "playing") return;
-      if (th(Je)) {
-        await dr(o);
+      if (eh(Je)) {
+        await cr(o);
         return;
       }
       try {
-        const { visualTerrainMemory: rt, visualCamera: _s, ...Oi } = Je, yl = Ms.fromState(Oi);
-        Ad(yl), Z(yl, rt, _s), ge && sG(ge) && Ku(ge);
+        const { visualTerrainMemory: rt, visualCamera: _s, ...Oi } = Je, gl = Ms.fromState(Oi);
+        Cd(gl), Z(gl, rt, _s), ge && aG(ge) && Xu(ge);
         return;
       } catch (rt) {
         console.warn("[torchworn] saved run could not be restored", rt);
       }
-      const je = await tg(o, !0);
+      const je = await ng(o, !0);
       if (!V || A.current !== D || D.state.turn > 0) return;
       let ft;
-      if (je?.status === "playing" && !th(je))
+      if (je?.status === "playing" && !eh(je))
         try {
           const { visualTerrainMemory: rt, visualCamera: _s, ...Oi } = je;
-          ft = Ms.fromState(Oi), Ad(ft);
+          ft = Ms.fromState(Oi), Cd(ft);
         } catch {
         }
-      ft && window.confirm(`The latest checkpoint could not load. Restore floor ${ft.state.currentDepth}, turn ${ft.state.turn}?`) ? (await M0(o, Je), V && A.current === D && D.state.turn === 0 && (Z(ft, je.visualTerrainMemory), cl())) : (Xe({ text: "The latest checkpoint could not load. A new run has started.", tone: "danger" }), await M0(o, Je));
+      ft && window.confirm(`The latest checkpoint could not load. Restore floor ${ft.state.currentDepth}, turn ${ft.state.turn}?`) ? (await M0(o, Je), V && A.current === D && D.state.turn === 0 && (Z(ft, je.visualTerrainMemory), ll())) : (Xe({ text: "The latest checkpoint could not load. A new run has started.", tone: "danger" }), await M0(o, Je));
     })().catch(() => {
     }).finally(() => {
       window.clearTimeout(Ie), V && (ho.current = !0, Sn(null), Ue(!0));
@@ -40438,36 +40447,36 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
         const ft = s1(je, Je.state);
         ft && a1(ft);
       }
-      if (x.current && I.current && I.current.playEventSound(x.current, je, Sf(Je, (ft) => ft === Je.state.hero.id || ft === "hero")), je.type === "legacy_met" && !In.current && U9((ft) => {
+      if (x.current && I.current && I.current.playEventSound(x.current, je, If(Je, (ft) => ft === Je.state.hero.id || ft === "hero")), je.type === "legacy_met" && !In.current && V9((ft) => {
         ft.met.includes(je.id) || ft.met.push(je.id);
       }), je.type === "achievement") {
         if (In.current) return;
         if (!_a().includes(je.id)) {
-          mt(hw([je.id])), uf.current.push(je.id);
-          const ft = k7.find((rt) => rt.id === je.id);
+          mt(hw([je.id])), ff.current.push(je.id);
+          const ft = b7.find((rt) => rt.id === je.id);
           ft && Xe({ text: `${ft.icon} Badge earned: ${ft.name}. ${ft.desc}`, tone: "warn" });
         }
       } else if (je.type === "item_pickup") {
         const ft = os.current;
         if (!ft.reduceMotion && ft.animMode !== "instant" && !/^Bounty:/.test(je.itemName)) {
           const rt = k.current?.screenPoint(je.x, je.y) ?? null;
-          je.gold ? gG(rt, je.hoard ? 5 : 1) : x5(rt);
+          je.gold ? yG(rt, je.hoard ? 5 : 1) : x5(rt);
         }
       } else if (je.type === "pack_full")
         Pw.current !== je.itemId && (Pw.current = je.itemId);
       else if (je.type === "level_up")
-        qc(!1);
+        Gc(!1);
       else if (je.type === "floor_changed" || je.type === "death")
-        Ju(null), Pc(!1);
+        ef(null), Wc(!1);
       else if (je.type === "region_enter" && je.chapter)
-        If(je);
+        Mf(je);
       else if (je.type === "region_enter") {
         const ft = { title: je.title, subtitle: je.subtitle };
-        nl(ft), window.setTimeout(() => nl((rt) => rt === ft ? null : rt), 2800);
+        tl(ft), window.setTimeout(() => tl((rt) => rt === ft ? null : rt), 2800);
       } else if (je.type === "merchant_met") {
         const ft = { title: je.title, subtitle: je.subtitle };
-        nl(ft), window.setTimeout(() => nl((rt) => rt === ft ? null : rt), 2800);
-      } else je.type === "discovery" ? If(je) : je.type === "state_updated" ? it() : je.type === "station_prompt" ? (se(je.stationId), fe("station")) : je.type === "challenge_prompt" && (ie(je.challengeId), fe("challenge"));
+        tl(ft), window.setTimeout(() => tl((rt) => rt === ft ? null : rt), 2800);
+      } else je.type === "discovery" ? Mf(je) : je.type === "state_updated" ? it() : je.type === "station_prompt" ? (se(je.stationId), fe("station")) : je.type === "challenge_prompt" && (ie(je.challengeId), fe("challenge"));
     });
     let Ze;
     T.current = (Je) => {
@@ -40489,13 +40498,13 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       wn(), jn = !0;
       const Je = Date.now();
       if (sn || (sn = Je), Je - sn > Ut) {
-        Yc({ retryAt: 0, gaveUp: !0 });
+        qc({ retryAt: 0, gaveUp: !0 });
         return;
       }
       const je = gn[Math.min(yn, gn.length - 1)] * 1e3;
-      yn++, Yc({ retryAt: Je + je, gaveUp: !1 }), window.clearTimeout(It), !(typeof document < "u" && document.hidden) && (It = window.setTimeout(() => Rs(!0), je));
+      yn++, qc({ retryAt: Je + je, gaveUp: !1 }), window.clearTimeout(It), !(typeof document < "u" && document.hidden) && (It = window.setTimeout(() => Rs(!0), je));
     };
-    cf.current = () => {
+    df.current = () => {
       V && (window.clearTimeout(It), Qe.length = 0, sn = Date.now(), yn = 0, Rs(!0));
     };
     const Zs = () => {
@@ -40504,12 +40513,12 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     typeof document < "u" && document.addEventListener("visibilitychange", Zs);
     const rs = () => {
       const Je = sn !== 0 || jn;
-      sn = 0, yn = 0, jn = !1, Yc(null), (Je || Xs) && (Xs = !1, Xe({ text: Je ? "✅ 3D view is back." : "✅ View rebuilt.", tone: "warn" }), window.setTimeout(() => Xe((je) => je?.text.startsWith("✅") ? null : je), 2500));
+      sn = 0, yn = 0, jn = !1, qc(null), (Je || Xs) && (Xs = !1, Xe({ text: Je ? "✅ 3D view is back." : "✅ View rebuilt.", tone: "warn" }), window.setTimeout(() => Xe((je) => je?.text.startsWith("✅") ? null : je), 2500));
     }, Rs = (Je) => {
       if (V) {
         Xs = !0, wn();
         try {
-          gl(A.current ?? D, Je ? "low" : void 0);
+          ml(A.current ?? D, Je ? "low" : void 0);
         } catch (je) {
           console.error("[torchworn] renderer rebuild failed", je), ba();
           return;
@@ -40520,40 +40529,40 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       const Je = Date.now();
       for (; Qe.length && Je - Qe[0] > 6e4; ) Qe.shift();
       if (Qe.length >= 3) {
-        wn(), jn = !0, Yc({ retryAt: 0, gaveUp: !0 }), Xe({ text: "⚠️ The 3D view keeps failing. Tap Try again or reload: your run is saved.", tone: "warn" });
+        wn(), jn = !0, qc({ retryAt: 0, gaveUp: !0 }), Xe({ text: "⚠️ The 3D view keeps failing. Tap Try again or reload: your run is saved.", tone: "warn" });
         return;
       }
       Qe.push(Je), Qe.length >= 2 && ht((je) => ({ ...je, gfxQuality: "low", gfxSharp: !1, graphicsOverrides: {} })), Xe({ text: "🔧 The view hit a snag. Rebuilding it…", tone: "warn" }), window.clearTimeout(It), It = window.setTimeout(() => Rs(Qe.length >= 2), 400);
     }, Qs = (Je, je, ft) => {
       if (!g.current) return;
-      const rt = os.current, _s = In.current, Oi = _s ? d1(_s.variant) : ft ? {} : rt.graphicsOverrides ?? {}, yl = !_s && !ft && rt.gfxAuto !== !1 && Object.keys(Oi).length === 0 ? xY(rt) : null, XM = _s ? "low" : ft ?? yl?.quality ?? rt.gfxQuality, Js = new Je(g.current, je, {
+      const rt = os.current, _s = In.current, Oi = _s ? d1(_s.variant) : ft ? {} : rt.graphicsOverrides ?? {}, gl = !_s && !ft && rt.gfxAuto !== !1 && Object.keys(Oi).length === 0 ? vY(rt) : null, XM = _s ? "low" : ft ?? gl?.quality ?? rt.gfxQuality, Js = new Je(g.current, je, {
         initialQuality: XM,
         initialOverrides: Oi,
-        initialSharp: yl?.sharp,
+        initialSharp: gl?.sharp,
         onTileHover: (_t, ln) => {
           const On = A.current;
           if (!On || On.state.status !== "playing") return;
           const Ns = On.inspectTile(_t, ln);
-          if (Ju((Pi) => (Pi?.title !== Ns?.title && Pc(!1), Ns)), oM(pq(On.state, _t, ln)), !E(On.getFloor(), _t, ln)?.explored) {
+          if (ef((Pi) => (Pi?.title !== Ns?.title && Wc(!1), Ns)), oM(mq(On.state, _t, ln)), !E(On.getFloor(), _t, ln)?.explored) {
             k.current?.setPreviewPath([]);
             return;
           }
-          const ad = Ba(On, _t, ln);
-          k.current?.setPreviewPath(ad.slice(0, 18));
+          const sd = Ba(On, _t, ln);
+          k.current?.setPreviewPath(sd.slice(0, 18));
         },
         onTileClick: (_t, ln) => {
-          if (wf.current) {
+          if (kf.current) {
             $i(!1);
             return;
           }
-          const On = A.current?.state, Ns = dl.current() && On?.status === "playing" && !Ei.current && !Nl(An.current) ? xa.tap(On, _t, ln) : null;
+          const On = A.current?.state, Ns = cl.current() && On?.status === "playing" && !Ei.current && !Rl(An.current) ? xa.tap(On, _t, ln) : null;
           Oa.current(_t, ln), Ns && window.setTimeout(() => {
             const Wi = A.current?.state;
-            Wi === On && Wi && xa.tapped(Ns, Wi, $.current !== null || !!Nl(An.current));
+            Wi === On && Wi && xa.tapped(Ns, Wi, $.current !== null || !!Rl(An.current));
           }, 350);
         },
         onTapNowhere: () => {
-          $i(!1), dl.current() && !Nl(An.current) && (xa.count("taps"), xa.count("deadTaps"));
+          $i(!1), cl.current() && !Rl(An.current) && (xa.count("taps"), xa.count("deadTaps"));
         },
         onAmbientCue: (_t, ln, On) => {
           const Ns = x.current;
@@ -40566,16 +40575,16 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
         },
         onFloatersUpdate: (_t) => dt.current?.emit(_t),
         onContextLost: (_t) => {
-          ht((ln) => ({ ...ln, gfxQuality: "low", gfxSharp: !1, graphicsOverrides: {}, viewLost: In.current ? ln.viewLost : bY(ln.viewLost, _t) })), Xe({ text: "⚠️ Graphics paused by the device. Restoring the view…", tone: "warn" });
+          ht((ln) => ({ ...ln, gfxQuality: "low", gfxSharp: !1, graphicsOverrides: {}, viewLost: In.current ? ln.viewLost : xY(ln.viewLost, _t) })), Xe({ text: "⚠️ Graphics paused by the device. Restoring the view…", tone: "warn" });
         },
         onContextRestored: () => {
-          al(k.current, os.current.gfxQuality, os.current.graphicsOverrides ?? {}), Xe({ text: "✅ Graphics restored.", tone: "warn" }), window.setTimeout(() => Xe((_t) => _t?.text.includes("Graphics restored") ? null : _t), 3e3);
+          sl(k.current, os.current.gfxQuality, os.current.graphicsOverrides ?? {}), Xe({ text: "✅ Graphics restored.", tone: "warn" }), window.setTimeout(() => Xe((_t) => _t?.text.includes("Graphics restored") ? null : _t), 3e3);
         },
         onAutoQualityChange: (_t, ln, On, Ns, Wi) => {
           if (ht((Pi) => ({ ...Pi, gfxQuality: _t, gfxSharp: Ns, graphicsOverrides: {} })), On === "start") return;
-          const ad = `${_t[0].toUpperCase()}${_t.slice(1)}${Ns ? ", sharper" : Wi ? ", softer" : ""}`;
+          const sd = `${_t[0].toUpperCase()}${_t.slice(1)}${Ns ? ", sharper" : Wi ? ", softer" : ""}`;
           Xe({
-            text: On === "up" ? `⚙️ Graphics raised to ${ad}: a steady ${ln} pictures a second.` : `⚙️ Graphics lowered to ${ad}, to keep play smooth.`,
+            text: On === "up" ? `⚙️ Graphics raised to ${sd}: a steady ${ln} pictures a second.` : `⚙️ Graphics lowered to ${sd}, to keep play smooth.`,
             tone: "warn"
           }), window.setTimeout(() => Xe((Pi) => /Graphics (raised|lowered) to/.test(Pi?.text ?? "") ? null : Pi), 4500);
         },
@@ -40584,14 +40593,14 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
         },
         onRenderCrash: Kt
       });
-      k.current = Js, b.current?.engine === je && (Js.importTerrainMemory(b.current.memory), Js.rig.restore(b.current.camera), b.current = null), al(Js, ft ?? rt.gfxQuality, ft ? {} : rt.graphicsOverrides ?? {}), Js.setAnimationSpeed(rt.animMode === "instant" ? 16 : rt.animMode === "fast" ? 2.5 : 1), Js.setReduceMotion(rt.reduceMotion), Js.setCombatFeedback(rt.combatShake !== !1, rt.combatHitStop !== !1, rt.combatParticles !== !1, rt.combatFlashes !== !1, rt.combatParticleIntensity ?? 1), Js.setHeroCloak(L0(rt.heroTint, _a())), Js.setShapeCues(!!rt.shapeCues), Js.setIntentPips(rt.intentPips !== !1), Js.setCameraMode(rt.cameraMode ?? "classic"), rs(), wM((_t) => _t + 1);
-    }, gl = (Je, je) => {
+      k.current = Js, b.current?.engine === je && (Js.importTerrainMemory(b.current.memory), Js.rig.restore(b.current.camera), b.current = null), sl(Js, ft ?? rt.gfxQuality, ft ? {} : rt.graphicsOverrides ?? {}), Js.setAnimationSpeed(rt.animMode === "instant" ? 16 : rt.animMode === "fast" ? 2.5 : 1), Js.setReduceMotion(rt.reduceMotion), Js.setCombatFeedback(rt.combatShake !== !1, rt.combatHitStop !== !1, rt.combatParticles !== !1, rt.combatFlashes !== !1, rt.combatParticleIntensity ?? 1), Js.setHeroCloak(L0(rt.heroTint, _a())), Js.setShapeCues(!!rt.shapeCues), Js.setIntentPips(rt.intentPips !== !1), Js.setCameraMode(rt.cameraMode ?? "classic"), rs(), wM((_t) => _t + 1);
+    }, ml = (Je, je) => {
       if (g.current) {
         if (S.current) {
           Qs(S.current, Je, je);
           return;
         }
-        import("./torchworn-chunk-scene-pbXyyGUo.js").then(({ DungeonRenderer: ft }) => {
+        import("./torchworn-chunk-scene-BgtDP1gS.js").then(({ DungeonRenderer: ft }) => {
           if (S.current = ft, !(!V || !g.current || k.current))
             try {
               Qs(ft, A.current ?? Je, je);
@@ -40602,12 +40611,12 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       }
     };
     try {
-      gl(D);
+      ml(D);
     } catch (Je) {
       console.error("[torchworn] renderer initialization failed", Je), ba();
     }
-    return window.__torchwornGpu = () => k.current?.diagSnapshot(), Qi() && (window.__spdDebug = { engine: () => A.current, renderer: () => k.current }), it(), () => {
-      Lt(), V = !1, We?.release(), window.clearTimeout(It), typeof document < "u" && document.removeEventListener("visibilitychange", Zs), cf.current = null, T.current = null, Ze?.(), k.current?.dispose(), k.current = null, W?.dispose(), x.current = null;
+    return window.__torchwornGpu = () => k.current?.diagSnapshot(), Zi() && (window.__spdDebug = { engine: () => A.current, renderer: () => k.current }), it(), () => {
+      Lt(), V = !1, We?.release(), window.clearTimeout(It), typeof document < "u" && document.removeEventListener("visibilitychange", Zs), df.current = null, T.current = null, Ze?.(), k.current?.dispose(), k.current = null, W?.dispose(), x.current = null;
     };
   }, [e, t, o, it, Lt, wa]);
   const po = R.useCallback(
@@ -40653,7 +40662,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
               _e = !0;
               break;
             }
-            const jn = gn.state.hero.hp, Xs = hp(gn.getFloor(), Ut.x, Ut.y), wn = await ut({ type: "move", dx: sn, dy: yn }, () => {
+            const jn = gn.state.hero.hp, Xs = up(gn.getFloor(), Ut.x, Ut.y), wn = await ut({ type: "move", dx: sn, dy: yn }, () => {
             });
             if (Vs.current !== Z) break;
             if (Xs) {
@@ -40707,7 +40716,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
         }
         const Qe = be.state.hero.hp, It = be.moveOrAct(_e, Ze);
         if (zt(), !It) {
-          hp(be.getFloor(), We.x, We.y) || V("the route is blocked."), Lt();
+          up(be.getFloor(), We.x, We.y) || V("the route is blocked."), Lt();
           return;
         }
         const gn = D ? D.run.after(be) ?? (D.prompted() ? { why: "find", text: "" } : null) : null;
@@ -40730,12 +40739,12 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     },
     [Lt, zt, Ct, ut]
   ), Oa = R.useRef(() => {
-  }), Xc = R.useRef(() => {
-  }), Af = R.useRef(() => {
-  }), Jw = R.useRef(""), $f = R.useRef(() => {
+  }), Kc = R.useRef(() => {
+  }), $f = R.useRef(() => {
+  }), Jw = R.useRef(""), Lf = R.useRef(() => {
   }), ek = R.useRef(() => !1), vM = (_) => {
     Lt();
-    const L = dg(_, ze.current);
+    const L = hg(_, ze.current);
     if (!L.length) {
       Un("No foe beside you to kick.");
       return;
@@ -40749,16 +40758,16 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
   }, tk = (_, L, D, W) => {
     const Z = ze.current;
     if (!Z) return !1;
-    const V = jY(_, Z, _.state.hero.id, L, D, W, Uc.current);
-    return Uc.current = V.nextKey, V.warn && Un(V.message), V.warn;
+    const V = FY(_, Z, _.state.hero.id, L, D, W, zc.current);
+    return zc.current = V.nextKey, V.warn && Un(V.message), V.warn;
   }, nk = R.useRef(() => {
   }), sk = (_, L, D, W, Z) => {
     const V = _.getFloor();
     return qn(V, _.state.hero.x, _.state.hero.y, L, D) ? !V.enemies.some((Ne) => Ne.hp > 0 && Ne.x === W && Ne.y === Z && E(V, W, Z)?.visible) : !1;
-  }, Zc = (_, L, D) => {
+  }, Xc = (_, L, D) => {
     E(_.getFloor(), L, D)?.explored && (Xe({ text: "Can't find a way there.", tone: "warn" }), window.setTimeout(() => Xe((W) => W?.text === "Can't find a way there." ? null : W), 2500));
   }, _M = (_) => {
-    const L = RY(_, ze.current, Ei.current, Ri.current);
+    const L = NY(_, ze.current, Ei.current, Ri.current);
     if (L.action === "toast") {
       Un(L.text);
       return;
@@ -40774,7 +40783,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     ze.current ? ut({ type: "weapon_art", tx: L.x, ty: L.y }, () => {
     }) : (_.useWeaponArt(L.x, L.y), zt());
   };
-  nk.current = _M, Af.current = (_, L, D) => {
+  nk.current = _M, $f.current = (_, L, D) => {
     const W = _.state.hero, Z = `${_.state.currentDepth}:${W.x},${W.y}>${L},${D}`, V = Jw.current === Z ? null : K5(_.getFloor(), W.x + L, W.y + D, _.isInShop());
     Jw.current = V ? Z : "", V ? fe(V) : ut({ type: "move", dx: L, dy: D }, () => _.moveOrAct(L, D));
   }, ek.current = (_) => {
@@ -40789,21 +40798,21 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     const ge = Z?.querySelector("[data-interact]");
     if (ge)
       return ge.click(), !0;
-    const Ie = QY(_.getFloor(), L);
+    const Ie = JY(_.getFloor(), L);
     return Ie ? (ut({ type: "move", dx: Ie.dx, dy: Ie.dy }, () => _.moveOrAct(Ie.dx, Ie.dy)), !0) : D === y.StairsDown || D === y.StairsUp ? (ut({ type: "stairs" }, () => _.useStairs()), !0) : !1;
-  }, Xc.current = (_, L, D) => {
-    const W = NY(_, ze.current, Ei.current, L, D);
+  }, Kc.current = (_, L, D) => {
+    const W = jY(_, ze.current, Ei.current, L, D);
     W.action === "aim" ? lt(W.mode) : W.action === "toast" ? Un(W.text) : Oa.current(W.x, W.y);
   }, Fw.current = (_, L) => {
     const D = A.current;
     if (!D || !p1(q, C, G)) return !1;
     const W = D.getFloor();
-    return Ri.current = jG(Ri.current ?? D.state.hero, _, L, W), k.current?.showReticle(Ri.current), !0;
+    return Ri.current = FG(Ri.current ?? D.state.hero, _, L, W), k.current?.showReticle(Ri.current), !0;
   }, Hw.current = () => {
     if (!p1(q, C, G)) return !1;
     const _ = q && "itemId" in q ? A.current?.findHeroItemById(q.itemId) : null, L = Ri.current ?? (U5(_) ? A.current?.state.hero : null);
     return L ? Oa.current(L.x, L.y) : Un("Move the marker onto a tile first."), !0;
-  }, $f.current = (_) => {
+  }, Lf.current = (_) => {
     if (ga.current || $.current !== null) {
       Lt();
       return;
@@ -40812,13 +40821,13 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     const L = () => {
       const _e = ze.current;
       return _e ? Object.values(_e.heroes).filter((Ze) => Ze.id !== A.current?.state.hero.id && !Ze.dead) : [];
-    }, D = _.state.currentDepth, W = new oz(zr.current, _, L), Z = ze.current, V = Z && Object.values(Z.heroes).find((_e) => _e.downed && !_e.dead && _e.id !== _.state.hero.id && (_e.team ?? 0) === (Z.heroes[_.state.hero.id]?.team ?? 0));
-    if (V && !zr.current.noticed.has(`${D}:down:${V.id}`)) {
-      zr.current.noticed.add(`${D}:down:${V.id}`), Un(`${V.name} is down. Press again to explore anyway.`);
+    }, D = _.state.currentDepth, W = new iz(Yr.current, _, L), Z = ze.current, V = Z && Object.values(Z.heroes).find((_e) => _e.downed && !_e.dead && _e.id !== _.state.hero.id && (_e.team ?? 0) === (Z.heroes[_.state.hero.id]?.team ?? 0));
+    if (V && !Yr.current.noticed.has(`${D}:down:${V.id}`)) {
+      Yr.current.noticed.add(`${D}:down:${V.id}`), Un(`${V.name} is down. Press again to explore anyway.`);
       return;
     }
-    const Ne = Rl(An.current), ge = () => {
-      const _e = Rl(An.current);
+    const Ne = El(An.current), ge = () => {
+      const _e = El(An.current);
       return !!_e && _e !== Ne;
     }, Ie = (_e) => {
       Lt(), _e.at && _e.why === "foe" && k.current?.highlightInterruptedTarget(_e.at.x, _e.at.y, "!"), _e.text && Un(_e.text, _e.why === "harm" ? "danger" : "warn");
@@ -40831,13 +40840,13 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           Ie(Ze);
           return;
         }
-        const It = iz(_e.getFloor()), gn = It ? ` Still here: ${It}.` : "";
-        if (Ur === D && We === 0) {
-          const Ut = lz(_e, (sn, yn) => Ba(_e, sn, yn));
+        const It = rz(_e.getFloor()), gn = It ? ` Still here: ${It}.` : "";
+        if (zr === D && We === 0) {
+          const Ut = cz(_e, (sn, yn) => Ba(_e, sn, yn));
           Ut?.length ? po(Ut) : Un(Ut ? "You are at the stairs." : `No way down in sight. Try searching.${gn}`);
           return;
         }
-        Lt(), Bc(D), Un(`Floor explored.${gn} Press again to walk to the stairs.`, "warn", 4500);
+        Lt(), Hc(D), Un(`Floor explored.${gn} Press again to walk to the stairs.`, "warn", 4500);
         return;
       }
       const Qe = Ba(_e, Ze.x, Ze.y);
@@ -40856,15 +40865,15 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
   }, Oa.current = (_, L) => {
     if (Na.current) return;
     const D = A.current;
-    if (!D || !Zu.current || D.state.status !== "playing" || X !== "none") return;
-    if (Lt(), Qu && Ee && !ze.current) {
-      if (Qu.what === "enemy") {
-        import("./torchworn-chunk-TestMapPanel-CItYy9dz.js").then(({ spawnEnemies: ge }) => {
-          ge(D, Zr, _, L), zt(), it();
+    if (!D || !Qu.current || D.state.status !== "playing" || X !== "none") return;
+    if (Lt(), Ju && Ee && !ze.current) {
+      if (Ju.what === "enemy") {
+        import("./torchworn-chunk-TestMapPanel-DpPF2i-h.js").then(({ spawnEnemies: ge }) => {
+          ge(D, Xr, _, L), zt(), it();
         });
         return;
       }
-      D.debugDropItemAt(Zr.item, _, L, Zr.level, Zr.qty), zt(), it();
+      D.debugDropItemAt(Xr.item, _, L, Xr.level, Xr.qty), zt(), it();
       return;
     }
     if (C && ze.current) {
@@ -40883,7 +40892,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     if (!q) {
       const ge = D.getFloor(), Ie = E(ge, _, L), be = ze.current ? Object.values(ze.current.heroes).filter((wn) => !wn.dead && !wn.downed) : [], We = Ie?.explored && Ie.type === y.VaultGate, _e = We && CI(ge, _, L, [D.state.hero, ...be]) !== null;
       if (We && !_e) {
-        Un(Du(ge, _, L));
+        Un(Eu(ge, _, L));
         return;
       }
       const Ze = ge.meeting;
@@ -40901,9 +40910,9 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
         const wn = () => {
           const Kt = A.current?.state.hero;
           if (!Kt || Math.max(Math.abs(Kt.x - _), Math.abs(Kt.y - L)) !== 1) return;
-          const Qs = _ - Kt.x, gl = L - Kt.y;
-          ze.current ? ut({ type: "move", dx: Qs, dy: gl }, () => {
-          }) : (A.current?.moveOrAct(Qs, gl), zt());
+          const Qs = _ - Kt.x, ml = L - Kt.y;
+          ze.current ? ut({ type: "move", dx: Qs, dy: ml }, () => {
+          }) : (A.current?.moveOrAct(Qs, ml), zt());
         }, ba = D.state.hero, Zs = It ?? gn ?? jn, rs = Zs ? [{ x: Zs.fx, y: Zs.fy }] : [-1, 0, 1].flatMap((Kt) => [-1, 0, 1].map((Qs) => ({ x: _ + Qs, y: L + Kt }))).filter((Kt) => (Kt.x !== _ || Kt.y !== L) && (!sn && !yn && !_e || !qn(ge, Kt.x, Kt.y, _ - Kt.x, L - Kt.y)));
         if (rs.some((Kt) => Kt.x === ba.x && Kt.y === ba.y)) {
           wn();
@@ -40915,12 +40924,12 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           const Qs = Ba(D, Kt.x, Kt.y);
           Qs.length > 0 && (Rs.length === 0 || Qs.length < Rs.length) && (Rs = Qs);
         }
-        Rs.length > 0 ? po(Rs, wn) : Zc(D, _, L);
+        Rs.length > 0 ? po(Rs, wn) : Xc(D, _, L);
         return;
       }
     }
     if (!q) {
-      const ge = D.getFloor(), Ie = ZY(ge, _, L, D.state.hero);
+      const ge = D.getFloor(), Ie = QY(ge, _, L, D.state.hero);
       if (Ie) {
         const be = () => {
           const _e = A.current;
@@ -40960,7 +40969,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           return;
         }
         if (tk(D, q, _, L)) return;
-        const It = FY(q, _, L);
+        const It = HY(q, _, L);
         It && ut(It, () => {
         }), lt(null);
         return;
@@ -40972,7 +40981,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
         else {
           const Qe = Ba(D, _, L);
           Qe.length > 0 ? ut({ type: "move", dx: Qe[0].x - Ie.x, dy: Qe[0].y - Ie.y }, () => {
-          }) : Zc(D, _, L);
+          }) : Xc(D, _, L);
         }
         return;
       }
@@ -41004,7 +41013,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       else {
         const Qe = Ba(D, _, L);
         Qe.length > 0 ? ge.turnMode === "exploration" ? po(Qe) : ut({ type: "move", dx: Qe[0].x - Ie.x, dy: Qe[0].y - Ie.y }, () => {
-        }) : Zc(D, _, L);
+        }) : Xc(D, _, L);
       }
       return;
     }
@@ -41014,7 +41023,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
         Un(ge);
         return;
       }
-      HY(D, q, _, L), lt(null), zt();
+      BY(D, q, _, L), lt(null), zt();
       return;
     }
     const W = D.state.hero;
@@ -41026,21 +41035,21 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     const Z = _ - W.x, V = L - W.y;
     if (Math.abs(Z) <= 1 && Math.abs(V) <= 1 && !sk(D, Z, V, _, L)) {
       if (E(D.getFloor(), _, L)?.type === y.Chasm && !W.statuses.some((Ie) => Ie.kind === "levitation")) {
-        sf(!0);
+        af(!0);
         return;
       }
       D.moveOrAct(Z, V), zt();
       return;
     }
     const Ne = D.planPathTo(_, L);
-    Ne.length > 0 ? po(Ne) : Zc(D, _, L);
+    Ne.length > 0 ? po(Ne) : Xc(D, _, L);
   };
-  const [Lf, SM] = R.useState(!1), [Df, IM] = R.useState(45), Ef = R.useCallback(
+  const [Df, SM] = R.useState(!1), [Ef, IM] = R.useState(45), Rf = R.useCallback(
     (_) => {
-      SM(_), _ && (Lt(), $i(!1), fe("none")), k.current?.rig.setPhotoMode(_, Df / 100);
+      SM(_), _ && (Lt(), $i(!1), fe("none")), k.current?.rig.setPhotoMode(_, Ef / 100);
     },
-    [Df, Lt]
-  ), Rf = {
+    [Ef, Lt]
+  ), Nf = {
     stopAutoWalk: Lt,
     setModal: fe,
     rendererRef: k,
@@ -41049,69 +41058,69 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     targetModeRef: Ei,
     engineRef: A,
     coopStateRef: ze,
-    stepRef: Af,
+    stepRef: $f,
     setTargetMode: lt,
     sandboxOpenRef: _w,
     rootRef: An,
     replayOpenRef: Iw,
     photoModeRef: Nw,
     flashToast: Un,
-    aimQuickslotRef: Xc,
-    abandonAskRef: yf,
+    aimQuickslotRef: Kc,
+    abandonAskRef: wf,
     useHereRef: ek,
     titleOpen: zn,
     syncAndSave: zt,
-    setSandboxOpen: ef,
+    setSandboxOpen: tf,
     setReplayOpen: Sw,
-    setAbandonAsk: mf,
-    readyRef: Zu,
+    setAbandonAsk: gf,
+    readyRef: Qu,
     modal: X,
     exploringRef: ga,
-    exploreRef: $f,
+    exploreRef: Lf,
     arrowHeldRef: Kw,
     aimStepRef: Fw,
     aimConfirmRef: Hw,
-    tipOpenRef: il,
+    tipOpenRef: ol,
     startWeaponArtRef: nk,
     startKick: vM,
-    setTipIndex: xf,
-    setPhotoModeOn: Ef,
+    setTipIndex: vf,
+    setPhotoModeOn: Rf,
     setMenuOpen: $i,
-    setMapOpen: zc,
-    setCtxTip: rl,
-    setChasmPrompt: sf,
+    setMapOpen: Yc,
+    setCtxTip: il,
+    setChasmPrompt: af,
     pingMode: C,
     orderMode: G,
-    menuOpenRef: wf,
+    menuOpenRef: kf,
     mapOpenRef: Ww,
     cycleTorch: Uw,
     ctxTipRef: jw,
     coopRest: Vw,
-    levelUpOpenRef: lf,
-    setLevelUpDismissed: qc,
+    levelUpOpenRef: cf,
+    setLevelUpDismissed: Gc,
     chasmPromptRef: Mw,
     autoWalkTimerRef: $
   };
-  OG(Rf), R.useEffect(() => {
+  WG(Nf), R.useEffect(() => {
     const _ = (L) => {
       const D = L.detail > 0 && L.target instanceof Element ? L.target.closest("button") : null;
       D && An.current?.contains(D) && !D.closest('.spd-modal-backdrop, [role="dialog"]') && D.blur();
     };
     return window.addEventListener("click", _), () => window.removeEventListener("click", _);
   }, []);
-  const Nf = R.useRef(null);
+  const jf = R.useRef(null);
   R.useEffect(() => {
-    me.contextTips || rl(null);
+    me.contextTips || il(null);
   }, [me.contextTips]), R.useEffect(() => {
-    if (!mn || zn || vs || !me.contextTips || ps || he || X !== "none" || il.current) return;
+    if (!mn || zn || vs || !me.contextTips || ps || he || X !== "none" || ol.current) return;
     const _ = A.current, L = _?.state;
     if (!_ || !L) return;
-    const D = Qq(L, j5(), Nf.current);
-    D && !xw(D.id) && _.getVisibleEnemies().some((W) => !W.isAlly && W.aiState !== "sleeping") || D && (Yq(D.id), Nf.current = Xq(D.id, L, Nf.current), rl(D));
+    const D = Jq(L, j5(), jf.current);
+    D && !xw(D.id) && _.getVisibleEnemies().some((W) => !W.isAlly && W.aiState !== "sleeping") || D && (zq(D.id), jf.current = Zq(D.id, L, jf.current), il(D));
   }, [P, mn, vs, me.contextTips, ps, he, X]), R.useEffect(() => {
     A.current && (A.current.confirmDangers = !me.skipConfirms);
   }), R.useEffect(() => {
-    w7(me), k.current?.contextLost || al(k.current, me.gfxQuality, me.graphicsOverrides ?? {}), k.current?.setAnimationSpeed(me.animMode === "instant" ? 16 : me.animMode === "fast" ? 2.5 : 1), k.current?.setReduceMotion(me.reduceMotion), k.current?.setCombatFeedback(me.combatShake !== !1, me.combatHitStop !== !1, me.combatParticles !== !1, me.combatFlashes !== !1, me.combatParticleIntensity ?? 1), k.current?.setMindEffects(me.mindEffects ?? "full", !!me.steadyFlame), k.current?.setShapeCues(!!me.shapeCues), k.current?.setIntentPips(me.intentPips !== !1), k.current?.setCameraMode(me.cameraMode ?? "classic"), x.current?.setSettings({
+    k7(me), k.current?.contextLost || sl(k.current, me.gfxQuality, me.graphicsOverrides ?? {}), k.current?.setAnimationSpeed(me.animMode === "instant" ? 16 : me.animMode === "fast" ? 2.5 : 1), k.current?.setReduceMotion(me.reduceMotion), k.current?.setCombatFeedback(me.combatShake !== !1, me.combatHitStop !== !1, me.combatParticles !== !1, me.combatFlashes !== !1, me.combatParticleIntensity ?? 1), k.current?.setMindEffects(me.mindEffects ?? "full", !!me.steadyFlame), k.current?.setShapeCues(!!me.shapeCues), k.current?.setIntentPips(me.intentPips !== !1), k.current?.setCameraMode(me.cameraMode ?? "classic"), x.current?.setSettings({
       muted: ot,
       masterVolume: me.masterVolume ?? 1,
       sfxVolume: me.sfxVolume,
@@ -41121,13 +41130,13 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       accessibilityCuesEnabled: !!me.audioCues,
       unsettlingVolume: me.unsettlingVolume ?? 0.7
     });
-  }, [me, ot, kf, M]);
-  const jf = R.useRef({ floor: null, ids: /* @__PURE__ */ new Set() });
+  }, [me, ot, bf, M]);
+  const Ff = R.useRef({ floor: null, ids: /* @__PURE__ */ new Set() });
   R.useEffect(() => {
     const _ = A.current, L = x.current;
     if (!_ || !L || !mn) return;
-    const D = _.getFloor(), W = _.state.hero, Z = D.groundItems.filter((ge) => !jf.current.ids.has(ge.item.id)), V = `${_.state.config.seed}:${D.depth}`, Ne = jf.current.floor === V;
-    if (jf.current = { floor: V, ids: new Set(D.groundItems.map((ge) => ge.item.id)) }, Ne && Z.length) {
+    const D = _.getFloor(), W = _.state.hero, Z = D.groundItems.filter((ge) => !Ff.current.ids.has(ge.item.id)), V = `${_.state.config.seed}:${D.depth}`, Ne = Ff.current.floor === V;
+    if (Ff.current = { floor: V, ids: new Set(D.groundItems.map((ge) => ge.item.id)) }, Ne && Z.length) {
       const Ie = Z.filter((be) => E(D, be.x, be.y)?.visible).sort((be, We) => ct(gt(We.item)) - ct(gt(be.item)))[0];
       Ie && L.playLootDrop(ct(gt(Ie.item)), k.current?.screenPan(Ie.x, Ie.y) ?? 0, Math.hypot(Ie.x - W.x, Ie.y - W.y));
     }
@@ -41156,13 +41165,13 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
   R.useEffect(() => {
     const _ = A.current;
     if (!_) return;
-    const L = _.getFloor(), D = _.state.hero, W = _.state.status === "playing" ? _Y(L, ak.current) : Uh;
-    ak.current = W, x.current?.setCombatIntensityTier(W.tier), x.current?.setGuardianTheme(W.guardian, W.stage), x.current?.setThemeHint(ze.current?.match ? null : UG(L.depth, _.state.config.maxDepth)), bf.current !== null && D.hp < bf.current && !me.reduceMotion && (Gw(!0), window.clearTimeout(qw.current), qw.current = window.setTimeout(() => Gw(!1), 360)), bf.current = D.hp;
+    const L = _.getFloor(), D = _.state.hero, W = _.state.status === "playing" ? SY(L, ak.current) : Uh;
+    ak.current = W, x.current?.setCombatIntensityTier(W.tier), x.current?.setGuardianTheme(W.guardian, W.stage), x.current?.setThemeHint(ze.current?.match ? null : VG(L.depth, _.state.config.maxDepth)), xf.current !== null && D.hp < xf.current && !me.reduceMotion && (Gw(!0), window.clearTimeout(qw.current), qw.current = window.setTimeout(() => Gw(!1), 360)), xf.current = D.hp;
   }, [P, me.reduceMotion]), R.useEffect(() => {
     Ri.current = null;
   }, [q, C, G]);
-  const dl = R.useRef(() => !1);
-  dl.current = () => !!me.playNotes && !ze.current && !In.current && !i && !zn;
+  const cl = R.useRef(() => !1);
+  cl.current = () => !!me.playNotes && !ze.current && !In.current && !i && !zn;
   const ok = R.useRef(() => !1);
   ok.current = () => !In.current && !i && !zn, R.useEffect(() => {
     let L = Date.now();
@@ -41170,7 +41179,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       L = Date.now();
     }, W = window.setInterval(() => {
       const V = A.current?.state;
-      document.hidden || Date.now() - L > Jq || V?.status !== "playing" || !ok.current() || (rY.add(V, 5e3 / 1e3), dl.current() && (xa.time(V, 5e3 / 1e3), xa.flush()));
+      document.hidden || Date.now() - L > eY || V?.status !== "playing" || !ok.current() || (lY.add(V, 5e3 / 1e3), cl.current() && (xa.time(V, 5e3 / 1e3), xa.flush()));
     }, 5e3), Z = () => xa.flush();
     for (const V of ["pointerdown", "keydown", "wheel"]) window.addEventListener(V, D, { passive: !0, capture: !0 });
     return window.addEventListener("pagehide", Z), () => {
@@ -41181,7 +41190,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
   }, []);
   const ik = Ci ? "chasm" : X === "shrine" || X === "meeting" || X === "challenge" || X === "quest" ? X : null;
   R.useEffect(() => {
-    if (!ik || !dl.current()) return;
+    if (!ik || !cl.current()) return;
     const _ = () => {
       const D = A.current?.state;
       return D ? `${D.turn}|${D.hero.gold}|${D.log[D.log.length - 1]?.text}` : "";
@@ -41190,32 +41199,32 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       _() === L && xa.count("promptsClosed");
     };
   }, [ik]);
-  const [rk, MM] = R.useState(null), Ff = R.useCallback(() => MM(Nl(An.current)), []);
-  R.useEffect(Ff), R.useEffect(() => {
+  const [rk, MM] = R.useState(null), Hf = R.useCallback(() => MM(Rl(An.current)), []);
+  R.useEffect(Hf), R.useEffect(() => {
     if (!An.current) return;
-    const _ = new MutationObserver(Ff);
+    const _ = new MutationObserver(Hf);
     return _.observe(An.current, { childList: !0, subtree: !0 }), () => _.disconnect();
-  }, [Ff]);
+  }, [Hf]);
   const [lk, TM] = R.useState(!1), CM = R.useRef(!1), Oo = X !== "none" || !!Fo || lk && !vs && !!ps || !!rk;
   R.useEffect(() => {
     if (!Oo) return;
     const _ = document.activeElement, L = requestAnimationFrame(() => {
-      const W = Rl(An.current);
-      W && (X === "none" && !yf.current && !ps && !W.contains(document.activeElement) && (W.tabIndex = -1, W.focus({ preventScroll: !0 })), DG(W));
+      const W = El(An.current);
+      W && (X === "none" && !wf.current && !ps && !W.contains(document.activeElement) && (W.tabIndex = -1, W.focus({ preventScroll: !0 })), EG(W));
     }), D = (W) => {
-      const Z = Rl(An.current);
-      Z && !v5(Z) && NG(Z, W);
+      const Z = El(An.current);
+      Z && !v5(Z) && jG(Z, W);
     };
     return window.addEventListener("keydown", D), () => {
       cancelAnimationFrame(L), window.removeEventListener("keydown", D), _ && document.contains(_) && _.focus({ preventScroll: !0 });
     };
   }, [Oo, X, Fo, ps, rk]);
-  const Hf = !!(mn && !zn && !Oo && A.current?.state.status === "playing");
+  const Bf = !!(mn && !zn && !Oo && A.current?.state.status === "playing");
   R.useEffect(() => {
-    Hf && document.activeElement === document.body && An.current?.focus({ preventScroll: !0 });
+    Bf && document.activeElement === document.body && An.current?.focus({ preventScroll: !0 });
   });
   const ck = R.useRef(po);
-  ck.current = po, WG(Rf, CM, TM);
+  ck.current = po, PG(Nf, CM, TM);
   const AM = A.current?.state.log[A.current.state.log.length - 1]?.id ?? 0;
   R.useEffect(() => {
     const _ = () => {
@@ -41230,8 +41239,8 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       const Z = W.enemies.find((Ne) => Ne.isBoss && Ne.hp > 0);
       if (Z) {
         const Ne = E(W, Z.x, Z.y), ge = `${W.depth}:${Z.id}`;
-        if ((Ne?.visible || Z.alerted) && !vf.current.has(ge)) {
-          vf.current.add(ge);
+        if ((Ne?.visible || Z.alerted) && !_f.current.has(ge)) {
+          _f.current.add(ge);
           const We = {
             mire_sovereign: "Blight of the Sunken Cisterns",
             razor_phantom: "Master of the Iron Gaol",
@@ -41239,25 +41248,25 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
             sovereign_auric: "Undying Ruler of the Gilded Underhold",
             vaelor: "Burning Heart of the Ashen Sanctum"
           };
-          el({ name: Z.name, subtitle: We[Z.kind] ?? "Floor Guardian", line: UR[Z.kind] }), x.current?.playBossIntro(Z.kind), window.clearTimeout(tl.current), tl.current = window.setTimeout(() => el(null), 3600);
+          Jr({ name: Z.name, subtitle: We[Z.kind] ?? "Floor Guardian", line: UR[Z.kind] }), x.current?.playBossIntro(Z.kind), window.clearTimeout(el.current), el.current = window.setTimeout(() => Jr(null), 3600);
         }
-        const Ie = Z.bossPhase ?? 1, be = af.current.get(ge);
-        if (af.current.set(ge, Ie), be !== void 0 && Ie > be && Ao(Z.kind) && !ze.current?.match) {
-          const We = Pr(W, Z);
-          el({
+        const Ie = Z.bossPhase ?? 1, be = of.current.get(ge);
+        if (of.current.set(ge, Ie), be !== void 0 && Ie > be && Ao(Z.kind) && !ze.current?.match) {
+          const We = Wr(W, Z);
+          Jr({
             stage: Ey[Ie],
             name: pS(Z.kind, Ie),
             subtitle: Z.name,
             line: We ? `Warded: destroy ${We.label}` : void 0
-          }), window.clearTimeout(tl.current), tl.current = window.setTimeout(() => el(null), 2400);
+          }), window.clearTimeout(el.current), el.current = window.setTimeout(() => Jr(null), 2400);
         }
       }
       const V = D.state.hero;
       if (D.state.status === "playing") {
         const Ne = V.hp > 0 && V.hp / Math.max(1, V.maxHp) <= 0.25;
-        Ne && !_f.current && x.current?.playHeartbeat(), _f.current = Ne;
+        Ne && !Sf.current && x.current?.playHeartbeat(), Sf.current = Ne;
         const ge = kt(V), Ie = ge <= 0 ? "starving" : ge <= Ta ? "hungry" : "fed";
-        Ie !== Vc.current && (Ie === "hungry" && Vc.current === "fed" ? (Xe({ text: "🕯️ Your torch is burning low — pour lamp oil from your bag, or kindle a wall sconce.", tone: "warn" }), window.setTimeout(() => Xe((be) => be?.tone === "warn" ? null : be), 3200)) : Ie === "starving" && (x.current?.playExtinguish(), Xe({ text: "⚠️ Your torch has guttered out — your wounds won't mend in the dark! Refuel now.", tone: "danger" }), window.setTimeout(() => Xe((be) => be?.tone === "danger" ? null : be), 3600)), Vc.current = Ie);
+        Ie !== Uc.current && (Ie === "hungry" && Uc.current === "fed" ? (Xe({ text: "🕯️ Your torch is burning low — pour lamp oil from your bag, or kindle a wall sconce.", tone: "warn" }), window.setTimeout(() => Xe((be) => be?.tone === "warn" ? null : be), 3200)) : Ie === "starving" && (x.current?.playExtinguish(), Xe({ text: "⚠️ Your torch has guttered out — your wounds won't mend in the dark! Refuel now.", tone: "danger" }), window.setTimeout(() => Xe((be) => be?.tone === "danger" ? null : be), 3600)), Uc.current = Ie);
       }
     }
     return () => cancelAnimationFrame(L);
@@ -41268,40 +41277,40 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       _();
       return;
     }
-    mf({ className: on[D.hero.heroClass]?.name ?? "hero", depth: an(D), level: D.hero.level, onOk: _ });
-  }, Bf = he || i ? null : Rp(hr(o)), dk = (_) => `${on[_.heroClass]?.name ?? "Hero"}, floor ${_.floor}, turn ${_.turn}`, LM = async (_) => {
+    gf({ className: on[D.hero.heroClass]?.name ?? "hero", depth: an(D), level: D.hero.level, onOk: _ });
+  }, Of = he || i ? null : Np(dr(o)), dk = (_) => `${on[_.heroClass]?.name ?? "Hero"}, floor ${_.floor}, turn ${_.turn}`, LM = async (_) => {
     const L = A.current;
     if (!L || Ti.current) return;
     Ti.current = !0, Lt();
-    const D = await J9(o, L.exportState());
+    const D = await eG(o, L.exportState());
     if (Ti.current = !1, !D) {
       Xe({ text: "There is no room to set this run aside. Nothing was changed.", tone: "warn" });
       return;
     }
-    qu.current = !0, _(), Xe({ text: "Your other run is set aside. The main menu takes you back to it.", tone: "warn" });
+    Yu.current = !0, _(), Xe({ text: "Your other run is set aside. The main menu takes you back to it.", tone: "warn" });
   }, hk = async () => {
     const _ = A.current;
     if (Ti.current) return;
     Ti.current = !0, Lt(), await Es(), ho.current = !1;
-    const L = _?.state, D = await eG(o, L && L.status === "playing" && L.turn > 0 ? _.exportState() : null);
+    const L = _?.state, D = await tG(o, L && L.status === "playing" && L.turn > 0 ? _.exportState() : null);
     if (Ti.current = !1, !D) {
       ho.current = !0, Xe({ text: "That run could not be brought back. Nothing was changed.", tone: "warn" }), it();
       return;
     }
-    Eo(!1), uo(null), fe("none"), ol(!1), H.current = !1, k.current?.concludeMood(null), ka((W) => W + 1);
+    Eo(!1), uo(null), fe("none"), al(!1), H.current = !1, k.current?.concludeMood(null), ka((W) => W + 1);
   }, uk = (_, L, D, W, Z, V, Ne, ge, Ie) => {
     const be = A.current?.state.config, We = Ie ?? { practice: be?.practice, scenario: be?.scenario, mysteryConsumables: be?.mysteryConsumables, origin: be?.origin, aids: be?.aids }, _e = ws(We);
-    Lt(), A.current && !ze.current && !i && !qu.current && Z9(A.current.state), qu.current = !1, dr(o).catch(() => {
+    Lt(), A.current && !ze.current && !i && !Yu.current && Q9(A.current.state), Yu.current = !1, cr(o).catch(() => {
     });
-    const Ze = _ ?? A.current?.state.hero.heroClass ?? n, Qe = L ?? (be && !fc(be.seed) ? be.challenges : void 0) ?? [], It = W ?? A.current?.state.config.difficulty ?? t, gn = Z ?? A.current?.state.config.ascensionLevel ?? 0, Ut = V ?? A.current?.state.config.maxDepth ?? s, yn = {
-      seed: D ?? I9(() => `${e.split("-")[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, Ja().filter((Xs) => !Xs.party).map((Xs) => Xs.seed), zl(Ut)),
+    const Ze = _ ?? A.current?.state.hero.heroClass ?? n, Qe = L ?? (be && !uc(be.seed) ? be.challenges : void 0) ?? [], It = W ?? A.current?.state.config.difficulty ?? t, gn = Z ?? A.current?.state.config.ascensionLevel ?? 0, Ut = V ?? A.current?.state.config.maxDepth ?? s, yn = {
+      seed: D ?? M9(() => `${e.split("-")[0]}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, Ja().filter((Xs) => !Xs.party).map((Xs) => Xs.seed), Yl(Ut)),
       ...B0(),
-      runId: Hd(),
+      runId: Fd(),
       entry: D && !/^(DAILY|WEEKLY)-/.test(D) ? "seeded" : "random",
       knowsGenre: (D ? We.knowsGenre ?? (D === be?.seed ? be.knowsGenre : !1) : os.current.knowsGenre) || void 0,
       difficulty: It,
       heroClass: Ze,
-      maxDepth: _e || (ge ?? be?.bossRush) ? 25 : We.abyssalStart ? 999 : zl(Ut),
+      maxDepth: _e || (ge ?? be?.bossRush) ? 25 : We.abyssalStart ? 999 : Yl(Ut),
       ...We,
       ...We.abyssalStart ? { endless: !0, abyssalStart: !0 } : {},
       challenges: Qe,
@@ -41313,8 +41322,8 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     };
     _e && (yn.origin = void 0);
     const jn = new Ms({ ...yn, ...T1(yn) });
-    uo(null), ol(!1), uf.current = [], k.current?.concludeMood(null), Ad(jn), ji.current = null, Zw(!1), A.current = jn, T.current?.(jn), cl(), H.current = !1, vf.current.clear(), af.current.clear(), window.clearTimeout(tl.current), Vc.current = "fed", _f.current = !1, el(null), nl(null), qc(!1), Xe(null), k.current?.setEngine(jn), fe("none"), lt(null), it();
-  }, DM = (_, L) => uk(_.heroClass ?? L ?? "warrior", _.challenges, _.seed, _.difficulty, _.ascension, _.maxDepth, _.heroic, _.bossRush, { origin: _.origin, mysteryConsumables: _.mystery || void 0, knowsGenre: !!_.knowsGenre }), Qc = (_, L, D = {}) => {
+    uo(null), al(!1), ff.current = [], k.current?.concludeMood(null), Cd(jn), ji.current = null, Zw(!1), A.current = jn, T.current?.(jn), ll(), H.current = !1, _f.current.clear(), of.current.clear(), window.clearTimeout(el.current), Uc.current = "fed", Sf.current = !1, Jr(null), tl(null), Gc(!1), Xe(null), k.current?.setEngine(jn), fe("none"), lt(null), it();
+  }, DM = (_, L) => uk(_.heroClass ?? L ?? "warrior", _.challenges, _.seed, _.difficulty, _.ascension, _.maxDepth, _.heroic, _.bossRush, { origin: _.origin, mysteryConsumables: _.mystery || void 0, knowsGenre: !!_.knowsGenre }), Zc = (_, L, D = {}) => {
     const W = (() => {
       try {
         return k.current?.diagSnapshot();
@@ -41340,20 +41349,20 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
   }, fk = (_, L) => {
     const D = _.saved.engine.state.hero.heroClass, W = `SOAK-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, Z = new Ms({ seed: W, difficulty: "normal", heroClass: D, maxDepth: 25 });
     Z.debugGodMode = !0, Z.confirmDangers = !1, _.engine = Z, _.steps = L(W, D, "normal", { engine: Z, maxDepth: 25, maxTurns: 1e9, floorTurns: 400 }), _.runs++, A.current = Z, T.current?.(Z), k.current?.setEngine(Z), fe("none"), it();
-  }, Jc = (_) => {
+  }, Qc = (_) => {
     const L = In.current;
     if (L) {
-      if (window.clearInterval(L.timer), document.removeEventListener("webglcontextlost", L.onLost, !0), Qc("end", L, { reason: _, survived: L.lost === 0 }), In.current = null, Qp(null), $w(null), _ !== "replaced") {
+      if (window.clearInterval(L.timer), document.removeEventListener("webglcontextlost", L.onLost, !0), Zc("end", L, { reason: _, survived: L.lost === 0 }), In.current = null, Jp(null), $w(null), _ !== "replaced") {
         const { engine: D, memory: W, camera: Z } = L.saved;
         A.current = D, T.current?.(D);
         const V = k.current;
         V && (V.setEngine(D), W && V.importTerrainMemory(W), Z && V.rig.restore(Z));
       }
-      al(k.current, os.current.gfxQuality, os.current.graphicsOverrides ?? {}), Lw(`${vY.find((D) => D.id === L.variant)?.label}: ${((Date.now() - L.startedAt) / 6e4).toFixed(1)} min, ${L.lost ? `${L.lost} context loss${L.lost > 1 ? "es" : ""} (first at ${L.firstLostMin} min)` : "no context loss"}${_ === "stopped" ? " (stopped early)" : ""}`), it();
+      sl(k.current, os.current.gfxQuality, os.current.graphicsOverrides ?? {}), Lw(`${_Y.find((D) => D.id === L.variant)?.label}: ${((Date.now() - L.startedAt) / 6e4).toFixed(1)} min, ${L.lost ? `${L.lost} context loss${L.lost > 1 ? "es" : ""} (first at ${L.firstLostMin} min)` : "no context loss"}${_ === "stopped" ? " (stopped early)" : ""}`), it();
     }
   }, EM = (_, L) => {
     const D = k.current, W = A.current;
-    !D || !W || In.current || ze.current || W.state.status !== "playing" || import("./torchworn-chunk-balanceBot-D5L-lsuV.js").then(({ botGameSteps: Z }) => {
+    !D || !W || In.current || ze.current || W.state.status !== "playing" || import("./torchworn-chunk-balanceBot-DF4mRWOd.js").then(({ botGameSteps: Z }) => {
       if (In.current || ze.current || A.current !== W || W.state.status !== "playing") return;
       Lt(), Es();
       const V = {
@@ -41372,52 +41381,52 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
         }
       };
       V.onLost = () => {
-        V.lost++, V.firstLostMin || (V.firstLostMin = +((Date.now() - V.startedAt) / 6e4).toFixed(1)), Qc("lost", V);
-      }, In.current = V, Lw(""), Qp(_), fk(V, Z), al(D, "low", {}), document.addEventListener("webglcontextlost", V.onLost, !0), Qc("start", V);
+        V.lost++, V.firstLostMin || (V.firstLostMin = +((Date.now() - V.startedAt) / 6e4).toFixed(1)), Zc("lost", V);
+      }, In.current = V, Lw(""), Jp(_), fk(V, Z), sl(D, "low", {}), document.addEventListener("webglcontextlost", V.onLost, !0), Zc("start", V);
       let Ne = 0;
       V.timer = window.setInterval(() => {
         if (In.current !== V) return;
-        if (A.current !== V.engine) return Jc("replaced");
+        if (A.current !== V.engine) return Qc("replaced");
         const ge = Date.now();
-        if (ge - V.startedAt >= L * 6e4) return Jc("done");
-        if (ge - V.lastReport >= 6e4 && (V.lastReport = ge, Qc("tick", V)), ge - Ne >= 1e3 && (Ne = ge, $w({ variant: _, startedAt: V.startedAt, minutes: L, floor: V.engine.state.currentDepth, runs: V.runs, lost: V.lost })), document.hidden || k.current?.contextLost) return;
+        if (ge - V.startedAt >= L * 6e4) return Qc("done");
+        if (ge - V.lastReport >= 6e4 && (V.lastReport = ge, Zc("tick", V)), ge - Ne >= 1e3 && (Ne = ge, $w({ variant: _, startedAt: V.startedAt, minutes: L, floor: V.engine.state.currentDepth, runs: V.runs, lost: V.lost })), document.hidden || k.current?.contextLost) return;
         const Ie = V.steps?.next();
         (!Ie || Ie.done || V.engine.state.status !== "playing" || V.engine.state.currentDepth >= 24) && fk(V, Z);
       }, 150);
     });
-  }, Re = A.current, we = Re?.state, Le = we?.hero, pk = Re ? dg(Re, he) : [], mk = Le ? on[Le.heroClass] : on.warrior, wt = Re?.getFloor(), Hi = wt?.inscription, Of = $e.current?.playerId ?? "", Wo = xo(he, Of), Po = he ? he.heroes[Wo] : void 0, $n = !!(he && (!Po || Po.dead || Po.eliminated));
+  }, Re = A.current, we = Re?.state, Le = we?.hero, pk = Re ? hg(Re, he) : [], mk = Le ? on[Le.heroClass] : on.warrior, wt = Re?.getFloor(), Hi = wt?.inscription, Wf = $e.current?.playerId ?? "", Wo = xo(he, Wf), Po = he ? he.heroes[Wo] : void 0, $n = !!(he && (!Po || Po.dead || Po.eliminated));
   R.useEffect(() => {
-    Hi?.read && !$n && Hp(Hi.entry), (!Hi?.read || we?.status !== "playing") && fe((_) => _ === "inscription" ? "none" : _);
+    Hi?.read && !$n && Bp(Hi.entry), (!Hi?.read || we?.status !== "playing") && fe((_) => _ === "inscription" ? "none" : _);
   }, [Hi?.entry, Hi?.read, we?.status, $n]);
-  const hl = he ? nh(he, Wo, Us.current) : null, RM = $n && he && hl ? he.heroes[hl]?.playerName ?? "the party" : "", NM = $n && he ? bw(he, Wo) : [], jM = $n && !hl, Wf = R.useRef(/* @__PURE__ */ new Set()), Go = Re && mn && we?.status === "playing" && !q ? Re.groundItemsHere().filter((_) => As(_) && !Qy(Re.state.hero, _) && !Wf.current.has(_.id)) : [], ul = Go.map((_) => _.id).join(","), mo = Gq(Re && mn ? Re : null, zn || X !== "none" || $n || me.findCards === !1), FM = !!(mo.item && Re?.getVisibleEnemies().some((_) => !_.isAlly && _.aiState !== "sleeping")), gk = R.useRef(/* @__PURE__ */ new Set()), yk = R.useCallback(() => {
-    for (const _ of ul.split(",")) _ && gk.current.add(_);
+  const dl = he ? th(he, Wo, Us.current) : null, RM = $n && he && dl ? he.heroes[dl]?.playerName ?? "the party" : "", NM = $n && he ? bw(he, Wo) : [], jM = $n && !dl, Pf = R.useRef(/* @__PURE__ */ new Set()), Go = Re && mn && we?.status === "playing" && !q ? Re.groundItemsHere().filter((_) => As(_) && !Qy(Re.state.hero, _) && !Pf.current.has(_.id)) : [], hl = Go.map((_) => _.id).join(","), mo = qq(Re && mn ? Re : null, zn || X !== "none" || $n || me.findCards === !1), FM = !!(mo.item && Re?.getVisibleEnemies().some((_) => !_.isAlly && _.aiState !== "sleeping")), gk = R.useRef(/* @__PURE__ */ new Set()), yk = R.useCallback(() => {
+    for (const _ of hl.split(",")) _ && gk.current.add(_);
     fe((_) => _ === "swap" ? "none" : _);
-  }, [ul]);
+  }, [hl]);
   R.useEffect(() => {
-    if (!ul || X !== "none" || $n) return;
+    if (!hl || X !== "none" || $n) return;
     const _ = A.current;
-    !_ || $.current !== null || ul.split(",").every((L) => gk.current.has(L)) || _.getVisibleEnemies().some((L) => !L.isAlly && L.aiState !== "sleeping") || fe("swap");
-  }, [ul, X, $n]), Nw.current = Lf;
+    !_ || $.current !== null || hl.split(",").every((L) => gk.current.has(L)) || _.getVisibleEnemies().some((L) => !L.isAlly && L.aiState !== "sleeping") || fe("swap");
+  }, [hl, X, $n]), Nw.current = Df;
   const HM = R.useCallback(() => {
     const _ = A.current?.state, L = k.current;
     if (!_ || !L) return;
     const D = on[_.hero.heroClass]?.name ?? _.hero.heroClass, W = `Torchworn · Seed ${_.config.seed} · Floor ${an(_)} · ${D} Lv ${_.hero.level}`, Z = A.current?.getFloor(), V = L.capturePng(W, me.colorGrade !== !1 && Z ? M1(Z.region, !1) : "none"), Ne = document.createElement("a");
     Ne.href = V, Ne.download = `torchworn-${_.config.seed}-F${an(_)}.png`, document.body.appendChild(Ne), Ne.click(), Ne.remove();
-  }, [me.colorGrade]), fl = wt ? Tn[wt.region] : Tn.sewers, ed = Le ? kt(Le) : 0, BM = Le ? Ve(Le) : "bright", td = he ? Po : Le, Pf = td ? kt(td) : null, wk = td ? Ve(td) : "doused";
+  }, [me.colorGrade]), ul = wt ? Tn[wt.region] : Tn.sewers, Jc = Le ? kt(Le) : 0, BM = Le ? Ve(Le) : "bright", ed = he ? Po : Le, Gf = ed ? kt(ed) : null, wk = ed ? Ve(ed) : "doused";
   R.useEffect(() => {
-    x.current?.setTorchFuel(Pf === null ? null : Pf / hn, wk !== "doused");
-  }, [Pf, wk]);
-  const OM = Le && wt ? `${or(wt, Le) ? "Firelight reveals you as if your torch were bright. " : ""}Most foes notice you within ${Ir(Le, or(wt, Le), !1)} tiles, with line of sight. Doused surprise hits deal extra damage; darkness alone does not guarantee surprise.` : "", WM = Le ? ou(Le) : "fed", is = Le && wt && !he?.match ? { ...wA(Le), value: Math.round(yt(Le)), tier: ca(yt(Le)), look: Eg(wt, Le, he ? Object.values(he.heroes).filter((_) => _.id !== Le.id && !_.dead) : []) } : null, PM = is ? `Sanity ${is.value} of 100, ${is.label}. ${is.look.trend === "falling" ? is.look.grace > 0 ? `Steady for ${is.look.grace} more turn${is.look.grace === 1 ? "" : "s"}, then falling` : `Falling ${Math.abs(is.look.rate).toFixed(1)} a turn` : is.look.trend === "rising" ? `Rising ${is.look.rate.toFixed(1)} a turn` : "Holding"}: ${is.look.reason}.` : "", GM = !!Le?.statuses.some((_) => _.kind === "bleeding"), Gf = !!(we?.status === "playing" && Le && Le.hp > 0 && Le.hp / Math.max(1, Le.maxHp) <= 0.25), kk = we?.status === "dead", Bi = wt?.enemies.find((_) => !_.isBoss || _.hp <= 0 ? !1 : !!(E(wt, _.x, _.y)?.visible || _.alerted)), qM = (() => {
+    x.current?.setTorchFuel(Gf === null ? null : Gf / hn, wk !== "doused");
+  }, [Gf, wk]);
+  const OM = Le && wt ? `${ar(wt, Le) ? "Firelight reveals you as if your torch were bright. " : ""}Most foes notice you within ${Sr(Le, ar(wt, Le), !1)} tiles, with line of sight. Doused surprise hits deal extra damage; darkness alone does not guarantee surprise.` : "", WM = Le ? iu(Le) : "fed", is = Le && wt && !he?.match ? { ...wA(Le), value: Math.round(yt(Le)), tier: ca(yt(Le)), look: Eg(wt, Le, he ? Object.values(he.heroes).filter((_) => _.id !== Le.id && !_.dead) : []) } : null, PM = is ? `Sanity ${is.value} of 100, ${is.label}. ${is.look.trend === "falling" ? is.look.grace > 0 ? `Steady for ${is.look.grace} more turn${is.look.grace === 1 ? "" : "s"}, then falling` : `Falling ${Math.abs(is.look.rate).toFixed(1)} a turn` : is.look.trend === "rising" ? `Rising ${is.look.rate.toFixed(1)} a turn` : "Holding"}: ${is.look.reason}.` : "", GM = !!Le?.statuses.some((_) => _.kind === "bleeding"), qf = !!(we?.status === "playing" && Le && Le.hp > 0 && Le.hp / Math.max(1, Le.maxHp) <= 0.25), kk = we?.status === "dead", Bi = wt?.enemies.find((_) => !_.isBoss || _.hp <= 0 ? !1 : !!(E(wt, _.x, _.y)?.visible || _.alerted)), qM = (() => {
     if (!Le) return null;
     const _ = [
       ...en(Le),
       ...Le.inventory
     ].filter((L) => !!L);
     return _.length === 0 ? null : _.sort((L, D) => D.level * 100 + (D.tier ?? 0) * 40 + D.value - (L.level * 100 + (L.tier ?? 0) * 40 + L.value))[0];
-  })(), bk = Qi(), pl = [
+  })(), bk = Zi(), fl = [
     typeof matchMedia < "u" && matchMedia("(pointer: coarse)").matches ? { title: "Finding your way", body: "Tap a floor tile to walk to it. Explore walks on by itself until there is something to see, decide or fight. Tap to stop it." } : { title: "Finding your way", body: "Click a floor tile, or use WASD or the arrow keys. X explores by itself until there is something to see, decide or fight. Any key stops it." }
   ];
-  R.useEffect(() => An.current ? UY(An.current) : void 0, []), R.useEffect(() => {
+  R.useEffect(() => An.current ? VY(An.current) : void 0, []), R.useEffect(() => {
     const _ = An.current;
     if (!_) return;
     const L = () => {
@@ -41444,57 +41453,57 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     return L.observe(_), Ro.current && L.observe(Ro.current), qo.current && L.observe(qo.current), Di.current = L, () => {
       L.disconnect(), Di.current = null;
     };
-  }, [kf]);
+  }, [bf]);
   const qo = R.useRef(null), YM = R.useCallback((_) => {
     qo.current && qo.current !== _ && Di.current?.unobserve(qo.current), qo.current = _, _ && Di.current?.observe(_);
   }, []), zM = R.useCallback((_) => {
     Ro.current && Ro.current !== _ && Di.current?.unobserve(Ro.current), Ro.current = _, _ && Di.current?.observe(_);
-  }, []), Wa = wq(Ks, No.w, No.h), nd = Wa ? jo : !Ks.mapHidden, xk = (_) => {
-    yq(_), iM(_);
-  }, UM = kq(Ks, me.showDpad, !1), VM = Wa ? 1 : Math.max(1, Math.min(1.22, Math.min(No.w / 1400, No.h / 820))), vk = pf && he?.status === "playing" && !he.match && !c?.spectator && !we?.boonOffer?.length && !j && X === "none" && !Ha && !vs, KM = Math.round(VM * ((me.uiScale || 100) / 100) * 100) / 100;
+  }, []), Wa = kq(Ks, No.w, No.h), td = Wa ? jo : !Ks.mapHidden, xk = (_) => {
+    wq(_), iM(_);
+  }, UM = bq(Ks, me.showDpad, !1), VM = Wa ? 1 : Math.max(1, Math.min(1.22, Math.min(No.w / 1400, No.h / 820))), vk = mf && he?.status === "playing" && !he.match && !c?.spectator && !we?.boonOffer?.length && !j && X === "none" && !Ha && !vs, KM = Math.round(VM * ((me.uiScale || 100) / 100) * 100) / 100;
   R.useEffect(() => {
     if (!we || we.status !== "playing") return;
-    tf.current = bq(tf.current, $5(we));
-    const _ = nf.current;
-    _.some((L) => L.depth === an(we)) || (nf.current = [
+    nf.current = xq(nf.current, $5(we));
+    const _ = sf.current;
+    _.some((L) => L.depth === an(we)) || (sf.current = [
       ..._,
       { depth: an(we), turn: we.turn, hp: we.hero.hp, maxHp: we.hero.maxHp }
     ]);
   }, [we?.turn, we?.currentDepth, we?.status]);
   const _k = () => {
-    xf(-1);
+    vf(-1);
     try {
       localStorage.setItem("spd_tips_seen", "1");
     } catch {
     }
-  }, go = we?.hero.relicOffer?.length ? `${we.currentDepth}:${we.hero.relicOffer.join()}` : "", sd = we?.hero.edgeOffer ? `${we.currentDepth}:${we.hero.edgeOffer.itemId}:${we.hero.edgeOffer.options.join()}` : "";
-  lf.current = !Cw && (Le?.pendingLevelUpChoices?.length ?? 0) > 0 && we?.status === "playing";
-  const ml = AG({
+  }, go = we?.hero.relicOffer?.length ? `${we.currentDepth}:${we.hero.relicOffer.join()}` : "", nd = we?.hero.edgeOffer ? `${we.currentDepth}:${we.hero.edgeOffer.itemId}:${we.hero.edgeOffer.options.join()}` : "";
+  cf.current = !Cw && (Le?.pendingLevelUpChoices?.length ?? 0) > 0 && we?.status === "playing";
+  const pl = $G({
     modal: X,
     titleOpen: !!(mn && zn && !he),
-    sandboxOpen: Qr,
-    replayOpen: Jr,
+    sandboxOpen: Zr,
+    replayOpen: Qr,
     abandonAsk: !!Fo,
     chasmPrompt: Ci,
-    lateRun: !!(mn && zu),
-    showEndModal: !!(hf && !he?.match),
+    lateRun: !!(mn && Uu),
+    showEndModal: !!(uf && !he?.match),
     runStatus: we?.status,
     hasBoonOffer: !!(mn && !zn && we?.status === "playing" && !$n && (we.boonOffer?.length ?? 0) > 0),
     hasRelicOffer: !!(we?.status === "playing" && go && fn !== go),
     hasPrepOffer: !!(we?.status === "playing" && (!go || fn === go) && !we.boonOffer?.length && !j && we.hero.prepOffer),
-    hasEdgeOffer: !!(we?.status === "playing" && (!go || fn === go) && sd && nn !== sd),
+    hasEdgeOffer: !!(we?.status === "playing" && (!go || fn === go) && nd && nn !== nd),
     hasRushDraft: !!(we?.status === "playing" && (!he && (we.rush?.draft.length ?? 0) > 0 || he?.rush && ((he.rush.drafts[$e.current?.playerId ?? ""]?.length ?? 0) > 0 || he.heroOrder.some((_) => (he.rush.drafts[_]?.length ?? 0) > 0 && !he.heroes[_]?.dead)))),
-    hasLevelUpOffer: lf.current,
+    hasLevelUpOffer: cf.current,
     hasCrownOffer: !!(!he && we?.status === "playing" && we.hasAmulet && !we.ascending),
     hasMatchResults: !!(he?.match && he.match.winnerTeam !== null && !Dw),
     hasDescent: !!j,
     hasCacheOffer: we?.status === "playing" && (Le?.abyssalCacheOffer?.length ?? 0) > 0,
-    hasReturnCard: !!(mn && Vu && we?.status === "playing" && !zn)
+    hasReturnCard: !!(mn && Ku && we?.status === "playing" && !zn)
   });
   R.useEffect(() => {
-    k.current?.setModalPaused(ml);
-  }, [ml, kf]), R.useEffect(() => sl.hold(ml), [ml, sl]);
-  const qf = we && Le ? L9(we.runStats?.recentHarm, we.turn, Le.maxHp) : void 0, Yf = Le ? au(Le) : null, Sk = Le && Yf ? Math.round(Math.min(80, Yf) * (ed / Yf) * 100 / hn) : 0, zf = !Le || !Re ? 0 : he ? he.match || he.settings.bossRush ? Le.maxHp : Mc(Re.getFloor(), Le, he.settings.difficulty) : Re.restsTo(), Ik = !Re || !Le || !wt ? { label: "Explore", title: "" } : fg(wt, Le, he ? Object.values(he.heroes).filter((_) => _.id !== Le.id && !_.dead) : []) ? Ur === we?.currentDepth ? { label: "To the stairs", title: "Walk to the stairs down, without taking them (X)" } : { label: "Explore", title: "Walk on until there is something to see, decide or fight (X)" } : { label: "Feel ahead", title: "No light: feel the way a few steps at a time. A flame brings the full Explore back (X)" }, Mk = Re && Le && we ? [
+    k.current?.setModalPaused(pl);
+  }, [pl, bf]), R.useEffect(() => nl.hold(pl), [pl, nl]);
+  const Yf = we && Le ? D9(we.runStats?.recentHarm, we.turn, Le.maxHp) : void 0, zf = Le ? ou(Le) : null, Sk = Le && zf ? Math.round(Math.min(80, zf) * (Jc / zf) * 100 / hn) : 0, Uf = !Le || !Re ? 0 : he ? he.match || he.settings.bossRush ? Le.maxHp : Ic(Re.getFloor(), Le, he.settings.difficulty) : Re.restsTo(), Ik = !Re || !Le || !wt ? { label: "Explore", title: "" } : pg(wt, Le, he ? Object.values(he.heroes).filter((_) => _.id !== Le.id && !_.dead) : []) ? zr === we?.currentDepth ? { label: "To the stairs", title: "Walk to the stairs down, without taking them (X)" } : { label: "Explore", title: "Walk on until there is something to see, decide or fight (X)" } : { label: "Feel ahead", title: "No light: feel the way a few steps at a time. A flame brings the full Explore back (X)" }, Mk = Re && Le && we ? [
     {
       id: "wait",
       label: "Wait",
@@ -41518,7 +41527,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       icon: "explore",
       key: "X",
       title: Ik.title,
-      run: () => $f.current(Re)
+      run: () => Lf.current(Re)
     },
     ...he ? [] : [{
       id: "flare",
@@ -41527,7 +41536,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       key: "",
       title: "Toss a burning flare: lights a spot for 8 turns, draws some foes and scatters others (30 oil)",
       on: q?.kind === "flare",
-      why: ed < Wl ? `A flare takes ${Wl} oil; the torch holds ${Math.round(ed)}.` : void 0,
+      why: Jc < Ol ? `A flare takes ${Ol} oil; the torch holds ${Math.round(Jc)}.` : void 0,
       run: () => lt((_) => _?.kind === "flare" ? null : { kind: "flare" })
     }],
     {
@@ -41535,7 +41544,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       label: "Rest",
       icon: "heart",
       key: "R",
-      title: `Rest until ${zf < Le.maxHp ? `${zf} health (more beside a lit sconce or hearth)` : "healed"} or disturbed, up to 80 turns${Sk ? `. About ${Sk}% of a full torch at most` : ""} (R)`,
+      title: `Rest until ${Uf < Le.maxHp ? `${Uf} health (more beside a lit sconce or hearth)` : "healed"} or disturbed, up to 80 turns${Sk ? `. About ${Sk}% of a full torch at most` : ""} (R)`,
       run: () => {
         he ? Vw() : (Re.restUntilHealed(), zt());
       }
@@ -41546,15 +41555,15 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     {
       ref: An,
       tabIndex: -1,
-      role: Hf ? "application" : void 0,
-      "aria-label": Hf ? "The dungeon. Question mark lists the keys." : void 0,
-      className: `spd-root ${Lf ? "spd-photo" : ""} ${me.reduceMotion ? "spd-reduce-motion" : ""} ${me.largeText ? "spd-large-text" : ""} ${Wa ? "spd-compact" : ""} ${Ks.actionBarMode === "compact" ? "spd-hud-compact" : ""} ${Ks.logCollapsed ? "spd-log-collapsed" : ""} ${jo ? "spd-map-open" : ""} ${Bi && we?.status === "playing" ? "spd-has-boss" : ""} ${Bi?.stageWard ? "spd-boss-warded" : ""} ${Bi?.windup ? "spd-boss-winding" : ""} ${$n ? "spd-spectating" : ""} ${Ks.dockSide === "left" ? "tw-dock-left" : ""}`,
+      role: Bf ? "application" : void 0,
+      "aria-label": Bf ? "The dungeon. Question mark lists the keys." : void 0,
+      className: `spd-root ${Df ? "spd-photo" : ""} ${me.reduceMotion ? "spd-reduce-motion" : ""} ${me.largeText ? "spd-large-text" : ""} ${Wa ? "spd-compact" : ""} ${Ks.actionBarMode === "compact" ? "spd-hud-compact" : ""} ${Ks.logCollapsed ? "spd-log-collapsed" : ""} ${jo ? "spd-map-open" : ""} ${Bi && we?.status === "playing" ? "spd-has-boss" : ""} ${Bi?.stageWard ? "spd-boss-warded" : ""} ${Bi?.windup ? "spd-boss-winding" : ""} ${$n ? "spd-spectating" : ""} ${Ks.dockSide === "left" ? "tw-dock-left" : ""}`,
       style: {
         "--spd-ui-scale": `${(me.uiScale || 100) / 100}`,
         "--spd-hud-zoom": `${KM}`
       },
       "data-session-ready": mn ? "true" : "false",
-      "data-blocking-modal": ml ? "true" : "false",
+      "data-blocking-modal": pl ? "true" : "false",
       children: [
         jM && /* @__PURE__ */ p.jsxs("div", { className: "spd-spectate-private", "data-testid": "spectate-private", role: "status", children: [
           /* @__PURE__ */ p.jsx("strong", { children: "Spectating is limited in this match." }),
@@ -41562,15 +41571,15 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
         ] }),
         !mn && // the saved run is still loading: cover the placeholder run so none of its menus or its floor flash up
         /* @__PURE__ */ p.jsx("div", { className: "spd-resume-veil", "data-testid": "resume-veil", "aria-busy": "true", "aria-live": "polite", children: vt ? /* @__PURE__ */ p.jsx(
-          iG,
+          rG,
           {
             state: vt,
             onUseHere: () => {
-              vt.kind === "lost" ? (Yu.current = !0, ka((_) => _ + 1)) : Oc.current?.();
+              vt.kind === "lost" ? (zu.current = !0, ka((_) => _ + 1)) : Bc.current?.();
             },
             onRetry: () => ka((_) => _ + 1),
             onWithout: () => {
-              Sn(null), vt.kind === "slow" ? Ue(!0) : Oc.current?.();
+              Sn(null), vt.kind === "slow" ? Ue(!0) : Bc.current?.();
             }
           }
         ) : /* @__PURE__ */ p.jsx("span", { className: "spd-resume-veil-text", children: "Returning to the dungeon…" }) }),
@@ -41581,25 +41590,25 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
             className: "spd-viewport",
             style: (() => {
               const _ = [];
-              me.colorGrade !== !1 && wt && _.push(M1(wt.region, Gf));
+              me.colorGrade !== !1 && wt && _.push(M1(wt.region, qf));
               const L = me.brightness ?? 1;
               return Math.abs(L - 1) > 0.01 && _.push(`brightness(${L})`), me.colorVision && me.colorVision !== "off" && _.push(`url(#${V0(me.colorVision)})`), _.length ? { filter: _.join(" ") } : void 0;
             })()
           }
         ),
-        me.colorVision && me.colorVision !== "off" && /* @__PURE__ */ p.jsx("svg", { width: "0", height: "0", style: { position: "absolute" }, "aria-hidden": "true", focusable: "false", children: /* @__PURE__ */ p.jsx("filter", { id: V0(me.colorVision), colorInterpolationFilters: "sRGB", children: /* @__PURE__ */ p.jsx("feColorMatrix", { type: "matrix", values: xG(me.colorVision) }) }) }),
+        me.colorVision && me.colorVision !== "off" && /* @__PURE__ */ p.jsx("svg", { width: "0", height: "0", style: { position: "absolute" }, "aria-hidden": "true", focusable: "false", children: /* @__PURE__ */ p.jsx("filter", { id: V0(me.colorVision), colorInterpolationFilters: "sRGB", children: /* @__PURE__ */ p.jsx("feColorMatrix", { type: "matrix", values: vG(me.colorVision) }) }) }),
         me.announceLog !== !1 && we && !zn && /* @__PURE__ */ p.jsx(
-          lq,
+          cq,
           {
             log: we.log,
-            aside: Ai ? Yp(Ai.text) : ps && me.contextTips ? `${ps.title}: ${ps.body}` : null,
-            now: me.speakTurns && Re && Le && we.status === "playing" ? aq(Le, Re.getFloor(), Re.getVisibleEnemies(), we.currentDepth) : void 0,
+            aside: Ai ? zp(Ai.text) : ps && me.contextTips ? `${ps.title}: ${ps.body}` : null,
+            now: me.speakTurns && Re && Le && we.status === "playing" ? oq(Le, Re.getFloor(), Re.getVisibleEnemies(), we.currentDepth) : void 0,
             maxHp: Le?.maxHp
           }
         ),
-        me.soundCaptions && /* @__PURE__ */ p.jsx(hq, {}),
+        me.soundCaptions && /* @__PURE__ */ p.jsx(uq, {}),
         /* @__PURE__ */ p.jsx("div", { className: "spd-view-vignette", "aria-hidden": "true" }),
-        Lf && /* @__PURE__ */ p.jsxs("div", { className: "spd-photo-bar spd-card", children: [
+        Df && /* @__PURE__ */ p.jsxs("div", { className: "spd-photo-bar spd-card", children: [
           /* @__PURE__ */ p.jsxs("span", { className: "spd-hint-line", style: { display: "inline-flex", alignItems: "center", gap: 6 }, children: [
             /* @__PURE__ */ p.jsx(ke, { name: "photo", size: 16 }),
             " Photo mode: drag to rotate, scroll/pinch to zoom"
@@ -41612,7 +41621,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
                 type: "range",
                 min: 0,
                 max: 100,
-                value: Df,
+                value: Ef,
                 onChange: (_) => {
                   const L = Number(_.target.value);
                   IM(L), k.current?.rig.setPhotoMode(!0, L / 100);
@@ -41624,7 +41633,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
             /* @__PURE__ */ p.jsx(ke, { name: "save", size: 14 }),
             " Save PNG"
           ] }),
-          /* @__PURE__ */ p.jsxs("button", { className: "spd-btn", onClick: () => Ef(!1), children: [
+          /* @__PURE__ */ p.jsxs("button", { className: "spd-btn", onClick: () => Rf(!1), children: [
             /* @__PURE__ */ p.jsx(ke, { name: "close", size: 13 }),
             " Exit"
           ] })
@@ -41637,20 +41646,20 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
             "aria-hidden": "true"
           }
         ),
-        (GM || Gf || kk) && /* @__PURE__ */ p.jsx(
+        (GM || qf || kk) && /* @__PURE__ */ p.jsx(
           "div",
           {
             className: `spd-bleed-vignette ${kk ? "spd-vignette-dead" : ""}`,
             "aria-hidden": "true"
           }
         ),
-        Gc && !Fa && !j && !we?.boonOffer?.length && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(Tz, { region: Gc.region, depth: Gc.depth, subtitle: Gc.subtitle }) }),
-        rf && we?.status === "playing" && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(Cz, { entry: rf, onOpen: () => {
-          sl.taken(), fe(Hi?.entry === rf ? "inscriptionCodex" : "journal");
+        Pc && !Fa && !j && !we?.boonOffer?.length && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(Cz, { region: Pc.region, depth: Pc.depth, subtitle: Pc.subtitle }) }),
+        lf && we?.status === "playing" && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(Az, { entry: lf, onOpen: () => {
+          nl.taken(), fe(Hi?.entry === lf ? "inscriptionCodex" : "journal");
         } }) }),
-        of && !Fa && /* @__PURE__ */ p.jsxs("div", { className: "spd-region-banner", "aria-live": "polite", children: [
-          /* @__PURE__ */ p.jsx("div", { className: "spd-region-banner-title", children: of.title }),
-          /* @__PURE__ */ p.jsx("div", { className: "spd-region-banner-sub", children: of.subtitle })
+        rf && !Fa && /* @__PURE__ */ p.jsxs("div", { className: "spd-region-banner", "aria-live": "polite", children: [
+          /* @__PURE__ */ p.jsx("div", { className: "spd-region-banner-title", children: rf.title }),
+          /* @__PURE__ */ p.jsx("div", { className: "spd-region-banner-sub", children: rf.subtitle })
         ] }),
         Fa && /* @__PURE__ */ p.jsxs("div", { className: "spd-boss-intro", "aria-live": "polite", children: [
           /* @__PURE__ */ p.jsxs("div", { className: "spd-boss-intro-sub", children: [
@@ -41673,7 +41682,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           /* @__PURE__ */ p.jsx("button", { type: "button", className: "spd-btn", onClick: Es, children: "Retry save" })
         ] }),
         !!me.showPerf && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(
-          Sz,
+          Iz,
           {
             show: !!me.showPerf,
             getStats: () => k.current?.getPerfStats() ?? null,
@@ -41692,42 +41701,42 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
               const L = _.exportState(), D = JSON.stringify(L);
               return JSON.stringify({
                 kind: "torchworn-repro",
-                build: Ou,
+                build: Wu,
                 mode: he ? "coop-view" : "solo",
                 at: (/* @__PURE__ */ new Date()).toISOString(),
                 config: L.config,
                 depth: L.currentDepth,
                 turn: L.turn,
-                hash: uY(D),
+                hash: fY(D),
                 log: L.log.slice(-20).map((W) => W.text),
                 state: L
               });
             },
-            soak: { view: df, result: cM, canStart: !he && we?.status === "playing", start: EM, stop: () => Jc("stopped") }
+            soak: { view: hf, result: cM, canStart: !he && we?.status === "playing", start: EM, stop: () => Qc("stopped") }
           }
         ) }),
-        df && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(Iz, { view: df, onStop: () => Jc("stopped") }) }),
-        he && we?.status === "playing" && $e.current && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(Lz, { alerts: he.alerts, myId: $e.current.playerId }) }),
-        Aw && /* @__PURE__ */ p.jsx(D9, { down: Aw, onRetry: () => cf.current?.() }),
-        Ai && we?.status === "playing" && /* @__PURE__ */ p.jsx("div", { role: me.announceLog === !1 ? "status" : void 0, className: `spd-toast spd-toast-${Ai.tone}`, style: Ai.kind === "torch" && Wc?.enemyHp !== void 0 ? { top: "auto", bottom: 120 } : void 0, children: Yp(Ai.text) }),
-        (il.current = !!(mn && !vk && !vs && !zn && me.contextTips && !c?.spectator && we?.status === "playing" && we.currentDepth === 1 && !we.boonOffer?.length && !j && Ho >= 0 && Ho < pl.length && X === "none" && !Ha && !jo)) && /* @__PURE__ */ p.jsxs("div", { className: "spd-tip-card", role: "status", "aria-label": "Tip (Esc closes)", children: [
-          /* @__PURE__ */ p.jsx("div", { className: "spd-tip-head", children: /* @__PURE__ */ p.jsx("strong", { children: pl[Ho].title }) }),
-          /* @__PURE__ */ p.jsx("div", { className: "spd-tip-body", children: pl[Ho].body }),
+        hf && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(Mz, { view: hf, onStop: () => Qc("stopped") }) }),
+        he && we?.status === "playing" && $e.current && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(Dz, { alerts: he.alerts, myId: $e.current.playerId }) }),
+        Aw && /* @__PURE__ */ p.jsx(E9, { down: Aw, onRetry: () => df.current?.() }),
+        Ai && we?.status === "playing" && /* @__PURE__ */ p.jsx("div", { role: me.announceLog === !1 ? "status" : void 0, className: `spd-toast spd-toast-${Ai.tone}`, style: Ai.kind === "torch" && Oc?.enemyHp !== void 0 ? { top: "auto", bottom: 120 } : void 0, children: zp(Ai.text) }),
+        (ol.current = !!(mn && !vk && !vs && !zn && me.contextTips && !c?.spectator && we?.status === "playing" && we.currentDepth === 1 && !we.boonOffer?.length && !j && Ho >= 0 && Ho < fl.length && X === "none" && !Ha && !jo)) && /* @__PURE__ */ p.jsxs("div", { className: "spd-tip-card", role: "status", "aria-label": "Tip (Esc closes)", children: [
+          /* @__PURE__ */ p.jsx("div", { className: "spd-tip-head", children: /* @__PURE__ */ p.jsx("strong", { children: fl[Ho].title }) }),
+          /* @__PURE__ */ p.jsx("div", { className: "spd-tip-body", children: fl[Ho].body }),
           /* @__PURE__ */ p.jsxs("div", { className: "spd-tip-actions", children: [
             /* @__PURE__ */ p.jsx(
               "button",
               {
                 className: "spd-btn spd-btn-accent",
                 onClick: () => {
-                  Ho + 1 >= pl.length ? _k() : xf(Ho + 1);
+                  Ho + 1 >= fl.length ? _k() : vf(Ho + 1);
                 },
-                children: Ho + 1 >= pl.length ? "Got it" : "Next"
+                children: Ho + 1 >= fl.length ? "Got it" : "Next"
               }
             ),
             /* @__PURE__ */ p.jsx("button", { className: "spd-btn", onClick: _k, children: "Skip" })
           ] })
         ] }),
-        lk && (Oo || il.current || vs) && /* @__PURE__ */ p.jsxs("div", { className: "spd-pad-hints", "aria-hidden": "true", children: [
+        lk && (Oo || ol.current || vs) && /* @__PURE__ */ p.jsxs("div", { className: "spd-pad-hints", "aria-hidden": "true", children: [
           /* @__PURE__ */ p.jsxs("span", { children: [
             /* @__PURE__ */ p.jsx("span", { className: "spd-pad-glyph spd-pad-a", children: "A" }),
             vs && !Oo ? "Fire" : "Select"
@@ -41738,42 +41747,42 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           ] }),
           /* @__PURE__ */ p.jsx("span", { children: vs && !Oo ? "Aim" : "Move" })
         ] }),
-        !vs && me.contextTips && ps && !he && !il.current && X === "none" && !Ha && !jo && we?.status === "playing" && /* @__PURE__ */ p.jsxs("div", { className: "spd-tip-card spd-ctx-tip", role: "note", "aria-label": `${ps.title} (Esc closes)`, "data-testid": "context-tip", children: [
+        !vs && me.contextTips && ps && !he && !ol.current && X === "none" && !Ha && !jo && we?.status === "playing" && /* @__PURE__ */ p.jsxs("div", { className: "spd-tip-card spd-ctx-tip", role: "note", "aria-label": `${ps.title} (Esc closes)`, "data-testid": "context-tip", children: [
           /* @__PURE__ */ p.jsx("div", { className: "spd-tip-head", children: /* @__PURE__ */ p.jsx("strong", { children: ps.title }) }),
           /* @__PURE__ */ p.jsx("div", { className: "spd-tip-body", children: ps.body }),
           /* @__PURE__ */ p.jsxs("div", { className: "spd-tip-actions", children: [
-            /* @__PURE__ */ p.jsx("button", { className: "spd-btn spd-btn-accent", onClick: () => rl(null), children: "Got it" }),
+            /* @__PURE__ */ p.jsx("button", { className: "spd-btn spd-btn-accent", onClick: () => il(null), children: "Got it" }),
             /* @__PURE__ */ p.jsx(
               "button",
               {
                 className: "spd-btn",
                 onClick: () => {
-                  rl(null), ht((_) => ({ ..._, contextTips: !1 }));
+                  il(null), ht((_) => ({ ..._, contextTips: !1 }));
                 },
                 children: "No more tips"
               }
             )
           ] })
         ] }),
-        vk && /* @__PURE__ */ p.jsx(GY, { prefs: me, onChange: ht, onDone: () => ht((_) => ({ ..._, easyOffered: !0 })) }),
+        vk && /* @__PURE__ */ p.jsx(qY, { prefs: me, onChange: ht, onDone: () => ht((_) => ({ ..._, easyOffered: !0 })) }),
         /* @__PURE__ */ p.jsx(VO, { bus: dt.current }),
-        Wc && X === "none" && !q && !C && we?.status === "playing" && /* @__PURE__ */ p.jsx(
-          BY,
+        Oc && X === "none" && !q && !C && we?.status === "playing" && /* @__PURE__ */ p.jsx(
+          OY,
           {
-            hoverInfo: Wc,
+            hoverInfo: Oc,
             turnPreview: aM,
             rootSize: No,
             enemyDetailsOpen: rM,
-            onToggleEnemyDetails: () => Pc((_) => !_),
+            onToggleEnemyDetails: () => Wc((_) => !_),
             onDismiss: () => {
-              Ju(null), Pc(!1);
+              ef(null), Wc(!1);
             },
             coopCombat: !!(he && he.turnMode === "combat"),
             hasActiveBoss: !!Bi
           }
         ),
         (he || Ra) && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(
-          Az,
+          $z,
           {
             coopState: he,
             coopLobby: Ra,
@@ -41789,7 +41798,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
             onConfirmCombatIntent: async () => {
               const _ = ze.current, L = $e.current, D = _ && L ? _.intents[xo(_, L.playerId)] : void 0;
               if (!(!_ || !L || !D || D.confirmed)) {
-                Xr(!0);
+                Kr(!0);
                 try {
                   const W = await L.sendCommand(D.command, {
                     ...S1(_, L.playerId),
@@ -41803,7 +41812,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
                     Xe({ text: Z, tone: "warn" }), window.setTimeout(() => Xe((V) => V?.text === Z ? null : V), 2600);
                   }
                 } finally {
-                  Xr(!1);
+                  Kr(!1);
                 }
               }
             },
@@ -41827,11 +41836,11 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           }
         ) }),
         q && Re && /* @__PURE__ */ p.jsx(
-          dz,
+          hz,
           {
             engine: Re,
             kind: q.kind,
-            under: Wc,
+            under: Oc,
             itemId: "itemId" in q ? q.itemId : void 0,
             kicks: pk,
             onKick: (_, L) => Oa.current(_, L),
@@ -41841,20 +41850,20 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
         Re && we && Le && wt && /* @__PURE__ */ p.jsxs("div", { ref: YM, className: "spd-hud-top", children: [
           /* @__PURE__ */ p.jsxs("div", { className: "tw-hud-left", children: [
             /* @__PURE__ */ p.jsx(
-              bz,
+              xz,
               {
                 engine: Re,
                 hero: Le,
                 stance: BM,
-                fuel: ed,
+                fuel: Jc,
                 torchTactics: OM,
-                seen: Le && wt ? mz(Le, or(wt, Le)) : null,
+                seen: Le && wt ? gz(Le, ar(wt, Le)) : null,
                 mind: is,
                 mindText: PM,
                 belly: WM,
-                lowHp: Gf,
-                restTo: zf,
-                statusColor: (_, L) => TG(me.colorVision ?? "off", _, L),
+                lowHp: qf,
+                restTo: Uf,
+                statusColor: (_, L) => CG(me.colorVision ?? "off", _, L),
                 onSheet: () => fe("hero"),
                 onTorch: Uw,
                 onUse: $n ? void 0 : (_) => {
@@ -41865,17 +41874,17 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
               }
             ),
             he && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(
-              $z,
+              Lz,
               {
                 coopState: he,
                 exitPos: wt?.exit,
-                mySeatId: Of,
+                mySeatId: Wf,
                 myCoopId: Wo,
                 myCoopHero: Po,
                 spectating: $n,
-                partyInspectId: Kr,
-                onToggleInspect: (_) => Pu((L) => L === _ ? null : _),
-                onShowMap: () => zc(!0),
+                partyInspectId: Vr,
+                onToggleInspect: (_) => Gu((L) => L === _ ? null : _),
+                onShowMap: () => Yc(!0),
                 onOpenTrade: () => fe("trade"),
                 onLeadHero: bM,
                 isMate: Yh
@@ -41883,17 +41892,17 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
             ) })
           ] }),
           /* @__PURE__ */ p.jsxs("div", { className: "spd-right-col", children: [
-            /* @__PURE__ */ p.jsxs("div", { className: "spd-card spd-floor-badge", title: `${fl.name} · Floor ${an(we)}${ng(me) ? `/${we.config.maxDepth}` : ""}`, children: [
+            /* @__PURE__ */ p.jsxs("div", { className: "spd-card spd-floor-badge", title: `${ul.name} · Floor ${an(we)}${sg(me) ? `/${we.config.maxDepth}` : ""}`, children: [
               /* @__PURE__ */ p.jsxs("span", { className: "spd-floor-name", children: [
-                Px[fl.id] ? /* @__PURE__ */ p.jsx(ke, { name: Px[fl.id], size: 16 }) : fl.icon,
+                Px[ul.id] ? /* @__PURE__ */ p.jsx(ke, { name: Px[ul.id], size: 16 }) : ul.icon,
                 /* @__PURE__ */ p.jsxs("span", { className: "spd-floor-region", children: [
                   " ",
-                  fl.name
+                  ul.name
                 ] })
               ] }),
               /* @__PURE__ */ p.jsxs("span", { className: "spd-floor-num", children: [
                 /* @__PURE__ */ p.jsx("span", { className: "spd-floor-sep", children: " · " }),
-                he?.match?.mode === "crucible" ? "Arena" : he?.match && !Fu[he.match.mode].shows.includes("floors") ? "One floor" : he?.match && he.settings.comp ? `Floor ${we.currentDepth}/${he.settings.comp.floors}` : `Floor ${an(we)}${ng(me) ? `/${we.config.maxDepth}` : ""}`
+                he?.match?.mode === "crucible" ? "Arena" : he?.match && !Hu[he.match.mode].shows.includes("floors") ? "One floor" : he?.match && he.settings.comp ? `Floor ${we.currentDepth}/${he.settings.comp.floors}` : `Floor ${an(we)}${sg(me) ? `/${we.config.maxDepth}` : ""}`
               ] }),
               wt.modifier && /* @__PURE__ */ p.jsxs("span", { style: { color: Bs[wt.modifier].color, fontWeight: 700 }, title: Bs[wt.modifier].desc, children: [
                 Gx[wt.modifier] ? /* @__PURE__ */ p.jsx(ke, { name: Gx[wt.modifier], size: 16 }) : Bs[wt.modifier].icon,
@@ -41915,15 +41924,15 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
                 we.turn
               ] })
             ] }),
-            nd && /* @__PURE__ */ p.jsx("div", { className: "spd-card spd-minimap-wrap", onClick: Wa ? () => zc(!1) : void 0, children: /* @__PURE__ */ p.jsx(
-              TY,
+            td && /* @__PURE__ */ p.jsx("div", { className: "spd-card spd-minimap-wrap", onClick: Wa ? () => Yc(!1) : void 0, children: /* @__PURE__ */ p.jsx(
+              CY,
               {
                 size: Wa ? Math.min(260, Math.round(Math.min(No.w, No.h) * 0.62)) : 150,
                 floor: wt,
                 hero: Le,
-                allies: he ? he.heroOrder.filter((_) => _ !== hl).map((_) => he.heroes[_]).filter(Boolean) : [],
+                allies: he ? he.heroOrder.filter((_) => _ !== dl).map((_) => he.heroes[_]).filter(Boolean) : [],
                 flame: he?.match?.flame ? { dark: he.match.flameView?.dark ?? [], warn: he.match.flameView?.warn ?? [], hearth: { x: he.match.flame.hx, y: he.match.flame.hy } } : void 0,
-                version: `${he?.match?.flame ? `${he.match.flame.step}/${he.match.flame.next}/${he.match.flameView?.dark.length}:` : ""}${we?.turn}:${we?.currentDepth}:${Le.x},${Le.y}:${wt.tiles.length}:${wt.enemies.map((_) => `${_.x},${_.y}`).join(";")}:${he ? he.heroOrder.map((_) => `${he.heroes[_]?.x},${he.heroes[_]?.y}`).join(";") : ""}:${CY(wt)}:${JSON.stringify(wt.mapNotes ?? [])}:${wt.questNpc ? `${wt.questNpc.accepted}${wt.questNpc.completed}${wt.questNpc.rewardClaimed}` : ""}`,
+                version: `${he?.match?.flame ? `${he.match.flame.step}/${he.match.flame.next}/${he.match.flameView?.dark.length}:` : ""}${we?.turn}:${we?.currentDepth}:${Le.x},${Le.y}:${wt.tiles.length}:${wt.enemies.map((_) => `${_.x},${_.y}`).join(";")}:${he ? he.heroOrder.map((_) => `${he.heroes[_]?.x},${he.heroes[_]?.y}`).join(";") : ""}:${AY(wt)}:${JSON.stringify(wt.mapNotes ?? [])}:${wt.questNpc ? `${wt.questNpc.accepted}${wt.questNpc.completed}${wt.questNpc.rewardClaimed}` : ""}`,
                 onNavigate: (_, L) => Oa.current(_, L),
                 onMapNote: he?.match ? void 0 : (_, L, D) => {
                   ut({ type: "map_note", x: _, y: L, label: D }, () => {
@@ -41941,12 +41950,12 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
                 "button",
                 {
                   className: "spd-btn spd-map-toggle",
-                  title: nd ? "Fold the map away" : "Show the map",
+                  title: td ? "Fold the map away" : "Show the map",
                   "aria-label": "Map",
-                  "aria-pressed": nd,
-                  "aria-expanded": nd,
+                  "aria-pressed": td,
+                  "aria-expanded": td,
                   onClick: () => {
-                    Wa ? zc((_) => !_) : xk({ ...Ks, mapHidden: !Ks.mapHidden });
+                    Wa ? Yc((_) => !_) : xk({ ...Ks, mapHidden: !Ks.mapHidden });
                   },
                   children: /* @__PURE__ */ p.jsx(ke, { name: "map" })
                 }
@@ -41986,15 +41995,15 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
             "div",
             {
               ref: w,
-              className: `spd-card spd-log ${Li ? "spd-log-expanded" : qp(we.log) ? "spd-log-offer" : ""}`,
+              className: `spd-card spd-log ${Li ? "spd-log-expanded" : Yp(we.log) ? "spd-log-offer" : ""}`,
               onClick: () => gM((_) => !_),
               title: "Tap for the full event history",
               "aria-expanded": Li,
               children: [
                 Li && /* @__PURE__ */ p.jsx("div", { className: "spd-log-head", children: "Event history · tap to close" }),
-                qf && !Li && !qp(we.log) && /* @__PURE__ */ p.jsx("div", { className: "spd-log-line spd-log-danger", "data-testid": "turn-recap", children: qf }),
-                (Li ? gw(we.log) : qp(we.log) ?? $9(we.log, qf ? 2 : 3)).map((_) => /* @__PURE__ */ p.jsxs("div", { className: `spd-log-line spd-log-${_.tone}`, children: [
-                  Yp(_.text),
+                Yf && !Li && !Yp(we.log) && /* @__PURE__ */ p.jsx("div", { className: "spd-log-line spd-log-danger", "data-testid": "turn-recap", children: Yf }),
+                (Li ? gw(we.log) : Yp(we.log) ?? L9(we.log, Yf ? 2 : 3)).map((_) => /* @__PURE__ */ p.jsxs("div", { className: `spd-log-line spd-log-${_.tone}`, children: [
+                  zp(_.text),
                   _.count > 1 && /* @__PURE__ */ p.jsxs("span", { className: "spd-log-count", children: [
                     " ×",
                     _.count
@@ -42012,11 +42021,11 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
             ] }),
             /* @__PURE__ */ p.jsx("span", { className: "spd-spectate-sub", children: Po ? Po.dead ? "You have fallen. Following the party." : "You are out of this match." : "Watching only. You cannot act." }),
             he && NM.length > 0 && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(
-              Ez,
+              Rz,
               {
                 state: he,
                 viewerId: Wo,
-                selectedId: hl,
+                selectedId: dl,
                 onSelectHero: (_) => {
                   Us.current = _, ze.current && Bo({ state: ze.current, events: [] });
                 }
@@ -42025,26 +42034,26 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           ] }),
           /* @__PURE__ */ p.jsxs("div", { className: "spd-controls", children: [
             /* @__PURE__ */ p.jsx(
-              vz,
+              _z,
               {
-                ...Rf,
+                ...Nf,
                 hero: Le,
                 eng: Re,
                 coopState: he,
                 spectating: $n,
-                mySeatId: Of,
+                mySeatId: Wf,
                 myCoopId: Wo,
                 targetMode: q,
                 relicKey: go,
                 putOff: fn,
-                setPutOff: Wu,
-                edgeKey: sd,
+                setPutOff: Pu,
+                edgeKey: nd,
                 putOffEdge: nn,
-                setPutOffEdge: Hc,
+                setPutOffEdge: Fc,
                 kicks: pk,
                 handleTileClickRef: Oa,
                 setChallengeId: ie,
-                setPartyInspectId: Pu,
+                setPartyInspectId: Gu,
                 warnAboutMates: tk,
                 compactHud: Wa,
                 prefs: me
@@ -42054,7 +42063,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
               /* @__PURE__ */ p.jsxs("div", { className: "spd-action-row tw-dock-main", children: [
                 /* @__PURE__ */ p.jsxs("div", { className: "tw-dock-utility", children: [
                   (() => {
-                    const _ = Tu(Le.inventory), L = qr(Le);
+                    const _ = Cu(Le.inventory), L = Gr(Le);
                     return /* @__PURE__ */ p.jsxs("button", { "data-spd-bag": !0, className: `spd-btn tw-tile tw-tile-bag ${_ >= L ? "spd-bag-full" : ""}`, title: `Backpack · gear bag ${_}/${L}`, "aria-label": `Bag, ${_} of ${L} slots used`, onClick: () => fe("inventory"), children: [
                       /* @__PURE__ */ p.jsx(ke, { name: "bag", size: 22 }),
                       /* @__PURE__ */ p.jsx("span", { className: "spd-btn-label", children: "Bag" }),
@@ -42063,7 +42072,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
                         "/",
                         L
                       ] }),
-                      /* @__PURE__ */ p.jsx("kbd", { className: "spd-keycap", children: qh(Er("inventory", me.keyBindings)[0]) })
+                      /* @__PURE__ */ p.jsx("kbd", { className: "spd-keycap", children: qh(Dr("inventory", me.keyBindings)[0]) })
                     ] });
                   })(),
                   /* @__PURE__ */ p.jsxs("button", { className: "spd-btn tw-tile", title: "More actions", "aria-label": "Menu", "aria-pressed": Ha, "aria-expanded": Ha, onClick: () => $i((_) => !_), children: [
@@ -42099,7 +42108,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
                     " Wait until ready"
                   ] }),
                   /* @__PURE__ */ p.jsxs("button", { className: "spd-btn", onClick: () => fe("hero"), children: [
-                    /* @__PURE__ */ p.jsx(ke, { name: Pm[mk.id] ?? "shield" }),
+                    /* @__PURE__ */ p.jsx(ke, { name: Gm[mk.id] ?? "shield" }),
                     " Character"
                   ] }),
                   /* @__PURE__ */ p.jsxs("button", { className: "spd-btn", onClick: () => fe("journal"), children: [
@@ -42107,13 +42116,13 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
                     " Journal and bestiary"
                   ] }),
                   /* @__PURE__ */ p.jsxs("button", { className: "spd-btn", onClick: () => {
-                    Oe || Kc(), fe("coop");
+                    Oe || Vc(), fe("coop");
                   }, children: [
                     /* @__PURE__ */ p.jsx(ke, { name: "gather" }),
                     " ",
                     he ? `Party of ${he.heroOrder.length}` : "Play together"
                   ] }),
-                  /* @__PURE__ */ p.jsxs("button", { className: "spd-btn", onClick: () => Ef(!0), children: [
+                  /* @__PURE__ */ p.jsxs("button", { className: "spd-btn", onClick: () => Rf(!0), children: [
                     /* @__PURE__ */ p.jsx(ke, { name: "photo" }),
                     " Photo mode"
                   ] }),
@@ -42157,14 +42166,14 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
                       title: `[${L + 1}] ${Z}`,
                       "aria-label": `Quickslot ${L + 1}: ${Z}`,
                       onClick: () => {
-                        W.category === "thrown" ? Xc.current(Re, "throw", W.id) : W.category === "wand" || W.templateId === "mages_staff" ? Xc.current(Re, "zap", W.id) : W.templateId === "scroll_upgrade" || W.templateId === "scroll_identify" ? fe("inventory") : ut(
-                          W.templateId === "cloak_of_shadows" ? { type: "activate_cloak" } : gi(W) && !yg(Le, W.id) ? { type: "equip_item", itemId: W.id } : { type: "use_item", itemId: W.id },
+                        W.category === "thrown" ? Kc.current(Re, "throw", W.id) : W.category === "wand" || W.templateId === "mages_staff" ? Kc.current(Re, "zap", W.id) : W.templateId === "scroll_upgrade" || W.templateId === "scroll_identify" ? fe("inventory") : ut(
+                          W.templateId === "cloak_of_shadows" ? { type: "activate_cloak" } : gi(W) && !wg(Le, W.id) ? { type: "equip_item", itemId: W.id } : { type: "use_item", itemId: W.id },
                           () => Re.useItem(W.id)
                         );
                       },
                       children: [
                         /* @__PURE__ */ p.jsx("span", { className: "spd-qs-key", children: L + 1 }),
-                        /* @__PURE__ */ p.jsx(Bu, { item: W, displayColor: V, size: 26 }),
+                        /* @__PURE__ */ p.jsx(Ou, { item: W, displayColor: V, size: 26 }),
                         /* @__PURE__ */ p.jsx("span", { className: "spd-qs-name", children: Z.replace(/^(?:Potion|Scroll|Wand|Flask|Ration|Ring) of (?:the )?/, "") }),
                         W.quantity > 1 && /* @__PURE__ */ p.jsxs("span", { className: "spd-qs-count", children: [
                           "×",
@@ -42208,7 +42217,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
                     ] }),
                     ne && /* @__PURE__ */ p.jsxs("div", { className: "spd-card spd-comms-pop", role: "group", "aria-label": "Party chat and pings", children: [
                       /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(
-                        Dz,
+                        Ez,
                         {
                           state: he,
                           myId: $e.current.playerId,
@@ -42224,19 +42233,19 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
                           onPersonality: (L, D) => void $e.current?.sendCommand({ type: "bot_personality", botId: L, personality: D })
                         }
                       ) }),
-                      /* @__PURE__ */ p.jsx("div", { className: "spd-ping-row", children: lY.map((L) => /* @__PURE__ */ p.jsxs(
+                      /* @__PURE__ */ p.jsx("div", { className: "spd-ping-row", children: cY.map((L) => /* @__PURE__ */ p.jsxs(
                         "button",
                         {
                           className: `spd-btn spd-ping-btn ${C === L ? "spd-btn-accent" : ""}`,
-                          title: `Ping: ${jd[L].label}`,
-                          "aria-label": `Ping ${jd[L].label}`,
+                          title: `Ping: ${Nd[L].label}`,
+                          "aria-label": `Ping ${Nd[L].label}`,
                           "aria-pressed": C === L,
                           onClick: () => {
                             B(C === L ? null : L), ce(null), oe(!1);
                           },
                           children: [
-                            /* @__PURE__ */ p.jsx("span", { "aria-hidden": "true", children: jd[L].icon }),
-                            /* @__PURE__ */ p.jsx("span", { className: "spd-ping-label", children: jd[L].shortLabel })
+                            /* @__PURE__ */ p.jsx("span", { "aria-hidden": "true", children: Nd[L].icon }),
+                            /* @__PURE__ */ p.jsx("span", { className: "spd-ping-label", children: Nd[L].shortLabel })
                           ]
                         },
                         L
@@ -42251,14 +42260,14 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
                         {
                           className: "spd-chat-form",
                           onSubmit: (L) => {
-                            L.preventDefault(), Mi.trim() && ($e.current?.sendChat(Mi), Gu(""));
+                            L.preventDefault(), Mi.trim() && ($e.current?.sendChat(Mi), qu(""));
                           },
                           children: [
                             /* @__PURE__ */ p.jsx(
                               "input",
                               {
                                 value: Mi,
-                                onChange: (L) => Gu(L.target.value),
+                                onChange: (L) => qu(L.target.value),
                                 placeholder: "Party chat…",
                                 "aria-label": "Party chat message",
                                 className: "spd-btn spd-chat-input",
@@ -42291,21 +42300,21 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           {
             className: "spd-btn",
             onClick: () => {
-              Lt(), Af.current(Re, _, L);
+              Lt(), $f.current(Re, _, L);
             },
             children: D
           },
           `${_},${L}`
         )) }),
         Re && X === "swap" && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(
-          Mz,
+          Tz,
           {
             engine: Re,
-            finds: Re.groundItemsHere().filter((_) => !Wf.current.has(_.id)),
+            finds: Re.groundItemsHere().filter((_) => !Pf.current.has(_.id)),
             onClose: yk,
             onOpenBag: () => fe("inventory"),
             onSwap: (_, L, D = "drop") => {
-              D === "drop" && Wf.current.add(L), fe("none"), ut({ type: "swap_ground", groundItemId: _, dropItemId: L, mode: D }, () => {
+              D === "drop" && Pf.current.add(L), fe("none"), ut({ type: "swap_ground", groundItemId: _, dropItemId: L, mode: D }, () => {
                 Re.swapGroundItem(_, L, D);
               }), zt(), it();
             },
@@ -42348,7 +42357,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           Go.length > 1 ? ` +${Go.length - 1}` : ""
         ] }),
         Re && mo.item && X === "none" && mn && we?.status === "playing" && !zn && !$n && !q && !Ha && !jo && !FM && Go.length === 0 && !j && /* @__PURE__ */ p.jsx(
-          qq,
+          Yq,
           {
             engine: Re,
             item: mo.item,
@@ -42369,41 +42378,41 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           }
         ),
         mn && zn && Re && we && !he && X === "none" && /* @__PURE__ */ p.jsx(
-          OY,
+          WY,
           {
             state: we,
             underWay: we.status === "playing" && we.turn > 0,
             firstTime: !q0(),
-            runs: Rc().runs,
+            runs: Ec().runs,
             endings: Object.keys(fa().endings).length,
             onBegin: () => {
-              x.current?.playUI(), me.aids && !fc(we.config.seed) && A.current?.chooseAids(me.aids) && cl(), pf && ht((_) => ({ ..._, easyOffered: !0 })), ol(!1);
+              x.current?.playUI(), me.aids && !uc(we.config.seed) && A.current?.chooseAids(me.aids) && ll(), mf && ht((_) => ({ ..._, easyOffered: !0 })), al(!1);
             },
-            aside: Bf ? { what: dk(Bf), onBack: () => void hk() } : void 0,
+            aside: Of ? { what: dk(Of), onBack: () => void hk() } : void 0,
             onNewRun: () => fe("classSelect"),
             onJournal: () => {
-              ff(void 0), fe("journal");
+              pf(void 0), fe("journal");
             },
             onRuns: () => {
-              ff("history"), fe("journal");
+              pf("history"), fe("journal");
             },
             onSettings: () => fe("settings"),
-            offer: pf && /* @__PURE__ */ p.jsx(V5, { prefs: me, onChange: ht })
+            offer: mf && /* @__PURE__ */ p.jsx(V5, { prefs: me, onChange: ht })
           }
         ),
         mn && !zn && Re && we?.status === "playing" && !$n && X === "none" && (we.boonOffer?.length ?? 0) > 0 && /* @__PURE__ */ p.jsx(
-          AY,
+          $Y,
           {
             offer: we.boonOffer,
             onSound: () => x.current?.playUI(),
-            onOpenSandbox: () => ef(!0),
+            onOpenSandbox: () => tf(!0),
             onChoose: (_) => {
-              x.current?.playUI(), Hp("place_threshold"), !Ct && !he && F({ region: Tn[Re.getFloor().region].name, depth: we.currentDepth }), ut({ type: "choose_boon", boonId: _ }, () => _ ? Re.chooseStartBoon(_) : Re.skipStartBoon());
+              x.current?.playUI(), Bp("place_threshold"), !Ct && !he && F({ region: Tn[Re.getFloor().region].name, depth: we.currentDepth }), ut({ type: "choose_boon", boonId: _ }, () => _ ? Re.chooseStartBoon(_) : Re.skipStartBoon());
             }
           }
         ),
-        (X !== "none" || Ee || Vr && !!he || Qr || Jr || !!Fo || Ci || !!zu || !!j || !!O || !!Vu || hf || !!(he?.match && he.match.winnerTeam !== null) || !!(we && (we.status !== "playing" || (Le?.relicOffer?.length ?? 0) > 0 || Le?.prepOffer || Le?.edgeOffer || (Le?.abyssalCacheOffer?.length ?? 0) > 0 || (Le?.pendingLevelUpChoices?.length ?? 0) > 0 || (we.rush?.draft.length ?? 0) > 0 || we.hasAmulet && !we.ascending)) || !!he?.rush) && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(
-          _z,
+        (X !== "none" || Ee || Ur && !!he || Zr || Qr || !!Fo || Ci || !!Uu || !!j || !!O || !!Ku || uf || !!(he?.match && he.match.winnerTeam !== null) || !!(we && (we.status !== "playing" || (Le?.relicOffer?.length ?? 0) > 0 || Le?.prepOffer || Le?.edgeOffer || (Le?.abyssalCacheOffer?.length ?? 0) > 0 || (Le?.pendingLevelUpChoices?.length ?? 0) > 0 || (we.rush?.draft.length ?? 0) > 0 || we.hasAmulet && !we.ascending)) || !!he?.rush) && /* @__PURE__ */ p.jsx(Bt.Suspense, { fallback: null, children: /* @__PURE__ */ p.jsx(
+          Sz,
           {
             eng: Re,
             state: we,
@@ -42432,10 +42441,10 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
             achievements: tt,
             history: $t,
             journalTab: hM,
-            setJournalTab: ff,
+            setJournalTab: pf,
             abandonAsk: Fo,
-            setAbandonAsk: mf,
-            asideMark: Bf,
+            setAbandonAsk: gf,
+            asideMark: Of,
             markText: dk,
             onPutAside: LM,
             onBackToAside: hk,
@@ -42443,22 +42452,22 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
             onRestart: uk,
             onStartSetup: DM,
             titleOpen: zn,
-            setTitleOpen: ol,
+            setTitleOpen: al,
             onPlayUiSound: () => x.current?.playUI(),
             descent: j,
             onFinishDescent: Y,
             arrival: O,
-            lateRun: zu,
-            backAfter: Vu,
-            setBackAfter: Ku,
+            lateRun: Uu,
+            backAfter: Ku,
+            setBackAfter: Xu,
             relicKey: go,
             putOff: fn,
-            setPutOff: Wu,
-            edgeKey: sd,
+            setPutOff: Pu,
+            edgeKey: nd,
             putOffEdge: nn,
-            setPutOffEdge: Hc,
+            setPutOffEdge: Fc,
             levelUpDismissed: Cw,
-            setLevelUpDismissed: qc,
+            setLevelUpDismissed: Gc,
             stationId: ee,
             onStepPastStation: (_) => {
               if (!Re) return;
@@ -42469,26 +42478,26 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
               ), z.current = !1);
             },
             challengeId: ae,
-            sandboxOpen: Qr,
-            setSandboxOpen: ef,
-            replayOpen: Jr,
+            sandboxOpen: Zr,
+            setSandboxOpen: tf,
+            replayOpen: Qr,
             setReplayOpen: Sw,
-            replayFrames: tf.current,
-            partyInspectId: Kr,
+            replayFrames: nf.current,
+            partyInspectId: Vr,
             isMate: Yh,
             testPanel: Ee,
             setTestPanel: Ce,
-            testSpec: Zr,
+            testSpec: Xr,
             setTestSpec: nM,
-            testPlacement: Qu,
+            testPlacement: Ju,
             setTestPlacement: tM,
             coopDiag: Nn.current,
-            showCoopDiagOverlay: Vr,
+            showCoopDiagOverlay: Ur,
             setShowCoopDiagOverlay: ja,
-            onRequestCoopSync: Mf,
+            onRequestCoopSync: Tf,
             chasmPrompt: Ci,
-            setChasmPrompt: sf,
-            showEndModal: hf,
+            setChasmPrompt: af,
+            showEndModal: uf,
             setShowEndModal: Eo,
             settlement: dM,
             bestItem: qM,
@@ -42510,7 +42519,7 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
             },
             onOpenRoomResults: u,
             onToast: Xe,
-            onConnectCoop: Kc,
+            onConnectCoop: Vc,
             onDispatchCoopOrLocal: ut,
             onSyncAndSave: zt,
             onForceRefresh: it,
@@ -42525,8 +42534,8 @@ const Hd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
       ]
     }
   );
-}, Fz = /torchworn|\/src\/(?:ui|core|save|render|audio)\//;
-function Cl(e) {
+}, Hz = /torchworn|\/src\/(?:ui|core|save|render|audio)\//;
+function Tl(e) {
   return e instanceof Error && /dynamically imported module|importing a module script failed|does not provide an export named/i.test(e.message);
 }
 const C1 = "A part of the game could not be loaded, most likely because Torchworn was updated while this page was open.";
@@ -42538,7 +42547,7 @@ function A1() {
     return "Your last save could not be checked.";
   }
 }
-class Hz extends Bt.Component {
+class Bz extends Bt.Component {
   constructor() {
     super(...arguments);
     Fe(this, "state", { copied: !1, fault: null, error: null, generation: 0, retryScheduled: !1 });
@@ -42546,11 +42555,11 @@ class Hz extends Bt.Component {
     Fe(this, "timer", 0);
     Fe(this, "onFault", (n) => {
       const s = "reason" in n ? n.reason : n.error;
-      !(s instanceof Error) || !Fz.test(s.stack ?? "") || this.setState((a) => a.error || a.fault && !Cl(s) ? null : { fault: s, copied: !1 });
+      !(s instanceof Error) || !Hz.test(s.stack ?? "") || this.setState((a) => a.error || a.fault && !Tl(s) ? null : { fault: s, copied: !1 });
     });
     /** What broke and in which build. No seed, name or room: the player decides who sees it. */
     Fe(this, "copy", () => {
-      const n = this.state.error ?? this.state.fault, s = [`Torchworn ${Ou}`, n instanceof Error ? `${n.name}: ${n.message}` : String(n), ...n instanceof Error ? (n.stack ?? "").split(`
+      const n = this.state.error ?? this.state.fault, s = [`Torchworn ${Wu}`, n instanceof Error ? `${n.name}: ${n.message}` : String(n), ...n instanceof Error ? (n.stack ?? "").split(`
 `).slice(1, 7).map((a) => a.trim().replace(/https?:\/\/[^/\s)]+/g, "")) : [], navigator.userAgent].join(`
 `);
       navigator.clipboard?.writeText(s).then(() => this.setState({ copied: !0 }), () => {
@@ -42572,7 +42581,7 @@ class Hz extends Bt.Component {
       window.noteError?.(o, `torchworn:${i}`.slice(0, 80));
     } catch {
     }
-    if (Cl(n)) return;
+    if (Tl(n)) return;
     const a = Date.now();
     this.tries = this.tries.filter((o) => a - o < 6e4), !(this.tries.length >= 2) && (this.tries.push(a), this.setState({ retryScheduled: !0 }), window.clearTimeout(this.timer), this.timer = window.setTimeout(() => this.retry(), 900));
   }
@@ -42584,7 +42593,7 @@ class Hz extends Bt.Component {
   }
   render() {
     if (this.state.error) {
-      const n = this.state.retryScheduled, s = Cl(this.state.error);
+      const n = this.state.retryScheduled, s = Tl(this.state.error);
       return /* @__PURE__ */ p.jsx(
         "div",
         {
@@ -42616,20 +42625,20 @@ class Hz extends Bt.Component {
       /* @__PURE__ */ p.jsx(Bt.Fragment, { children: this.props.children }, this.state.generation),
       this.state.fault != null && /* @__PURE__ */ p.jsxs("div", { className: "tw-fault", role: "alert", "data-testid": "fault-bar", children: [
         /* @__PURE__ */ p.jsxs("span", { children: [
-          Cl(this.state.fault) ? C1 : "Something went wrong.",
+          Tl(this.state.fault) ? C1 : "Something went wrong.",
           " ",
           A1()
         ] }),
-        Cl(this.state.fault) && /* @__PURE__ */ p.jsx("button", { type: "button", className: "spd-btn spd-btn-sm spd-btn-accent", onClick: this.reload, children: "Reload" }),
+        Tl(this.state.fault) && /* @__PURE__ */ p.jsx("button", { type: "button", className: "spd-btn spd-btn-sm spd-btn-accent", onClick: this.reload, children: "Reload" }),
         /* @__PURE__ */ p.jsx("button", { type: "button", className: "spd-btn spd-btn-sm", onClick: this.copy, children: this.state.copied ? "Copied" : "Copy report" }),
         /* @__PURE__ */ p.jsx("button", { type: "button", className: "spd-btn spd-btn-sm", onClick: () => this.setState({ fault: null }), children: "Carry on" })
       ] })
     ] });
   }
 }
-function Bz(e) {
+function Oz(e) {
   const t = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, n = (r) => {
-    const l = { ...r, session: t, build: Ou };
+    const l = { ...r, session: t, build: Wu };
     let c = JSON.stringify(l);
     const d = new TextEncoder();
     for (; d.encode(c).length > 9e3; ) {
@@ -42674,19 +42683,19 @@ function Bz(e) {
     (r.target instanceof Element ? r.target : null)?.closest('input, textarea, select, [contenteditable="true"]') || (r.key === "Enter" && document.querySelector(".spd-inv-modal") ? n({ type: "inventory", action: "Enter" }) : r.key.toLowerCase() === "i" && n({ type: "inventory", action: "Inventory key" }));
   }, !0);
 }
-const $1 = window.location.hostname, Oz = /^(localhost|127\.0\.0\.1|\[?::1\]?|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*)$/.test($1) || /\.(local|lan)$/.test($1);
-window.location.port === "8000" && Oz && Bz("/api/torchworn-diagnostics");
-const Bd = window;
-let Ji = null, Al = null, Od = "", L1 = 0, Fl = { isHost: !1 };
-const pg = /* @__PURE__ */ new Set(), Wz = {
-  get: () => Fl,
-  subscribe: (e) => (pg.add(e), () => pg.delete(e))
+const $1 = window.location.hostname, Wz = /^(localhost|127\.0\.0\.1|\[?::1\]?|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*)$/.test($1) || /\.(local|lan)$/.test($1);
+window.location.port === "8000" && Wz && Oz("/api/torchworn-diagnostics");
+const Hd = window;
+let Qi = null, Cl = null, Bd = "", L1 = 0, jl = { isHost: !1 };
+const mg = /* @__PURE__ */ new Set(), Pz = {
+  get: () => jl,
+  subscribe: (e) => (mg.add(e), () => mg.delete(e))
 };
-function Pz(e) {
-  e.phase === Fl.phase && e.isHost === Fl.isHost && e.hostName === Fl.hostName || (Fl = e, pg.forEach((t) => t()));
+function Gz(e) {
+  e.phase === jl.phase && e.isHost === jl.isHost && e.hostName === jl.hostName || (jl = e, mg.forEach((t) => t()));
 }
-function Gz() {
-  Bd.UI = Bd.UI || {}, Bd.UI.torchworn = {
+function qz() {
+  Hd.UI = Hd.UI || {}, Hd.UI.torchworn = {
     keepTip: !0,
     focus: !0,
     deferOver: !0,
@@ -42704,25 +42713,25 @@ function Gz() {
       }
       if (n?.status === "victory") return "🏆 Dungeon Conquered!";
       if (n?.status === "dead") return "💀 Fallen in the Dungeon";
-      const a = n?.depth ?? 1, o = zl(t?.maxDepth), i = t?.seed ?? "", r = ng(lw());
+      const a = n?.depth ?? 1, o = Yl(t?.maxDepth), i = t?.seed ?? "", r = sg(lw());
       return `⚔️ Floor ${a}${r ? `/${o}` : ""}${i ? ` · ${i}` : ""}`;
     },
     mount(e) {
       e.innerHTML = "", document.body.classList.add("torchworn-active");
       const t = document.createElement("div");
-      t.style.width = "100%", t.style.height = "100%", e.appendChild(t), Al?.stop();
-      const n = typeof Kit < "u" ? Kit : Bd.Kit;
-      Al = n?.fit ? n.fit(t, { fill: !0, min: 0, maxAspect: 1 / 0, root: t, gap: 0, below: 0 }) : null, requestAnimationFrame(() => Al?.refit()), Ji = eT.createRoot(t), Od = "";
+      t.style.width = "100%", t.style.height = "100%", e.appendChild(t), Cl?.stop();
+      const n = typeof Kit < "u" ? Kit : Hd.Kit;
+      Cl = n?.fit ? n.fit(t, { fill: !0, min: 0, maxAspect: 1 / 0, root: t, gap: 0, below: 0 }) : null, requestAnimationFrame(() => Cl?.refit()), Qi = eT.createRoot(t), Bd = "";
     },
     render(e, t) {
-      if (!Ji) return;
-      const n = e.torchworn || {}, s = n.seed || "CISTERNS-1", a = n.difficulty === "hard" ? "hard" : "normal", o = n.heroClass || "warrior", i = zl(n.maxDepth), r = !!n.bossRush, l = n.comp && typeof n.comp.mode == "string" ? n.comp : null, c = `${e.code || "solo"}_${e.gameNo || 1}_${s}_${o}_${i}${r ? "_rush" : ""}${l ? `_${l.mode}` : ""}`;
-      if (Pz({
+      if (!Qi) return;
+      const n = e.torchworn || {}, s = n.seed || "CISTERNS-1", a = n.difficulty === "hard" ? "hard" : "normal", o = n.heroClass || "warrior", i = Yl(n.maxDepth), r = !!n.bossRush, l = n.comp && typeof n.comp.mode == "string" ? n.comp : null, c = `${e.code || "solo"}_${e.gameNo || 1}_${s}_${o}_${i}${r ? "_rush" : ""}${l ? `_${l.mode}` : ""}`;
+      if (Gz({
         phase: e.phase,
         isHost: !!(e.me?.id && e.host === e.me.id && !t?.readOnly),
         hostName: (e.players || []).find((m) => m.id === e.host)?.name
-      }), c === Od) return;
-      Od = c;
+      }), c === Bd) return;
+      Bd = c;
       const d = (m, g) => {
         if (t?.readOnly || typeof t?.act != "function") return;
         const w = t.act(m, g);
@@ -42753,9 +42762,9 @@ function Gz() {
         comp: l?.comp,
         matchNo: e.gameNo
       } : void 0;
-      Ji.render(
-        /* @__PURE__ */ p.jsx(Hz, { children: /* @__PURE__ */ p.jsx(
-          jz,
+      Qi.render(
+        /* @__PURE__ */ p.jsx(Bz, { children: /* @__PURE__ */ p.jsx(
+          Fz,
           {
             seed: s,
             difficulty: a,
@@ -42772,7 +42781,7 @@ function Gz() {
             onFinishRun: (m) => {
               d("finish", m);
             },
-            gameNightRoom: Wz,
+            gameNightRoom: Pz,
             onRematch: () => d("rematch", {}),
             onOpenRoomResults: typeof t?.showOver == "function" ? () => {
               t.showOver?.();
@@ -42783,445 +42792,445 @@ function Gz() {
       );
     },
     unmount() {
-      document.body.classList.remove("torchworn-active"), Ji && (Ji.unmount(), Ji = null), Al?.stop(), Al = null, Od = "";
+      document.body.classList.remove("torchworn-active"), Qi && (Qi.unmount(), Qi = null), Cl?.stop(), Cl = null, Bd = "";
     }
   };
 }
-Gz();
+qz();
 export {
-  DU as $,
+  EU as $,
   Ck as A,
-  Nq as B,
-  NV as C,
+  jq as B,
+  jV as C,
   h_ as D,
-  jV as E,
-  FV as F,
-  rW as G,
-  Bq as H,
-  Bu as I,
+  FV as E,
+  HV as F,
+  lW as G,
+  Oq as H,
+  Ou as I,
   $$ as J,
   A$ as K,
-  HV as L,
+  BV as L,
   qy as M,
-  Lc as N,
-  oW as O,
+  $c as N,
+  iW as O,
   yi as P,
-  W8 as Q,
-  Mr as R,
-  vr as S,
-  Rq as T,
+  P8 as Q,
+  Ir as R,
+  xr as S,
+  Nq as T,
   ke as U,
-  Mq as V,
-  RV as W,
+  Tq as V,
+  NV as W,
   pa as X,
   ao as Y,
-  yg as Z,
+  wg as Z,
   a6 as _,
   R5 as a,
   Ja as a$,
   ua as a0,
   Ma as a1,
-  $U as a2,
+  LU as a2,
   Uy as a3,
-  LW as a4,
-  xd as a5,
-  vd as a6,
+  DW as a4,
+  bd as a5,
+  xd as a6,
   as as a7,
   l2 as a8,
   QS as a9,
   V$ as aA,
-  nU as aB,
-  ku as aC,
-  cc as aD,
+  sU as aB,
+  bu as aC,
+  lc as aD,
   WS as aE,
   rv as aF,
-  ih as aG,
+  oh as aG,
   jI as aH,
-  eV as aI,
-  tV as aJ,
-  $V as aK,
+  tV as aI,
+  nV as aJ,
+  LV as aK,
   i5 as aL,
   a5 as aM,
-  LV as aN,
-  xq as aO,
-  cV as aP,
-  dV as aQ,
+  DV as aN,
+  vq as aO,
+  dV as aP,
+  hV as aQ,
   z6 as aR,
-  hV as aS,
+  uV as aS,
   NS as aT,
-  O9 as aU,
+  W9 as aU,
   P6 as aV,
-  gu as aW,
-  xh as aX,
-  sg as aY,
+  yu as aW,
+  bh as aX,
+  ag as aY,
   fa as aZ,
-  U9 as a_,
+  V9 as a_,
   ws as aa,
   PT as ab,
-  qP as ac,
+  YP as ac,
   bo as ad,
-  oV as ae,
+  iV as ae,
   on as af,
   vg as ag,
   ve as ah,
-  A7 as ai,
+  $7 as ai,
   b5 as aj,
-  Fu as ak,
-  mV as al,
-  fV as am,
-  pV as an,
-  tG as ao,
-  Or as ap,
+  Hu as ak,
+  gV as al,
+  pV as am,
+  mV as an,
+  nG as ao,
+  Br as ap,
   qF as aq,
-  wU as ar,
-  kU as as,
-  Vz as at,
+  kU as ar,
+  bU as as,
+  Kz as at,
   J as au,
   Tn as av,
   yT as aw,
-  xV as ax,
+  vV as ax,
   t1 as ay,
-  Nr as az,
-  V8 as b,
-  K9 as b$,
+  Rr as az,
+  K8 as b,
+  X9 as b$,
   Qt as b0,
   Zh as b1,
   F1 as b2,
-  mg as b3,
+  gg as b3,
   Aa as b4,
   RT as b5,
-  pU as b6,
+  mU as b6,
   $s as b7,
-  mU as b8,
-  Kz as b9,
-  bU as bA,
+  gU as b8,
+  Xz as b9,
+  xU as bA,
   pj as bB,
   Os as bC,
-  zl as bD,
+  Yl as bD,
   GI as bE,
   mw as bF,
   MI as bG,
-  m9 as bH,
-  b9 as bI,
+  g9 as bH,
+  x9 as bI,
   PI as bJ,
   XI as bK,
-  TU as bL,
-  Eu as bM,
+  CU as bL,
+  Ru as bM,
   uw as bN,
-  x7 as bO,
-  ig as bP,
+  v7 as bO,
+  rg as bP,
   q0 as bQ,
-  W7 as bR,
-  zP as bS,
-  Ml as bT,
-  Gm as bU,
+  P7 as bR,
+  UP as bS,
+  Il as bT,
+  qm as bU,
   ZI as bV,
   II as bW,
-  UU as bX,
-  Uz as bY,
+  VU as bX,
+  Vz as bY,
   Ek as bZ,
-  E8 as b_,
+  R8 as b_,
   fs as ba,
   yt as bb,
   Jy as bc,
-  hz as bd,
+  uz as bd,
   Pe as be,
-  RW as bf,
-  eh as bg,
-  NW as bh,
-  GU as bi,
+  NW as bf,
+  Jd as bg,
+  jW as bh,
+  qU as bi,
   cI as bj,
   lI as bk,
-  qU as bl,
-  YU as bm,
+  YU as bl,
+  zU as bm,
   y_ as bn,
   u0 as bo,
   ty as bp,
   S5 as bq,
-  wW as br,
-  GW as bs,
-  EV as bt,
+  kW as br,
+  qW as bs,
+  RV as bt,
   fI as bu,
   gt as bv,
   ct as bw,
   ey as bx,
   nH as by,
-  sV as bz,
-  AU as c,
-  tg as c$,
+  aV as bz,
+  $U as c,
+  ng as c$,
   m5 as c0,
   WT as c1,
   L0 as c2,
-  _7 as c3,
+  S7 as c3,
   qC as c4,
   z1 as c5,
   t2 as c6,
   UT as c7,
   cs as c8,
-  jr as c9,
-  N9 as cA,
+  Nr as c9,
+  j9 as cA,
   an as cB,
-  Lu as cC,
+  Du as cC,
   Bh as cD,
-  oY as cE,
-  OV as cF,
-  rY as cG,
+  iY as cE,
+  WV as cF,
+  lY as cG,
   y1 as cH,
-  Ou as cI,
+  Wu as cI,
   e5 as cJ,
-  VU as cK,
-  ng as cL,
-  MU as cM,
-  zU as cN,
-  GP as cO,
-  fc as cP,
-  rV as cQ,
-  C7 as cR,
-  M7 as cS,
-  KU as cT,
-  CV as cU,
-  AV as cV,
-  MV as cW,
-  TV as cX,
-  IG as cY,
-  vG as cZ,
+  KU as cK,
+  sg as cL,
+  TU as cM,
+  UU as cN,
+  qP as cO,
+  uc as cP,
+  lV as cQ,
+  A7 as cR,
+  T7 as cS,
+  XU as cT,
+  AV as cU,
+  $V as cV,
+  TV as cW,
+  CV as cX,
+  MG as cY,
+  _G as cZ,
   at as c_,
   YC as ca,
   Ag as cb,
   cw as cc,
   WI as cd,
   dy as ce,
-  Rc as cf,
+  Ec as cf,
   fw as cg,
   YR as ch,
-  Nu as ci,
-  mc as cj,
-  k7 as ck,
+  ju as ci,
+  pc as cj,
+  b7 as ck,
   mE as cl,
   s5 as cm,
-  kV as cn,
-  Cc as co,
+  bV as cn,
+  Tc as co,
   Yy as cp,
-  IU as cq,
-  R8 as cr,
-  Jd as cs,
+  MU as cq,
+  N8 as cr,
+  Qd as cs,
   PS as ct,
-  SU as cu,
-  $8 as cv,
-  pr as cw,
+  IU as cu,
+  L8 as cv,
+  fr as cw,
   YI as cx,
   p5 as cy,
-  l9 as cz,
-  RU as d,
-  yV as d$,
+  c9 as cz,
+  NU as d,
+  wV as d$,
   Hh as d0,
   Ms as d1,
-  cr as d2,
-  hr as d3,
-  lr as d4,
-  s7 as d5,
+  lr as d2,
+  dr as d3,
+  rr as d4,
+  a7 as d5,
   ow as d6,
   g1 as d7,
   rw as d8,
-  hg as d9,
-  vY as dA,
-  HU as dB,
-  WU as dC,
-  OU as dD,
-  BU as dE,
-  PU as dF,
+  ug as d9,
+  _Y as dA,
+  BU as dB,
+  PU as dC,
+  WU as dD,
+  OU as dE,
+  GU as dF,
   Ys as dG,
   Qy as dH,
   sN as dI,
   nN as dJ,
-  qr as dK,
+  Gr as dK,
   aN as dL,
-  uU as dM,
-  bc as dN,
+  fU as dM,
+  kc as dN,
   K_ as dO,
-  hU as dP,
+  uU as dP,
   Rk as dQ,
-  fU as dR,
-  cU as dS,
-  dU as dT,
-  lU as dU,
+  pU as dR,
+  dU as dS,
+  hU as dT,
+  cU as dU,
   kt as dV,
   _g as dW,
   Ve as dX,
   hn as dY,
   Ta as dZ,
-  nh as d_,
-  YV as da,
-  mq as db,
-  SV as dc,
+  th as d_,
+  zV as da,
+  gq as db,
+  IV as dc,
   xa as dd,
-  kq as de,
-  Er as df,
+  bq as de,
+  Dr as df,
   qh as dg,
-  PY as dh,
-  y7 as di,
-  Up as dj,
+  GY as dh,
+  w7 as di,
+  Vp as dj,
   Gh as dk,
-  wV as dl,
-  pc as dm,
+  kV as dl,
+  fc as dm,
   t5 as dn,
-  iV as dp,
-  nV as dq,
-  w7 as dr,
-  qV as ds,
-  lV as dt,
-  uV as du,
-  Jh as dv,
+  rV as dp,
+  sV as dq,
+  k7 as dr,
+  YV as ds,
+  cV as dt,
+  fV as du,
+  eu as dv,
   zD as dw,
-  vV as dx,
-  _V as dy,
-  IV as dz,
+  _V as dx,
+  SV as dy,
+  MV as dz,
   ro as e,
   qs as e$,
-  gV as e0,
+  yV as e0,
   v2 as e1,
-  sm as e2,
-  Zz as e3,
+  am as e2,
+  Qz as e3,
   bE as e4,
   V_ as e5,
   t_ as e6,
-  cY as e7,
+  dY as e7,
   l1 as e8,
-  dY as e9,
+  hY as e9,
   Gn as eA,
-  $l as eB,
+  Al as eB,
   SI as eC,
   si as eD,
   N as eE,
-  oU as eF,
-  tU as eG,
+  iU as eF,
+  nU as eG,
   s_ as eH,
   Se as eI,
-  XY as eJ,
-  kc as eK,
-  lp as eL,
+  ZY as eJ,
+  wc as eK,
+  cp as eL,
   LR as eM,
   e_ as eN,
   $B as eO,
   Z2 as eP,
-  yU as eQ,
-  JU as eR,
+  wU as eQ,
+  eV as eR,
   Zn as eS,
-  XU as eT,
-  GV as eU,
+  ZU as eT,
+  qV as eU,
   c1 as eV,
-  lh as eW,
-  K7 as eX,
+  rh as eW,
+  X7 as eX,
   St as eY,
   F2 as eZ,
-  iU as e_,
+  rU as e_,
   e1 as ea,
-  bV as eb,
+  xV as eb,
   y as ec,
   dT as ed,
   R1 as ee,
-  vu as ef,
+  _u as ef,
   Wy as eg,
-  _u as eh,
-  vl as ei,
+  Su as eh,
+  xl as ei,
   Ft as ej,
   st as ek,
   li as el,
   W5 as em,
-  QU as en,
-  ZU as eo,
-  mY as ep,
-  PV as eq,
-  WV as er,
+  JU as en,
+  QU as eo,
+  gY as ep,
+  GV as eq,
+  PV as er,
   G5 as es,
   Y1 as et,
   FS as eu,
-  Iu as ev,
-  yP as ew,
+  Mu as ev,
+  wP as ew,
   Yg as ex,
-  wu as ey,
+  ku as ey,
   Gv as ez,
-  NU as f,
+  jU as f,
   J3 as f0,
   Zj as f1,
-  or as f2,
+  ar as f2,
   V3 as f3,
   tx as f4,
-  sU as f5,
+  aU as f5,
   kn as f6,
-  yc as f7,
+  gc as f7,
   Ig as f8,
   Yk as f9,
   xv as fA,
   Fg as fB,
   TL as fC,
-  kg as fD,
-  eU as fE,
-  wP as fF,
-  gP as fG,
+  bg as fD,
+  tU as fE,
+  kP as fF,
+  yP as fG,
   lT as fH,
-  aU as fI,
-  gU as fJ,
-  vU as fK,
-  _U as fL,
+  oU as fI,
+  yU as fJ,
+  _U as fK,
+  SU as fL,
   GO as fM,
-  XP as fN,
+  ZP as fN,
   Wk as fO,
   uA as fP,
-  xg as fQ,
+  Jh as fQ,
   QO as fR,
   pI as fS,
   Cg as fT,
   m2 as fU,
   dI as fV,
   XA as fW,
-  Jz as fX,
+  eU as fX,
   sT as fY,
-  rU as fZ,
+  lU as fZ,
   Nt as fa,
   fv as fb,
   Ea as fc,
-  Gr as fd,
+  Pr as fd,
   ra as fe,
-  Cm as ff,
+  Am as ff,
   Sa as fg,
   Ts as fh,
   C6 as fi,
   Et as fj,
   Za as fk,
-  Ar as fl,
+  Cr as fl,
   Eg as fm,
   Gk as fn,
-  CU as fo,
-  LU as fp,
-  jU as fq,
-  Xz as fr,
-  aV as fs,
-  Qz as ft,
-  xU as fu,
+  AU as fo,
+  DU as fp,
+  FU as fq,
+  Zz as fr,
+  oV as fs,
+  Jz as ft,
+  vU as fu,
   Ia as fv,
   E as fw,
   qn as fx,
   bi as fy,
-  ch as fz,
+  lh as fz,
   Rn as g,
   un as h,
-  Rd as i,
-  n8 as j,
-  BV as k,
-  FU as l,
+  Ed as i,
+  s8 as j,
+  OV as k,
+  HU as l,
   gi as m,
-  Sq as n,
+  Iq as n,
   Is as o,
-  EU as p,
-  Iq as q,
-  DV as r,
-  Tu as s,
+  RU as p,
+  Mq as q,
+  EV as r,
+  Cu as s,
   As as t,
   $o as u,
   Xy as v,
   en as w,
   Ii as x,
-  Cu as y,
-  zz as z
+  Au as y,
+  Uz as z
 };

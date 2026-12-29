@@ -1,2 +1,2 @@
 import "./torchworn-chunk-react-XGxoARbO.js";
-import "./torchworn-chunk-gameNightEntry-Y9eqnFsq.js";
+import "./torchworn-chunk-gameNightEntry-B6V4qTPk.js";
