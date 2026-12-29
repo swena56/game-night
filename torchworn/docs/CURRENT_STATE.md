@@ -11,7 +11,7 @@ Written 29 December 2026 for 2.0.0. When it ages, replace it rather than patch i
 
 ## What was run
 
-The checks of 2.0.0, with their results, are in [handoff-2.0.0.md](handoff-2.0.0.md). What the test players showed in the nightly of 29 December (GitHub run 52494823501):
+The checks of 2.0.0, with their results, are in [handoff-2.0.0.md](handoff-2.0.0.md). What the test players showed in the nightly of 29 December (GitHub run 52523330426):
 
 | | Result |
 |---|---|

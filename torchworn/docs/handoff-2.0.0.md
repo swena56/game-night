@@ -17,7 +17,26 @@ Written 29 December 2026. Takes the place of [handoff-1.11.1.md](handoff-1.11.1.
 
 ## Checks
 
-@@CHECKS@@
+On commit `c18d7b8b` (bundle `2.0.0+fcc634c1`), 29 December 2026:
+
+| Check | Result |
+|---|---|
+| The whole release gate, on GitHub (run 52523323897) | Pass, 14 of 14: types, content, units, 10,800 floors, 60 full runs saved and reopened, two browser checks, fixed pictures, speed, memory, dependencies |
+| The committed bundle is what the source builds, to the byte | Pass, same run |
+| Nightly, nine jobs (run 52523330426) | Pass, nine of nine. 38 of 120 careful runs won, 32% (band 15–35%); 64 of 168 full runs by every test player |
+| Weekly fuzz (run 52523337472) | Pass |
+| Two people and two bots, computer and phone; six heroes on the real page | Pass, here |
+| Saves of 1.1.0 to 2.0.0, and 68 real party saves of December | All open, with today's names. A run of 1.4.1 was brought in from a file on the real page |
+
+On the build before, `2f271f3d`, which differs only in how old names in a save are refreshed:
+
+| Check | Result |
+|---|---|
+| The release gate on this machine, four cores and no graphics chip | One of 60 long runs was cut off after 180 s; alone it ends after 152 s, and wins. The limit is 420 s now, as in the nightly. All else passed |
+| Graphics, after a run, phone shop, saving and coming back, faults | Pass |
+| Four rooms of four for 31 minutes, a player dropping out every minute | Pass. 16 of 16 connected at every sample, 28,784 commands taken and 592 refused (a hero down or dead, or a game just over), 30 returns, 95% of commands within 15 ms. The server's memory went up to 387 MB and came back to 298; no growth |
+
+**Not proven by any of this:** a real phone, a real graphics chip, a person.
 
 ## Open
 
