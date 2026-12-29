@@ -88,7 +88,7 @@ describe('painted figures', () => {
     }
     if (process.env.SHOW_DRAWS) console.log(before, after, JSON.stringify(draws));
     expect(after).toBeLessThan(before * 0.5);
-  });
+  }, 60_000); // every creature twice: 14 s on GitHub's machines, 22 on a slow night. The limit only catches a hang
 
   it('joins only what may be joined', () => {
     const box = (over: THREE.MeshStandardMaterialParameters, set: (m: THREE.Mesh) => void = () => {}) => {

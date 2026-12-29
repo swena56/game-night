@@ -18,8 +18,8 @@ jobs:
       run:
         working-directory: torchworn
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -67,7 +67,7 @@ jobs:
         run: npm run audit:deps
       - name: Keep failure artifacts
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: torchworn-fast-failures
           path: |
@@ -86,8 +86,8 @@ jobs:
       run:
         working-directory: torchworn
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -103,7 +103,7 @@ jobs:
           npx tsx scripts/bossLab.ts sweep 2 --light torch_out --sanity 20 --json boss-dark.json
       - name: Keep reports and failure bundles
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: torchworn-main
           path: |

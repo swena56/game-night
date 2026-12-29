@@ -17,8 +17,8 @@ jobs:
       run:
         working-directory: torchworn
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -35,8 +35,8 @@ jobs:
       run:
         working-directory: torchworn
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -53,7 +53,7 @@ jobs:
           EXPLORE_FLOORS: '200'
       - name: Keep the report and failure bundles
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-floors
           path: |
@@ -68,8 +68,8 @@ jobs:
       run:
         working-directory: torchworn
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -80,7 +80,7 @@ jobs:
       - run: npx tsx scripts/simulate.ts --runs 168 --agent all --share 3 --workers 3 --timeout 420 --prefix "N$(date +%j)" --json sim-sweep.json --csv sim-sweep.csv --bundles sim-failures
       - name: Keep the report and failure bundles
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-agents
           path: |
@@ -96,8 +96,8 @@ jobs:
       run:
         working-directory: torchworn
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -110,7 +110,7 @@ jobs:
         run: npx tsx scripts/bossLab.ts sweep 10 --sanity 20 --json boss-frayed.json
       - name: Keep the report and failure bundles
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-guardians
           path: |
@@ -125,8 +125,8 @@ jobs:
       run:
         working-directory: torchworn
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -135,7 +135,7 @@ jobs:
       - run: npx tsx scripts/balanceBand.ts --json balance-band.json
       - name: Keep the report and failure bundles
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-band
           path: |
@@ -151,8 +151,8 @@ jobs:
       run:
         working-directory: torchworn
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -170,8 +170,8 @@ jobs:
       run:
         working-directory: torchworn
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -179,7 +179,7 @@ jobs:
       - run: npm ci
       - run: npm run memory -- --rounds 24 --json memory.json
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-memory
           path: torchworn/memory.json
@@ -192,8 +192,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - run: cd tests && npm ci --ignore-scripts
@@ -201,23 +201,53 @@ jobs:
           export CHROMIUM="$(command -v google-chrome || command -v chromium)"
           OUT="$RUNNER_TEMP/pictures" node tests/torchworn_visual.js
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-pictures
           path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore
 
-  engines:
-    name: One floor in Firefox and WebKit
-    # not ubuntu-latest: playwright-core 1.48 (tests/package.json) has no WebKit packages for anything newer
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  party:
+    name: Co-op in a browser, two people and two bots
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: cd tests && npm ci --ignore-scripts && npx playwright-core install --with-deps firefox webkit
+          cache: npm
+          cache-dependency-path: torchworn/package-lock.json
+      - run: cd torchworn && npm ci && npm run build:server
+      - run: cd tests && npm ci --ignore-scripts
+      - name: Playing together
+        run: |
+          export CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          SPD_SHOTS="$RUNNER_TEMP/party" node tests/torchworn_coop_browser.js
+      - name: A locked door from afar, alone and in a party
+        if: always()
+        run: |
+          export CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          SPD_SHOTS="$RUNNER_TEMP/party" node tests/torchworn_locked_door_browser.js
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-party
+          path: ${{ runner.temp }}/party
+          if-no-files-found: ignore
+
+  engines:
+    name: One floor in Firefox and WebKit
+    runs-on: ubuntu-latest
+    # Both browsers and the 216 MB of packages under them come in this image. Fetched from Ubuntu's mirror each night, they took
+    # over 15 minutes on 2026-12-29. The tag is playwright-core's version in tests/package-lock.json: change both together.
+    container:
+      image: mcr.microsoft.com/playwright:v1.48.2-noble
+      options: --user 1001
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: cd tests && npm ci --ignore-scripts
       - name: Firefox
         run: LIBGL_ALWAYS_SOFTWARE=1 ENGINE=firefox xvfb-run -a node tests/torchworn_engines_browser.js
       - name: WebKit, close to Safari but not an iPhone
