@@ -1,3 +1,4 @@
+import { coloursOf } from './paintedLook';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { generateSewerFloor } from '../src/core/dungeon';
@@ -102,10 +103,10 @@ describe('phase 7 models: stairs and props', () => {
 
   it('regions get their own stair stone', () => {
     const colours = REGIONS.map((r) => {
-      const hexes: number[] = [];
+      const hexes: string[] = [];
       createStairsMesh(true, r).traverse((o) => {
         const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-        if (m?.color && m.emissive?.getHex() === 0) hexes.push(m.color.getHex());
+        if (m?.color && m.emissive?.getHex() === 0) hexes.push(...coloursOf(o as THREE.Mesh));
       });
       return hexes.sort().join(',');
     });

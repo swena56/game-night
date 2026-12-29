@@ -24,6 +24,7 @@ import { FoeRig, tagBone } from './foeJoints';
 import { buildChest, CHEST_LID_OPEN, MIMIC_JAW_OPEN } from './chestModel';
 import type { DungeonFloor, Enemy, HeroClass, HeroEquipment, Item, RegionId, ShrineKind, SubclassId } from '../core/types';
 import { cachedModel, indexedCopy, mergeParts } from './mergeParts';
+import { paintParts } from './paintParts';
 import { createBowString } from './bowString';
 import { getSubclassVisual } from '../core/talentPaths';
 import type { InscriptionDef } from '../core/worldLore';
@@ -1375,6 +1376,7 @@ export function createHeroModel(
   mergeParts(body, [legL, legR, weaponPivot, shieldPivot]);
 
   finishModel(root);
+  paintParts(root);
   return {
     root,
     body,
@@ -1776,6 +1778,8 @@ function sculptFoe(enemy: Enemy, mainMat: THREE.MeshStandardMaterial, accentMat:
   const top = new THREE.Box3().setFromObject(body).max.y;
   if (rig.used) body.add(rig.bones[0]);
   mergeStaticParts(body, [], rig);
+  // a mimic opens its own lid and sorts its own parts
+  if (Object.keys(body.userData).length === 0) paintParts(finishModel(body), rig.used ? (g, m) => rig.skin(g, m) : undefined);
   return { body, rig, top };
 }
 
@@ -2475,6 +2479,7 @@ function buildStairs(isDown: boolean, region: RegionId): THREE.Group {
     emissiveIntensity: 0.65,
     roughness: 0.4,
   }));
+  accentGlow.userData.unpainted = true;
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, cast = false) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);

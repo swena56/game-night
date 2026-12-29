@@ -401,6 +401,8 @@ export interface UserPreferences {
   gfxSharp?: boolean;
   /** May Automatic sharpen a phone's picture at all? On unless turned off. */
   sharperPhone?: boolean;
+  /** `fast`: every picture as soon as it is ready. Otherwise they come at an even beat (render/frameRhythm.ts). */
+  frameRate?: 'auto' | 'fast';
   /** The graphics step at which this device last lost its 3D view, and the version that ran: Automatic stays below it. */
   viewLost?: { version: string; step: number };
   graphicsOverrides?: GraphicsOverrides;

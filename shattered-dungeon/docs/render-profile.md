@@ -235,6 +235,33 @@ Intel HD 620, 1280x800, Medium, three builds taking turns three times, with othe
 
 - **The three builds can't be told apart.** The laptop slowed by more than half while they ran, whichever build came next. 1.10.0 always ran last in a turn, so its first two lower figures are no evidence against it.
 - **The target of 29 in a fight was met while the machine was cool and missed once it was hot.** It is a matter of heat and of what else is running more than of the game: the same frame took the page's thread 20 ms at first and 45 ms later.
-- **A fight's profile is flat.** The largest cost is sending about 205 draws a frame, a third of the time. Foes are baked down to a few draws each already. Nothing was changed for it.
+- **A fight's profile is flat.** The largest cost is sending about 205 draws a frame, a third of the time. 1.11.0, made the same evening, took a third of them away.
 - **A change of level** (REL-20): longest hold 32, 19 and 23 ms from a fresh browser; 61, 43 and 38 ms from a used one. No shader built late. It was 8 to 9 s on this laptop.
 - **Stairs** 0.17 to 0.44 s, the backpack 0.17 to 0.32 s, a merchant 0.09 to 0.30 s. Autosave with 25 floors: 35 ms in the middle, 74 ms at worst.
+
+## Less for each picture, and an even pace: 1.10.0 against 1.11.0 (2026-12-28)
+
+**In software drawing only** (SwiftShader, Low, 571x1028, a virtual machine without a graphics chip), with `tests/shattered_situations.js census`. It counts what is drawn for one picture on a floor
+that has been looked round. The processor time is that of the same picture 300 times over with the painting itself switched off, so the missing graphics chip has no say; builds took turns, two runs each.
+
+| | 1.10.0 | 1.11.0 |
+|---|---|---|
+| Draws, floors 1, 3, 6, 13 and 21 | 77, 110, 88, 76, 72 | 61, 83, 69, 64, 62 |
+| Draws with six foes round the hero, floor 6 | 146 | 98 |
+| Places worked out for a picture, floors 1, 3, 6 | 433, 733, 523 | 201, 265, 225 |
+| Processor time for a picture, floor 3 | 1.9 and 2.0 ms | 1.4 and 1.7 ms |
+| The same with six foes | 2.6 and 2.6 ms | 1.8 and 1.9 ms |
+| Shaders built late after the warm-up | 0 | 0 |
+
+- **Painted figures** (`paintParts.ts`). A hero was 28 draws and a creature 6 to 11, nearly all of plain parts whose materials differ in numbers only. The numbers now sit in the corners of the
+  triangles, and all figures share a few materials. Also for stairs, things on the floor and the shop. Pictures of both builds differ in 0.003 to 0.014% of their pixels, along edges.
+- **Wall torches** (`wallTorches.ts`). Five draws for each became four for all of them.
+- **An even pace** (`frameRhythm.ts`). When over a fifth of the pictures in motion miss the screen's beat for two windows of three seconds, every second beat is drawn (or every third, never under 28 a
+  second). It isn't done where it would cost more than a third of the pictures: 52 a second look better than an even 30. The full rate is tried again after 20 s, and if that fails, after five minutes.
+  In simulation at 60, 90 and 120 Hz over 90% of pictures then come evenly, from under 70%.
+- **Short of the goal.** 30% fewer draws were wanted. A fight reaches 33%, the calm floors 14 to 25% (20% over all five). What is left is mostly the floor and walls (20 to 27) and the hero's
+  parts with a leather or metal picture on them (12 of 21).
+- **Left out: placing still things only once.** Working out every place takes 0.04 to 0.18 ms of a picture, and painting halved the number of objects. There was nothing left to win.
+- **A trap.** The water's edge is drawn even with nothing in it. Hiding it saved two draws, and had its shader built at the first shore instead of with the floor. `shaders` caught that.
+- **Owed.** Rough moments on the phone (goal: 2%) and a fight of nine on the laptop (goal: a steady 30). `scripts/playReport.ts` shows the first after any play on the local network; the second is
+  `SPD_QUALITY=low node tests/shattered_situations.js walk,fight` on the laptop.

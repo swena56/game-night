@@ -5,7 +5,7 @@ Written 28 December 2026. Takes the place of [handoff-1.10.0.md](handoff-1.10.0.
 ## Done
 
 - **The co-op browser check passes from start to finish,** three times of three on 1.10.0 on a graphics card. The failures before were waits that ran out: in software drawing one page held still for 24 s. `SPD_ANGLE=gl` draws on the card.
-- **The heroes, as a proposal** (1.10.1, on the branch `torchworn-1.10.1`): each keeps a mark of their own over any helmet, and wears their colour over mail and plate. This was suggestion 1 on the page of pictures. **The owner has not
+- **The heroes, as a proposal** (1.10.1, on the branch `torchworn-1.11.1`): each keeps a mark of their own over any helmet, and wears their colour over mail and plate. This was suggestion 1 on the page of pictures. **The owner has not
   picked it yet:** the look is theirs to keep, change or refuse. Suggestions 2 and 3, weapons and armour in parts, are not begun. One or two more draws for each hero. Held by `tests/hero_marks.test.ts`; `?set=helmets` in the gallery shows every helmet on every hero.
 - **Measured on the laptop:** three builds taking turns, the change of level (REL-20, closed), stairs, bag, shop, autosave. See the end of [render-profile.md](render-profile.md).
 - **21,600 floors without a failure,** on the rules of 1.10.0, which 1.10.1 does not touch. The last time was 20 December, before floors were built differently.

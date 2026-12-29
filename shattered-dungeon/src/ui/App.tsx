@@ -488,6 +488,7 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
     if (soak) r.setGraphicsQuality('low', soakOverrides(soak.variant), false);
     else r.setGraphicsQuality(quality, overrides, auto && Boolean(p.gfxSharp) && p.sharperPhone !== false);
     // Auto graphics only while no preset or override was chosen by hand (never during a soak test)
+    r.setEvenBeat(p.frameRate !== 'fast');
     r.setAutoQuality(auto, { sharper: p.sharperPhone !== false, ceiling: viewCeiling(p.viewLost) });
   };
   const [showEndModal, setShowEndModal] = useState(false);
@@ -1746,10 +1747,10 @@ export const ShatteredApp: React.FC<ShatteredAppProps> = ({
           setToastMsg({ text: '✅ Graphics restored.', tone: 'warn' });
           window.setTimeout(() => setToastMsg((cur) => (cur?.text.includes('Graphics restored') ? null : cur)), 3000);
         },
-        onAutoQualityChange: (quality, avgFps, direction, sharp) => {
+        onAutoQualityChange: (quality, avgFps, direction, sharp, small) => {
           setPrefs((prev) => ({ ...prev, gfxQuality: quality, gfxSharp: sharp, graphicsOverrides: {} }));
           if (direction === 'start') return;
-          const level = `${quality.toUpperCase()}${sharp ? ', sharper' : ''}`;
+          const level = `${quality.toUpperCase()}${sharp ? ', sharper' : small ? ', softer' : ''}`;
           setToastMsg({
             text: direction === 'up'
               ? `⚙️ Graphics auto-adjusted up to ${level} (steady ${avgFps} fps).`

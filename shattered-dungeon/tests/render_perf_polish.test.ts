@@ -159,7 +159,7 @@ describe('Shader program deduplication & material sharing', () => {
           keys.add(m.customProgramCacheKey());
         }
       });
-      expect([...keys]).toEqual(['torchworn_shade_v3']);
+      expect([...keys].sort()).toEqual(['torchworn_paint_v1', 'torchworn_shade_v3']); // plain parts, and those with a picture on them
     } finally {
       restore();
     }
