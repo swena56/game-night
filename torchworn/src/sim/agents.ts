@@ -185,6 +185,8 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
       letLie.clear();
       shut = 0;
     }
+    /** Far too long on one floor: it takes the straight way out, through a foe, a trap or a tile of lava, and rests no more. */
+    const overdue = s.turn - arrived > OVERDUE;
     const here = hero.y * w + hero.x;
     stood.add(here);
     if (here !== last) {
@@ -234,7 +236,7 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     }
 
     // stand clear of fire and gas, and of marked tiles when it notices them
-    if (eng.isHeroInHazard() && spent('escapeHazard')) continue;
+    if (!overdue && eng.isHeroInHazard() && spent('escapeHazard')) continue;
     const winding = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && e.windup && (foes.includes(e) || e.isBoss));
     const marks = winding.flatMap((e) => e.windup?.tiles ?? []);
     if (marks.some((t) => t.x === hero.x && t.y === hero.y)) {
@@ -361,13 +363,14 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     }
     const unknown = p.tries && (hp > 0.6 || p.gambles) && hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(i));
     if (unknown && use(unknown)) continue;
-    if (hp < p.restTo && torchFuel(hero) > 70 && !isStarving(hero) && hero.hp < eng.mendHere().upTo && act('restUntilHealed', 120).ok) continue;
+    if (!overdue && hp < p.restTo && torchFuel(hero) > 70 && !isStarving(hero) && hero.hp < eng.mendHere().upTo && act('restUntilHealed', 120).ok) continue;
 
     // onward
     const key = hero.inventory.some((i) => i.templateId === 'iron_key' && (i.keyDepth === undefined || i.keyDepth === s.currentDepth));
     const stairs = floor.tiles.flatMap((t, i) => (t.explored && t.type === TileType.StairsDown ? [{ x: i % w, y: (i / w) | 0 }] : [])).sort((a, b) => (Number(isPerilous(eng, a)) - Number(isPerilous(eng, b))) * (p.gambles ? -1 : 1))[0];
     const goTo = (g: { x: number; y: number }) => {
-      let path = eng.planPathTo(g.x, g.y);
+      // a plan that minds hazards can change its mind with every gust, and lead to and fro for ever (T923-76)
+      let path = overdue ? findPath(floor, hero.x, hero.y, g.x, g.y, { avoidHazards: false, allowGoalOccupied: true, occupied: burning(floor) }) : eng.planPathTo(g.x, g.y);
       if (!path.length) path = findPath(floor, hero.x, hero.y, g.x, g.y, { avoidHazards: false, allowGoalOccupied: true });
       return path.length > 0 && step(path[0].x, path[0].y);
     };
@@ -403,6 +406,12 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     // no way on in sight: jump if the floor is an island, else search the walls, one place after another
     const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => getTile(floor, hero.x + dx, hero.y + dy)?.type === TileType.Chasm);
     if (edge && !hasBridgeEscape(floor, hero.x, hero.y) && act('fallIntoChasm').ok) continue;
+    // somebody standing in the only passage is no wall: through them, before any wall is searched (T923-23)
+    const past = frontier(eng, stood, -1, true);
+    if (past) {
+      const path = findPath(floor, hero.x, hero.y, past.x, past.y, { avoidHazards: false, allowGoalOccupied: true, occupied: burning(floor) });
+      if (path.length && step(path[0].x, path[0].y)) continue;
+    }
     const spot = nextSearchSpot(eng, searched);
     if (spot && (spot.x !== hero.x || spot.y !== hero.y) && goTo(spot)) continue;
     if (spot && (spot.x !== hero.x || spot.y !== hero.y)) searched.add(spot.y * w + spot.x);
@@ -524,7 +533,7 @@ function stepAway(eng: GameEngine, from: readonly Enemy[]): { x: number; y: numb
 }
 
 /** The nearest explored tile with the unknown beside it, over safe explored ground, keeping clear of sleepers; or `bound`, while that is one. */
-function frontier(eng: GameEngine, stood: ReadonlySet<number>, bound: number): { x: number; y: number } | null {
+export function frontier(eng: GameEngine, stood: ReadonlySet<number>, bound: number, throughFoes = false): { x: number; y: number } | null {
   const floor = eng.getFloor();
   const { x: hx, y: hy } = eng.state.hero;
   const w = floor.width;
@@ -540,7 +549,7 @@ function frontier(eng: GameEngine, stood: ReadonlySet<number>, bound: number): {
       if (!t) continue;
       if (!t.explored) { if (t.type !== TileType.Wall && t.type !== TileType.Void) edge = true; continue; }
       const j = (y + dy) * w + x + dx;
-      if (seen[j] || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm || eng.getEnemyAt(x + dx, y + dy)) continue;
+      if (seen[j] || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm || (!throughFoes && eng.getEnemyAt(x + dx, y + dy))) continue;
       seen[j] = 1;
       q.push(j);
     }
@@ -550,6 +559,11 @@ function frontier(eng: GameEngine, stood: ReadonlySet<number>, bound: number): {
   }
   return nearest;
 }
+
+/** Turns on one floor after which a test player stops being careful. An ordinary floor takes 200 to 600. */
+const OVERDUE = 2000;
+
+const burning = (floor: ReturnType<GameEngine['getFloor']>): Set<number> => new Set(floor.tiles.flatMap((t, i) => (t.type === TileType.Lava || t.type === TileType.Chasm ? [i] : [])));
 
 /** The nearest explored tile beside a wall that has not been searched from. Goes by explored ground only. */
 function nextSearchSpot(eng: GameEngine, searched: Set<number>): { x: number; y: number } | null {

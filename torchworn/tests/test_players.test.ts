@@ -6,7 +6,7 @@ import { generateFloor } from '../src/core/dungeon';
 import { isLatched } from '../src/core/doors';
 import { GameEngine } from '../src/core/engine';
 import { TileType, type EnemyKind } from '../src/core/types';
-import { doorAgainst, quietStep } from '../src/sim/agents';
+import { frontier, doorAgainst, quietStep } from '../src/sim/agents';
 import { wayToLockedDoor } from '../src/sim/balanceBot';
 import { watchRun } from '../src/sim/metrics';
 
@@ -129,5 +129,23 @@ describe('a torch that is out', () => {
     expect(dark.dousedTurns).toBeGreaterThanOrEqual(3);
     expect(dark.dousedTurns).toBeLessThanOrEqual(4);
     expect(dark.torchOutTurns).toBe(4);
+  });
+});
+
+describe('somebody in the only passage', () => {
+  it('is a way on when nothing else is left, and no wall to search for ever', () => {
+    const eng = new GameEngine({ seed: 'PASSAGE-1', heroClass: 'warrior', difficulty: 'normal' });
+    const f = eng.getFloor();
+    const at = (x: number, y: number) => f.tiles[y * f.width + x];
+    const foe = f.enemies[0];
+    f.enemies = [foe];
+    for (const t of f.tiles) Object.assign(t, { type: TileType.Wall, explored: true });
+    // a corridor from the hero at 5,5 to the dark at 12,5, with a foe in the middle of it
+    for (let x = 5; x <= 12; x++) at(x, 5).type = TileType.Floor;
+    at(12, 5).explored = false;
+    Object.assign(eng.state.hero, { x: 5, y: 5 });
+    Object.assign(foe, { x: 8, y: 5, hp: 10 });
+    expect(frontier(eng, new Set(), -1)).toBeNull();
+    expect(frontier(eng, new Set(), -1, true)).toEqual({ x: 11, y: 5 });
   });
 });
