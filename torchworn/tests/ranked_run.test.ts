@@ -35,7 +35,8 @@ function playToDeath(e: GameEngine): void {
     }
     stood = 0;
     const floor = e.getFloor();
-    const next = e.findAutoExploreTarget() ?? floor.exit;
+    // gold seen from one tile and not from the next sent it to and fro for ever: every other thousand steps it only wants the stairs
+    const next = (i % 2000 < 1000 && e.findAutoExploreTarget()) || floor.exit;
     const step = e.planPathTo(next.x, next.y)[0];
     if (step) e.moveOrAct(step.x - h.x, step.y - h.y);
     else if (h.x === floor.exit.x && h.y === floor.exit.y) e.useStairs();

@@ -18,6 +18,7 @@ import { botPrepPick } from '../core/actions/prep';
 import { botRelicPick } from '../core/relics';
 import { kegShot, missileFor } from '../core/actions/barrels';
 import { doorCraft } from '../core/doors';
+import { postGuards, postReach } from '../core/guardPost';
 import { quietReach } from '../core/sleepers';
 import { kickPays, kickSetup, marksOnHero, pickWeaponArtMomentTarget } from '../core/combatTactics';
 import { willSurpriseAttack } from '../core/combat';
@@ -111,7 +112,7 @@ const PERSONAS: Record<string, { label: string; what: string; p: Partial<Persona
   strategist: { label: 'Strategist', what: 'arts, range, full rests, and doors shut on beasts', p: { healAt: 0.4, fleeAt: 0.25, restTo: 1, arts: true, kicks: true, shutsDoors: true } },
   speedrunner: { label: 'Speedrunner', what: 'takes the stairs as soon as it finds them', p: { floorTurns: 0, restTo: 0.6, picksFights: false, shop: 'supplies', takesCrown: true } },
   hoarder: { label: 'Hoarder', what: 'keeps gold and consumables to the end', p: { hoards: true, tries: false, takesCrown: true, ranged: false, healAt: 0.2, shop: 'hoard' } },
-  darkness: { label: 'Darkness specialist', what: 'douses the torch to stalk and to creep past the Sleepers, keeps it low otherwise', p: { torch: 'stalk', arts: true, kicks: true, healAt: 0.45, restTo: 0.95 } },
+  darkness: { label: 'Darkness specialist', what: 'douses the torch to stalk and to creep past Sleepers and guard posts, keeps it low otherwise', p: { torch: 'stalk', arts: true, kicks: true, healAt: 0.45, restTo: 0.95 } },
   gambler: { label: 'Risk-taker', what: 'opens every seal, uses every altar, wears cursed gear and takes the perilous stairs', p: { gambles: true, healAt: 0.3, fleeAt: 0, restTo: 0.8, arts: true, shop: 'forge' } },
   optimizer: { label: 'Equipment optimizer', what: 'judges gear by all its properties, tempers and reworks it', p: { tunesGear: true, restTo: 0.95, shop: 'forge' } },
   brawler: { label: 'Brawler', what: 'stays at arm’s length: fights up close with arts, kicks and braces', p: { ranged: false, arts: true, kicks: true, healAt: 0.4, fleeAt: 0.15, restTo: 0.95, shop: 'forge' } },
@@ -214,7 +215,7 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     const near: Enemy | undefined = want.sort((a, b) => dist(a) - dist(b))[0];
     const step = (x: number, y: number) => spent('moveOrAct', Math.sign(x - hero.x), Math.sign(y - hero.y));
 
-    // past the Sleepers: only with nobody after it, a clear head and a flame it can light again
+    // past the Sleepers or the guards: only with nobody after it, a clear head and a flame it can light again
     const creep = p.torch === 'stalk' && creeps > 0 && !hunting.length && torchFuel(hero) > 0 && sanityOf(hero) > 45 ? quietStep(eng) : null;
     // an ordinary step is heard two tiles off, so the last of the way there and back is walked softly
     if (Boolean(hero.sneaking) !== Boolean(creep && creep.left <= 12)) act('toggleSneak');
@@ -450,20 +451,21 @@ function dress(eng: GameEngine, p: Persona, act: (m: CommandName, ...a: unknown[
 }
 
 /**
- * The next step of a visit to the Sleepers with the torch out: to what lies in their room, then back out, never beside one of
+ * The next step of a visit to the Sleepers or past a guard post with the torch out: to what lies in their room, then back out, never beside one of
  * them. Null when there is nothing to creep to, or no way that it has seen.
  */
 export function quietStep(eng: GameEngine): { next: { x: number; y: number }; left: number; beds: string[] } | null {
   const floor = eng.getFloor();
-  const nap = floor.sleepers;
+  const nap = floor.sleepers ?? floor.guardPost;
   if (!nap?.clued) return null;
   const w = floor.width;
   const hero = eng.state.hero;
   const roomOf = (p: { x: number; y: number }) => floor.tiles[p.y * w + p.x]?.roomId;
   const inside = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && roomOf(e) === nap.roomId);
-  const beds = inside.filter((e) => e.aiState === 'sleeping');
-  if (!beds.length || beds.length < inside.length) return null;
-  const quiet = quietReach(floor, beds);
+  // the Sleepers must all be asleep, and the guards of a post at their posts
+  const beds = floor.guardPost ? postGuards(floor).filter((e) => e.aiState === 'wandering') : inside.filter((e) => e.aiState === 'sleeping');
+  if (!beds.length || beds.length < (floor.guardPost ? postGuards(floor) : inside).length) return null;
+  const quiet = floor.guardPost ? postReach(floor) : quietReach(floor, beds);
   if (!quiet.has(hero.y * w + hero.x)) return null;
   const loud = new Set(floor.tiles.flatMap((_, i) => (quiet.has(i) ? [] : [i])));
   const way = (p: { x: number; y: number }) => findPath(floor, hero.x, hero.y, p.x, p.y, { occupied: loud, exploredOnly: true, allowGoalOccupied: false });

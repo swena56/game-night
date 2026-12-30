@@ -318,6 +318,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   let lampGoal: string | undefined; // the cold sconce it is walking to
   let doorGoal = -1; // the locked door it is walking to
   let doorSteps = 0; // decisions spent on this floor's locked doors
+  const stood = new Map<number, number>(); // how often it set out from each tile of this floor
   const steppedRound = new Set<string>(); // foes it has walked round once for a kick
   const trail: number[] = []; // its last tiles
   let letLie = 0; // sleepers are left alone until this turn
@@ -350,6 +351,7 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       crossing = null;
       doorGoal = -1;
       doorSteps = 0;
+      stood.clear();
       floorStart = eng.state.turn;
       searched = new Set<number>();
     }
@@ -830,6 +832,13 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       const extraCost = new Map<number, number>();
       for (let y = foul.y; y < foul.y + foul.h; y++) for (let x = foul.x; x < foul.x + foul.w; x++) extraCost.set(y * floor.width + x, 10);
       path = findPath(floor, hero.x, hero.y, goal.x, goal.y, { avoidHazards: true, allowGoalOccupied: true, extraCost });
+    }
+    // somebody asleep in the only passage is in the way while in sight and forgotten a step later: to and fro for ever. Go through them
+    const at = hero.y * floor.width + hero.x;
+    stood.set(at, (stood.get(at) ?? 0) + 1);
+    if (stood.get(at)! > 40) {
+      const through = findPath(floor, hero.x, hero.y, goal.x, goal.y, { avoidHazards: true, allowGoalOccupied: true });
+      if (through.length) path = through;
     }
     if (path.length > 0) {
       if (isLava(path[0].x, path[0].y)) wade = goal;

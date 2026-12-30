@@ -79,19 +79,19 @@ describe('a door against a beast', () => {
   });
 });
 
-describe('past the Sleepers', () => {
-  it('goes in to the find and out again, and nobody wakes', () => {
+describe.each([['the Sleepers', 'sleepers', 'sleeping'], ['a guard post', 'guardPost', 'wandering']] as const)('past %s', (_, place, calm) => {
+  it('goes in to the find and out again, and nobody notices', () => {
     let visits = 0, quiet = 0, taken = 0;
-    for (let s = 0; s < 60 && visits < 8; s++) {
+    for (let s = 0; s < 150 && visits < 8; s++) {
       let n = 0;
       const f = generateFloor(4 + (s % 4), 7000 + s * 31, 'normal', () => `id${n++}`);
       if (f.enemies.some((e) => e.isBoss)) continue;
-      if (!f.sleepers) continue;
+      if (!f[place]) continue;
       const eng = new GameEngine({ seed: `CREEP-${s}`, heroClass: 'warrior', difficulty: 'normal', maxDepth: 25 });
       eng.skipStartBoon();
-      const nap = f.sleepers;
+      const nap = f[place]!;
       nap.clued = true;
-      f.enemies = f.enemies.filter((e) => e.aiState === 'sleeping' && f.tiles[e.y * f.width + e.x].roomId === nap.roomId);
+      f.enemies = f.enemies.filter((e) => (place === 'guardPost' ? f.guardPost!.guards!.includes(e.id) : e.aiState === 'sleeping' && f.tiles[e.y * f.width + e.x].roomId === nap.roomId));
       for (const t of f.tiles) t.explored = true;
       eng.state.floors[eng.state.currentDepth] = f;
       for (const e of f.enemies) schedule(eng, e.id);
@@ -103,14 +103,14 @@ describe('past the Sleepers', () => {
       for (let way = quietStep(eng); way && steps < 200; way = quietStep(eng), steps++) eng.moveOrAct(way.next.x - h.x, way.next.y - h.y);
       if (!steps) continue;
       visits++;
-      if (f.enemies.every((e) => e.aiState === 'sleeping')) quiet++;
+      if (f.enemies.every((e) => e.aiState === calm)) quiet++;
       if (f.groundItems.filter((g) => f.tiles[g.y * f.width + g.x].roomId === nap.roomId).length < finds) taken++;
       expect(steps).toBeLessThan(200);
     }
     expect(visits).toBeGreaterThanOrEqual(5);
     expect(quiet).toBeGreaterThanOrEqual(visits - 1);
     expect(taken).toBeGreaterThanOrEqual(visits - 1);
-  });
+  }, 20_000);
 });
 
 describe('a torch that is out', () => {
