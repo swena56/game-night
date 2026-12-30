@@ -527,9 +527,10 @@ export interface Enemy {
   criedForHelp?: boolean;
   /** TODO #27: garrisoned sentinel has already blown its alarm horn. */
   alarmSounded?: boolean;
-  /** Phase 4: a guardian keeps within 3 tiles of its post when not hunting. */
+  /** Phase 4: a guardian keeps within 3 tiles of its post when not hunting, or within `guardBeat`. */
   guardX?: number;
   guardY?: number;
+  guardBeat?: number;
   /** Phase 4: lying in wait in this room; the whole group springs when a hero walks in. */
   ambushRoom?: number;
   /** Round 2 signature moves: a telegraphed move waiting to land on these tiles on the foe's next turn. */
@@ -872,6 +873,8 @@ export interface DungeonFloor {
   situation?: import('./situations').PlacedSituation;
   /** The unlit room where some of the floor's foes lie asleep round some of its loot (sleepers.ts). */
   sleepers?: import('./sleepers').Sleepers;
+  /** The unlit room where some of its foes stand watch over some of its loot, on floors without Sleepers (guardPost.ts). */
+  guardPost?: import('./guardPost').GuardPost;
   /** Reactive dungeon: cracks that keep breathing gas until burned off, frozen or cleansed (seeps.ts). */
   seeps?: import('./seeps').GasSeep[];
   /** The plan this floor was laid out on, and the running water and gates it came with (floorPlans.ts). None: classic. */

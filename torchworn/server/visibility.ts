@@ -140,6 +140,7 @@ function scrubFloor(
     spectral: floor.spectral?.filter((m) => m.read || isVisibleXY(m.x, m.y)),
     situation: floor.situation && (floor.situation.clued || knownRoomIds.has(floor.situation.roomId)) ? floor.situation : undefined,
     sleepers: floor.sleepers && (floor.sleepers.clued || knownRoomIds.has(floor.sleepers.roomId)) ? { ...floor.sleepers, quiet: undefined } : undefined,
+    guardPost: floor.guardPost && (floor.guardPost.clued || knownRoomIds.has(floor.guardPost.roomId)) ? { ...floor.guardPost, guards: undefined } : undefined,
     hollow: undefined,
     ties: undefined,
     plan: undefined,
