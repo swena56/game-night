@@ -559,7 +559,8 @@ class MeteorShot(Game):
         seated = p.id in getattr(self, "seats", [])
         return {"meteor": {"score": getattr(g, "score", 0) if seated else None, "shots": getattr(g, "shots", 0) if seated else 0,
                 "shotsMax": self.shots, "finale": getattr(self, "round", 0) == self.shots - 1, "round": getattr(self, "round", 0) + 1,
-                "shootOff": bool(getattr(self, "sd", None)),   # #1701: the sudden-death round is labelled as one "target": self.target, "wind": self.wind, "twist": getattr(self, "twist", None),
+                "shootOff": bool(getattr(self, "sd", None)),   # #1701: the sudden-death round is labelled as one
+                "target": self.target, "wind": self.wind, "twist": getattr(self, "twist", None),
                 "stars": [list(s) for s in self.stars], "rocks": [list(r) for r in self.rocks], "guide": self.s.get("guide", "part"),
                 "gravity": getattr(self, "gravity", 4.9), "elapsed": self.round_elapsed(), "motionLevel": self.s.get("motion", "normal"),
                 "motion": {"phase": getattr(self, "target_phase", 0), "drift": getattr(self, "target_drift", 0),
