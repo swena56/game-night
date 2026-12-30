@@ -4,7 +4,11 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 ## Unreleased
 
-The dark and the room: two things to plan with. The design went by test players and has not been played by hand yet.
+## 2.2.0: the dark and the room
+
+The torch and the room as things to plan with. **The design went by test players and has not been played by hand yet.**
+
+The dungeons and some rules changed (`GENERATION` 7, `RULESET` 10): a run code from an older version builds other floors, and says so. Saved runs from 2.1.0 open, and keep the floors they already had.
 
 - **Guard posts.** From the second floor down, on floors without Sleepers, two or three foes may stand awake in an unlit room over some of the floor's loot. A bright torch is seen from eight tiles and starts a
   fight. With the torch out there is a way to the find and out again. Sleepers or a post are now on about six floors in ten, where it was under five.

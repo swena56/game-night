@@ -4,6 +4,7 @@ Written 29 December 2026 for 2.0.0. When it ages, replace it rather than patch i
 The stages after 2.0.0 are in [roadmap-after-2.0.md](roadmap-after-2.0.md). Its section 2 says how three figures on this page (light, endings, wins) should be read.
 
 **Since then:** 2.0.1 mended two faults, and 2.1.0 (29 December) brought smoother fights, a start that doesn't freeze, and talents that lead somewhere, which was not in the roadmap. It raised `RULESET` to 9.
+2.2.0 adds guard posts and set-ups that can be used at once (`RULESET` 10, `GENERATION` 7).
 The figures below are still those of 2.0.0.
 
 ## In short
