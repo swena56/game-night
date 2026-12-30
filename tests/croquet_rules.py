@@ -260,6 +260,8 @@ def test_poison_activation_and_classic_toggle():
     assert g.phase == "aiming", "Game must continue into Poison endgame"
     assert g.turn_idx == 1, "Poison player gets no bonus strokes; turn must advance"
     assert any(ev["kind"] == "poison_activate" for ev in g.last_shot["poisonEvents"])
+    assert g.last_shot["poisonBalls"] == []
+    assert g.last_shot["target"]["kind"] == "stake"
 
     # 2. Poison OFF: hitting Home Stake as Rover immediately stakes out and wins
     room2, players2 = make_room({"mode": "quick", "poison": "off"}, n_players=2)
@@ -411,6 +413,26 @@ def test_poison_spares_partner_ball():
     print("✓ Poison spares partner balls")
 
 
+def test_bot_playing_lines():
+    g = make_room({"mode": "quick", "poison": "on"})[0].game
+    striker, rival = g.balls
+    striker.update(x=0.3, z=6.7)
+    rival.update(x=0, z=4.7)
+    for diff in ("medium", "hard"):
+        result = g._ai_sim(*g._choose_shot(striker, diff))
+        assert any(p["ball"] == 0 and p["wicket"] == "Q1" for p in result["passages"]), (
+            "A clear but off-centre approach should run the wicket")
+    striker.update(x=0, z=6.3, poison=True, progress=len(g.course["sequence"]))
+    for diff in ("medium", "hard"):
+        rival.update(x=0, z=4.7)
+        result = g._ai_sim(*g._choose_shot(striker, diff))
+        assert not result["passages"], "Poison must not run a wicket to reach a rival"
+        assert abs(result["balls"][0]["x"]) > 0.4, "Move around the obstructing hoop"
+        rival.update(x=1, z=6.3)
+        result = g._ai_sim(*g._choose_shot(striker, diff))
+        assert 1 in result["roquets"], "Take a safe knockout when available"
+
+
 def test_bots_finish_matches():
     """Bots must actually make progress: each mode's bot match ends well inside the shot budget."""
     import games.croquet as C
@@ -463,5 +485,6 @@ if __name__ == "__main__":
     test_ball_in_jaws_completes_next_stroke()
     test_croquet_shot_must_move_partner()
     test_poison_spares_partner_ball()
+    test_bot_playing_lines()
     test_bots_finish_matches()
     print("\nALL CROQUET RULES & PHYSICS TESTS PASSED!")

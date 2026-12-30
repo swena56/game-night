@@ -120,9 +120,21 @@ async function testViewport(browser, viewport) {
     assert.ok(targetDist > 0.5, `target offset reflects drag (${targetDist})`);
     const ratio = visualDist / targetDist;
 
+    // A second contact must not steal the gem or finish the mouse drag.
+    await page.evaluate(({ midX, midY }) => {
+      const cv = document.getElementById('pzCanvas');
+      for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+        cv.dispatchEvent(new PointerEvent(type, {
+          pointerId: 99, pointerType: 'touch', clientX: midX, clientY: midY,
+        }));
+      }
+    }, { midX, midY });
+    assert.deepEqual(await page.evaluate(() => UI.prism.testState().drag?.a), a,
+      'second pointer does not interrupt the drag');
+
     // Complete the swap by releasing mouse
     await page.mouse.up();
-    await page.waitForFunction(() => !UI.prism.testState().busy && UI.prism.testState().score > 0, { timeout: 5000 });
+    await page.waitForFunction(() => !UI.prism.testState().busy && UI.prism.testState().score > 0, undefined, { timeout: 5000 });
     assert.deepEqual(errors, [], 'no page errors during drag and swap');
     return { pace: setup.pace, ratio };
   } finally {

@@ -29,7 +29,7 @@ UI.fuse = (() => {
     $('fzMode').addEventListener('click', () => {
       touchMode = touchMode === 'follow' ? 'stick' : 'follow';
       try { localStorage.setItem('fz.touch', touchMode); } catch {}
-      goal = guide = drag = null; direction = ''; steer(0, 0); showMode(); resize();
+      clearInput(); showMode(); resize();
     });
     side.innerHTML = `<div class="panel"><div id="fzSeats"></div>
       <p class="hint left" id="fzHint">Touch: tap or drag where you want to run; a second finger or a double tap dashes. Mouse: drag like a joystick. Keyboard: WASD or arrows, Space to dash.</p></div>`;
@@ -52,14 +52,19 @@ UI.fuse = (() => {
       });
       for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
         surface.addEventListener(event, (e) => {
-          if (guide === e.pointerId) { guide = null; return; }   // lifted: the runner carries on to the spot
+          if (guide === e.pointerId) {
+            if (e.type === 'pointerup') guide = null;  // keep running to the spot
+            else clearInput();
+            return;
+          }
           if (!drag || e.pointerId !== drag.id) return;
           drag = null; $('fzStick').hidden = true; sendKeys();
         });
       }
     }
     clearInput = () => {
-      drag = null; keys = {}; goal = guide = null; $('fzStick').hidden = true; sendKeys();
+      clearTimeout(goalTimer);
+      drag = null; keys = {}; goal = guide = lastTap = null; $('fzStick').hidden = true; sendKeys();
     };
     window.addEventListener('blur', clearInput);
     const dashButton = $('fzDash');
@@ -93,22 +98,24 @@ UI.fuse = (() => {
   function press(e) {
     e.preventDefault();
     const now = performance.now();
-    if (guide != null) { dash(); return; }   // a second finger while the first one guides: dash
+    if (guide != null) { lastTap = null; dash(); return; }   // a second finger while the first one guides: dash
     const twice = lastTap && now - lastTap.at < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 60;
-    lastTap = { at: now, x: e.clientX, y: e.clientY };
+    lastTap = twice ? null : { at: now, x: e.clientX, y: e.clientY };
     guide = e.pointerId;
     canvas.setPointerCapture?.(e.pointerId);
-    head(e, true);
-    if (twice) { lastTap = null; setTimeout(dash, 60); }   // after the new heading has gone, so the dash goes that way
+    head(e, true, twice);
   }
+  const goalInput = () => ({ x: +goal[0].toFixed(3), y: +goal[1].toFixed(3) });
   // head for the touched spot. The newest spot always gets sent, at most about 20 times a second
-  function head(e, at = false) {
+  function head(e, at = false, doubleTap = false) {
     const me = mine(), f = S?.fuse;
     if (me == null || !f || S.phase !== 'playing' || S.paused || !alive(me)) return;
     const r = canvas.getBoundingClientRect();
+    if (lastTap && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) > 20) lastTap = null;
     goal = [Math.max(f.R, Math.min(f.W - f.R, (e.clientX - r.left) / r.width * f.W)), Math.max(f.R, Math.min(f.H - f.R, (e.clientY - r.top) / r.height * f.H))];
     steering = null; direction = '';
-    const send = () => { goalTimer = 0; goalSentAt = performance.now(); if (goal && S?.phase === 'playing' && !S.paused) ctx.input({ x: +goal[0].toFixed(3), y: +goal[1].toFixed(3) }); };
+    if (doubleTap && dash()) return;
+    const send = () => { goalTimer = 0; goalSentAt = performance.now(); if (goal && S?.phase === 'playing' && !S.paused) ctx.input(goalInput()); };
     clearTimeout(goalTimer);
     const wait = 50 - (performance.now() - goalSentAt);
     if (at || wait <= 0) send(); else goalTimer = setTimeout(send, wait);
@@ -149,8 +156,11 @@ UI.fuse = (() => {
   function dash() {
     const me = mine();
     if (me == null || S?.phase !== 'playing' || S.paused || !alive(me) || $('fzDash').disabled) return;
-    ctx.input({ ...steering, dash: true }, true);
+    // A separate position packet could be delayed or coalesced while the dash is queued.
+    if (goal) { clearTimeout(goalTimer); goalSentAt = performance.now(); }
+    ctx.input({ ...(goal ? goalInput() : steering), dash: true }, true);
     ctx.sfx?.('whoosh');
+    return true;
   }
 
   function point(e) {
@@ -173,7 +183,7 @@ UI.fuse = (() => {
     const ratio = S.fuse.H / S.fuse.W;
     const deck = matchMedia('(pointer: coarse)').matches ? 70 : 0;   // the thumb pad is taller than a lone Dash button
     // landscape: measured — the room from the canvas's top to the window's bottom, less what stands under the stage
-    const land = document.body.classList.contains('land'), vh = window.visualViewport?.height || innerHeight;
+    const land = document.body.classList.contains('land'), vh = window.visualViewport?.height || window.innerHeight;
     const arena = stage.closest('#arena'), under = arena ? Math.max(0, arena.getBoundingClientRect().bottom - stage.getBoundingClientRect().bottom) : deck;
     const available = land ? vh - canvas.getBoundingClientRect().top - under - 12 : window.innerHeight - (document.body.classList.contains('focus') ? 212 : 268) - deck;
     const width = Math.min(stage.clientWidth || 320, Math.max(110, available / ratio), land ? 1e4 : 520);  // landscape: only the height limits it
@@ -425,5 +435,6 @@ UI.fuse = (() => {
   const turnText = (s) => (s.phase === 'playing' ? `💣 Round ${(net || s.fuse).rd} · ${(net ? net.a : s.fuse.a).filter(Boolean).length} left` : null);
   const myMove = (s) => s.phase === 'playing' && Boolean((net || s.fuse).a[s.fuse.me]);
 
-  return { mount, render, unmount, fast, turnText, myMove, focus: true };
+  // Keep the arena under the finger between the first and second tap (#284).
+  return { mount, render, unmount, fast, turnText, myMove, focus: true, keepTip: true };
 })();

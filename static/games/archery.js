@@ -1704,6 +1704,10 @@ UI.archery = (() => {
       const [map, bump] = sisalFace(rings);
       mesh(face, new T.CircleGeometry(113, 128), material(0xffffff, { map, bumpMap: bump, bumpScale: 0.12, roughness: 1 }), 0, 0, 0.1);
       mesh(face, new T.RingGeometry(edge + 0.85, 115, 128), material(DART_NUMBER_BAND), 0, 0, 0.25);
+      // Match the painted board on low graphics too. Keep mark positions in 1024-unit coordinates.
+      holeCanvas.width = holeCanvas.height = map.image.width;
+      const scale = holeCanvas.width / 1024;
+      holeCanvas.getContext('2d').scale(scale, scale);
       holes = new T.CanvasTexture(holeCanvas);
       if (T.SRGBColorSpace) holes.colorSpace = T.SRGBColorSpace;
       holes.anisotropy = Math.min(8, renderer.capabilities?.getMaxAnisotropy?.() ?? 1);  // the board's filtering
@@ -2280,7 +2284,7 @@ UI.archery = (() => {
     const angle = { pitch: 0, yaw: 0 };
     let adjust, aimX, aimY, release, aimStatus, hintAdvice, touchListeners, aimTimer;
     let inspecting, inspectButton, tabletopResize, drag;
-    let hintOn = false;
+    let hintOn = false, flashOn = false;
     let past = [], pastIds = new Set();
     let landingId, landingAt;
     let axeDebug, axeReadout, axeLive, axeCopyFlight, axeSliders;
@@ -2598,12 +2602,14 @@ UI.archery = (() => {
       tabletopResize?.observe(tabletop);
       hintButton.addEventListener('click', () => { hintOn = !hintOn; paintHint(); });
       const flashButton = find('flashbtn');
-      flashButton.setAttribute('aria-pressed', String(sectionFlashOn()));
+      try { flashOn = localStorage.getItem('ar-section-flash') === '1'; } catch { flashOn = false; }
+      flashButton.setAttribute('aria-pressed', String(flashOn));
       flashButton.addEventListener('click', () => {
-        const on = !sectionFlashOn();
-        try { localStorage.setItem('ar-section-flash', on ? '1' : '0'); } catch {}
-        flashButton.setAttribute('aria-pressed', String(on));
-        if (!on) hitFlash.classList.remove('ar-darts-lit');
+        // Keep the in-game switch usable even when storage is unavailable.
+        flashOn = !flashOn;
+        try { localStorage.setItem('ar-section-flash', flashOn ? '1' : '0'); } catch {}
+        flashButton.setAttribute('aria-pressed', String(flashOn));
+        if (!flashOn) hitFlash.classList.remove('ar-darts-lit');
       });
       inspectButton.addEventListener('click', () => {
         if (inspectButton.disabled) return;
@@ -3373,11 +3379,6 @@ UI.archery = (() => {
       });
     }
 
-    // Light up the exact section the dart landed in, briefly.
-    function sectionFlashOn() {
-      try { return localStorage.getItem('ar-section-flash') === '1'; } catch { return false; }
-    }
-
     // The outline of the section under (x, y): `shot` names it for a dart that landed, a hint only gives the point.
     function sectionShape(x, y, shot = null) {
       const [bull, outer, t0, t1, d0, edge] = view.radii.map((r) => r * SCALE);
@@ -3410,7 +3411,7 @@ UI.archery = (() => {
 
     function flashSection(shot) {
       hitFlash.innerHTML = '';
-      if (!sectionFlashOn()) return;
+      if (!flashOn) return;
       if (view.axeRings ? !shot.value : !shot.number) return;
       const shape = sectionShape(shot.x, shot.y, shot);
       if (!shape) return;
@@ -3984,7 +3985,7 @@ UI.archery = (() => {
         : mine() && view.aimControl && view.aimSway && !view.axeRings ? `Set the aim with the sliders. The ring drifts around it: press Release as it crosses your target. You can still swipe from the right half of the board, or from anywhere on it with a mouse. Select Inspect to rotate. ${rule}`
         : mine() && view.aimControl ? `Adjust horizontal and vertical aim, then release. Swipe from the right half of the board, or from anywhere on it with a mouse. Select Inspect to rotate. ${rule}`
         : mine() ? matchMedia('(pointer: fine)').matches
-          ? `Hold the mouse button anywhere on the board, swipe inward and release when the ring is over your target. A faster swipe scatters more. Select Inspect to rotate. ${rule}`
+          ? `Press anywhere on the board and flick in any direction. Release with the cursor over your target. A faster flick scatters more. Select Inspect to rotate. ${rule}`
           : `Select Inspect to rotate. Start on the right half or the throw button. Swipe inward and release when the ring is over your target. Pinch to zoom. ${rule}`
         : `Select Inspect to rotate. Pinch to zoom. ${rule}`;
     }

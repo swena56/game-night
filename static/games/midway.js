@@ -5,6 +5,7 @@ UI.midway = (() => {
   let S, ctx, V, gl = null, flat = null, raf = 0, ro = null;
   let anims = [], seen = new Set(), watchId = null, watchKey = '', lastV = null, goAt = 0, endAt = 0, hoopAt = 0, lastRumbleAt = -1e9;
   let basketballRound;
+  let restingCourt = false;
   let bestBasketballRun = false;
   let charge, cancelCharge, heldBall = false, pendingShots = [], netStrike = null, rimStrikeAt = -Infinity, boardStrike = null;
   let aim = 0, power = 0.5, swipe = null, lastThrow = 0, popT = 0, lastDraw = 0, lastTick = 0, fallAt = [], stageSeen = null;
@@ -194,7 +195,11 @@ UI.midway = (() => {
     };
     window.addEventListener('keydown', plainKeys);
     const stage = $('mwStage');
-    Kit.fit(stage);  // landscape: the booth takes the window's height
+    // Keep the rack within reach above the phone dock, even with the first-game tip visible.
+    Kit.fit(stage, {
+      get fill() { return stage.parentElement?.classList.contains('mw-basketball'); },
+      get maxAspect() { return this.fill ? 1.9 : 1.2; },
+    });
     $('mwReady').addEventListener('click', () => ctx.quiet(ctx.act('next')));   // #997
     stage.style.touchAction = 'none';
     stage.addEventListener('pointerdown', (e) => {
@@ -429,6 +434,7 @@ UI.midway = (() => {
   }
 
   function render(s, c) {
+    restingCourt = false;
     const previousShot = watched()?.shots.at(-1)?.id ?? 0;
     S = s; ctx = c; V = s.midway || s.basketball;
     const now = performance.now();
@@ -889,7 +895,10 @@ UI.midway = (() => {
         }
       } else fly.push({ shot: a.shot, u: Math.min(1, u), landU: HIT[a.shot.k] });
     }
-    const pending = new Set(anims.filter((a) => !a.hit).map((a) => a.shot.id));
+    // Only rings need a list of landed throws. The basketball clock can
+    // accumulate a long history, so deduct just the unlanded scores.
+    const pending = anims.filter(a => !a.hit);
+    const shots = V.kind === 'rings' ? (b?.shots || []).filter(s => !pending.some(a => a.shot.id === s.id)) : [];
     const preview = canThrow() || swipe ? { ...spot(aim, power), aim, spin: shotSpin, backspin: shotBackspin, mode: shotMode, startX: heldBall ? heldBallX : hoopHandX(aim) } : null;
     if (V.kind === 'hoops') {
       basketballs.push(...rackBalls.map((ball) => ({ ...ball, uid: ball.uid ??= ++ballUid })));
@@ -904,8 +913,8 @@ UI.midway = (() => {
       hot: V.kind === 'hoops' && (b?.streak ?? 0) >= V.hotAt && V.stage !== 'between',          // #749
       rack: rackBalls.filter((ball) => ball.ready && !ball.transient), hoopX, netHit, netDrift, scoreGlow, rimBounce, rimFlash, movingHoop: movingHoop && !S.paused,
       kind: V.kind, geo: V.geo, layout: V.layout, jackLive: !V.jackBy && !(V.kind === 'cans' && b?.stacks),
-      shots: (b?.shots || []).filter((s) => !pending.has(s.id)), fly, basketballs, fallAt, now, preview, swiping: !!swipe, charging: !!charge, chargePower: charge ? power : 0, left: b?.left ?? 0,
-      pts: (b?.pts ?? 0) - (b?.shots || []).filter((s) => pending.has(s.id)).reduce((a, s) => a + s.pts, 0),
+      shots, fly, basketballs, fallAt, now, preview, swiping: !!swipe, charging: !!charge, chargePower: charge ? power : 0, left: b?.left ?? 0,
+      pts: (b?.pts ?? 0) - pending.reduce((total, a) => total + a.shot.pts, 0),
       color: colorOf(watchId),
     };
   }
@@ -1320,9 +1329,12 @@ UI.midway = (() => {
     if (rackBalls.filter((ball) => ball.ready && !ball.transient).length !== availableBefore || $('mwGo').disabled === (canThrow() || canGrab())) controls();
     if (charge) { power = clamp((now - charge.start) / chargeDuration(), 0, 1); meter(); }
     window.Snd?.bed('mw.crowd', crowdBed).set(S.phase === 'playing' && !S.paused ? 1 : 0);
+    // The clock is a DOM overlay. A fixed court with a sleeping rack can
+    // keep its last frame while it ticks. Input, resize and fresh state wake it.
+    if (restingCourt && !heldBall && !swipe && !anims.length) return;
     const sc = scene(now);
     const balls = $('mwBalls');
-    balls.hidden = sc.kind !== 'hoops';
+    if (balls.hidden !== !hoopsClock) balls.hidden = !hoopsClock;
     if (!balls.hidden) {
       const available = sc.rack.length;
       const rack = heldBall ? 'Ball in hand' : available ? `Balls ready ${available}/${hoopRackSize}` : 'Waiting for a ball';
@@ -1338,10 +1350,13 @@ UI.midway = (() => {
       if (roundScore.textContent !== value) roundScore.textContent = value;
     }
     score.classList.toggle('mw-score-hit', sc.scoreGlow > 0);
-    const idle = !rackMoved && !sc.movingHoop && !sc.netHit && !anims.length && !swipe && !(gl?.moving?.());
-    if (idle && now - lastDraw < 66) return;
+    const idle = !rackMoved && !sc.movingHoop && !sc.netHit && !anims.length && !swipe && !charge && !(gl?.moving?.());
+    restingCourt = false;
+    if (idle && !heldBall && now - lastDraw < 66) return;
     lastDraw = now;
     (gl || flat)?.draw(now, sc, idle);
+    restingCourt = !!(gl || flat) && hoopsClock && idle && !heldBall && !sc.hot && !sc.boardHit && !sc.rimBounce &&
+      rackBalls.every(ball => ball.sleeping);
   }
 
   // ---------- three.js: you stand at z = 0 looking down -z at the booth; one scene with props for each booth
@@ -2228,6 +2243,7 @@ UI.midway = (() => {
       cans: { pos: [0, 1.4, -0.2], look: [0, 1.18, -2.6], w: 0.55, d: 2.4 } };
     let lastT = 0, moving = 0;
     function resize() {
+      restingCourt = false;
       const w = stage.clientWidth || 1, h = stage.clientHeight || 1;
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
     }
@@ -2620,6 +2636,7 @@ UI.midway = (() => {
     if (!g) { canvas.remove(); stage.prepend(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'This browser cannot draw the booth.' })); return { draw() {}, resize() {}, dispose() {} }; }
     let w = 1, h = 1, sparks = [];
     function resize() {
+      restingCourt = false;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       w = stage.clientWidth || 1; h = stage.clientHeight || 1;
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0);
