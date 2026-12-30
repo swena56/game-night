@@ -12,6 +12,7 @@
 import { CHALLENGE_DEFS, HERO_CLASS_DEFS, sanitizeChallenges } from './content';
 import { ORIGIN_BY_ID, type OriginId } from './origins';
 import { hashSeed } from './rng';
+import { packRooms, unpackRooms } from './roomCode';
 import { isSideRun, RUN_DEPTHS } from './runModes';
 import type { RunRecord } from './runRecord';
 import type { ChallengeId, GameConfig, HeroClass } from './types';
@@ -30,6 +31,8 @@ export interface RunSetup extends MadeWith {
   bossRush: boolean;
   mystery: boolean;
   knowsGenre?: boolean;
+  /** Rooms its floors hold back (recentRooms.ts). */
+  recentRooms?: string[];
 }
 
 export type ReadCode = { ok: true; setup: RunSetup; notes: string[] } | { ok: false; why: string };
@@ -50,7 +53,7 @@ export function setupOf(cfg: GameConfig): RunSetup {
     gen: cfg.gen, rules: cfg.rules, seed: cfg.seed, heroClass: cfg.heroClass, difficulty: cfg.difficulty,
     maxDepth: (RUN_DEPTHS as readonly number[]).includes(cfg.maxDepth) ? cfg.maxDepth : 25,
     challenges: sanitizeChallenges(cfg.challenges ?? []), origin: cfg.origin, ascension: cfg.ascensionLevel ?? 0,
-    heroic: Boolean(cfg.heroic), bossRush: Boolean(cfg.bossRush), mystery: Boolean(cfg.mysteryConsumables), knowsGenre: cfg.knowsGenre || undefined,
+    heroic: Boolean(cfg.heroic), bossRush: Boolean(cfg.bossRush), mystery: Boolean(cfg.mysteryConsumables), knowsGenre: cfg.knowsGenre || undefined, recentRooms: cfg.recentRooms,
   };
 }
 
@@ -60,7 +63,7 @@ export function setupOfRecord(r: RunRecord): RunSetup {
     gen: r.gen, rules: r.rules, seed: r.seed, heroClass: r.heroClass as HeroClass | undefined, difficulty: r.difficulty === 'hard' ? 'hard' : 'normal',
     maxDepth: (RUN_DEPTHS as readonly number[]).includes(r.maxDepth ?? 25) ? r.maxDepth ?? 25 : 25,
     challenges: sanitizeChallenges((r.challenges ?? []) as ChallengeId[]), origin: r.origin && ORIGIN_BY_ID.has(r.origin) ? (r.origin as OriginId) : undefined,
-    ascension: r.ascension ?? 0, heroic: Boolean(r.heroic), bossRush: Boolean(r.bossRush), mystery: Boolean(r.mystery), knowsGenre: r.knowsGenre || undefined,
+    ascension: r.ascension ?? 0, heroic: Boolean(r.heroic), bossRush: Boolean(r.bossRush), mystery: Boolean(r.mystery), knowsGenre: r.knowsGenre || undefined, recentRooms: unpackRooms(r.recentRooms),
   };
 }
 
@@ -78,6 +81,8 @@ export function writeRunCode(s: RunSetup): string {
   if (s.origin) parts.push(`origin=${s.origin}`);
   if (s.ascension) parts.push(`asc=${s.ascension}`);
   if (opt) parts.push(`opt=${opt}`);
+  const held = packRooms(s.recentRooms);
+  if (held) parts.push(`rooms=${held}`);
   const body = parts.join('|');
   return `${body}|k=${check(body)}`;
 }
@@ -117,7 +122,7 @@ export function readRunCode(raw: string): ReadCode {
     difficulty: f.get('diff') === 'hard' ? 'hard' : 'normal',
     maxDepth: (RUN_DEPTHS as readonly number[]).includes(depth ?? 25) ? depth ?? 25 : 25,
     challenges, origin, ascension: Math.min(5, int(f.get('asc')) ?? 0),
-    heroic: opt.includes('heroic'), bossRush: opt.includes('rush'), mystery: opt.includes('unlabelled'), knowsGenre: opt.includes('seasoned') || undefined,
+    heroic: opt.includes('heroic'), bossRush: opt.includes('rush'), mystery: opt.includes('unlabelled'), knowsGenre: opt.includes('seasoned') || undefined, recentRooms: unpackRooms(f.get('rooms')),
   };
   const gap = versionNote(setup);
   if (gap) notes.unshift(gap);

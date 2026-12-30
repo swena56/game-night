@@ -1105,6 +1105,8 @@ export interface Hero {
   darkTurns?: number;
   /** Turns left on a Wick-Keeper's Cordial: the dark costs a quarter as much. */
   sanityWard?: number;
+  /** Preparation bought from a merchant for the next floor (TW-931, merchantServices.ts). */
+  nextFloorPrep?: { depth: number; kinds: ('danger' | 'prize' | 'way')[] };
   /** How far The Hollow has noticed this hero, 0..100, and the last warning stage announced (hollow.ts). */
   hollowNotice?: number;
   hollowStage?: number;
@@ -1301,6 +1303,8 @@ export interface GameConfig {
   legacy?: import('./legacy').LegacyTrace[];
   /** Lore pages the player had when an ordinary run began: a region's three give health only the first time. Left out of runs that are the same for everyone. */
   loreKnown?: string[];
+  /** Set rooms met on the player's last runs, which come up less on this one (recentRooms.ts). It changes the floors, so a run code carries it. */
+  recentRooms?: string[];
   /** A one-idea scenario with a fixed kit and goal (#2638). */
   scenario?: 'one_ember';
   /** Aids for a gentler run, fixed at its start (aids.ts). No Ascension, no board. */

@@ -21,7 +21,7 @@ import { migrateChronicle, newChronicle, noteFind, noteKill, observe, tickChroni
 import { endingFor, settleEndingFloor } from './endings';
 import { addToPack, autoSalvageMatches, canFit, isImportantPickup, junkIds, leastUseful, expandPack, fitsWhole, fullLine, migratePack, packCapacity, roomFor, shrinkOldPack, strapLine, type AddResult, PACK_BASE, PACK_STRAP, salvageValue, sanitizeAutoPickup, sanitizeAutoSalvage, setMark } from './inventoryRules';
 import { bossGold, ELITE_DROPS, foeGold, goldScore, greedPrice, isHoard } from './economy';
-import { performService } from './merchantServices';
+import { applyFloorPrep, performService } from './merchantServices';
 import { merchantIntro, merchantOf, shyMerchant, tradesWith } from './merchantStock';
 import { buyBack, buyWare, salvageGround, salvageItems, sellItems, sellOneUnit, swapWithGround } from './merchant';
 import { grantSalvageMaterials } from './crafting';
@@ -4833,6 +4833,10 @@ export class CoopEngine {
       this.recomputeAllFOV();
       const rMeta = REGION_META[getRegionForDepth(nextDepth)];
       this.addLog(`⬇️ The party descended to ${nextDepth > 25 ? `Abyssal ${rMeta.name}` : rMeta.name} — Floor ${nextDepth}.`, nextDepth % 5 === 0 ? 'boss' : 'system');
+      for (const hid of this.state.heroOrder) {
+        const h = this.state.heroes[hid];
+        if (!h.dead) applyFloorPrep(h, nextFloor, (t, tone) => this.addLog(t, tone));
+      }
       if (freshFloor) {
         const asks = this.state.match ? null : askFloor(nextFloor, floor.heart?.kind);
         const cue = asks ?? approachCue(nextDepth, this.state.settings.maxDepth);

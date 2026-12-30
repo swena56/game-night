@@ -1,3 +1,4 @@
+import { recentFrom } from '../core/recentRooms';
 import { isWearable, ownItem, slotOf, wornItems } from '../core/equipment';
 import { mendHere, restLine } from '../core/wounds';
 import { BossHud } from './BossHud';
@@ -250,11 +251,11 @@ function gradeFilter(region: string, lowHp: boolean): string {
 
 const newRunId = (): string => `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-/** What an ordinary run takes from earlier ones: heroes this dungeon may hold a trace of, and the lore pages already read. */
+/** What an ordinary run takes from earlier ones: heroes this dungeon may hold a trace of, the lore pages already read, and the rooms met lately. */
 const tracesFor = (cfg: GameConfig): Partial<GameConfig> =>
   cfg.entry === 'seeded' || cfg.bossRush || isSideRun(cfg) || /^(DAILY|WEEKLY)-/.test(cfg.seed)
     ? {}
-    : { loreKnown: loadCollectedLore(), ...(loadPrefs().legacyTraces === false ? {} : { legacy: pickTraces(loadArchive(), cfg.seed, loadProfile().met) }) };
+    : { loreKnown: loadCollectedLore(), recentRooms: recentFrom(loadArchive()), ...(loadPrefs().legacyTraces === false ? {} : { legacy: pickTraces(loadArchive(), cfg.seed, loadProfile().met) }) };
 
 export const TorchwornApp: React.FC<TorchwornAppProps> = ({
   seed,
@@ -2885,6 +2886,7 @@ export const TorchwornApp: React.FC<TorchwornAppProps> = ({
       runId: newRunId(),
       entry: forcedSeed && !/^(DAILY|WEEKLY)-/.test(forcedSeed) ? 'seeded' : 'random',
       knowsGenre: (forcedSeed ? trial.knowsGenre ?? (forcedSeed === old?.seed ? old.knowsGenre : false) : prefsRef.current.knowsGenre) || undefined,
+      recentRooms: forcedSeed && forcedSeed === old?.seed ? old.recentRooms : undefined,
       difficulty: chosenDiff,
       heroClass: chosenClass,
       maxDepth: side || (newBossRush ?? old?.bossRush) ? 25 : trial.abyssalStart ? 999 : runDepth(chosenDepth),
@@ -2927,7 +2929,7 @@ export const TorchwornApp: React.FC<TorchwornAppProps> = ({
 
   /** Exactly the run a code, a bookmark or a record describes. The seed was chosen, so it pays no embers or Ascension. */
   const startSetup = (s: RunSetup, cls?: HeroClass) =>
-    handleRestart(s.heroClass ?? cls ?? 'warrior', s.challenges, s.seed, s.difficulty, s.ascension, s.maxDepth, s.heroic, s.bossRush, { origin: s.origin, mysteryConsumables: s.mystery || undefined, knowsGenre: Boolean(s.knowsGenre) });
+    handleRestart(s.heroClass ?? cls ?? 'warrior', s.challenges, s.seed, s.difficulty, s.ascension, s.maxDepth, s.heroic, s.bossRush, { origin: s.origin, mysteryConsumables: s.mystery || undefined, knowsGenre: Boolean(s.knowsGenre), recentRooms: s.recentRooms });
 
   // ── GPU soak test ──────────────────────────────────────────────────────────────────────────────────────────────
   // Crash hunting on phones: the balance bot plays a throwaway god-mode run on the live view for N minutes with one

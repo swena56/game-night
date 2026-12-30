@@ -51,7 +51,7 @@ export const SERVICE_META: Record<ServiceId, { name: string; icon: string; text:
   barter: { name: 'Give one up', icon: '⚖️', text: 'Hand over a Rare or Epic piece from your pack. It hands back one of the same kind, a tier finer. You don’t choose which. Once.' },
   unname: { name: 'Unname a curse', icon: '🌑', text: 'It takes a curse off one item, and keeps it.' },
   hold: { name: 'Hold a ware', icon: '🤝', text: 'Leave a quarter of the price: it stays here for you and the deposit comes off the bill.' },
-  scout: { name: 'Scouting report', icon: '🧭', text: 'One true thing about the next floor: its dangers, its prizes, or the way through.' },
+  scout: { name: 'Prepare for the floor ahead', icon: '🧭', text: 'Chart and prepare for the next floor: dangers (traps marked + shielding), prizes (hidden doors & vaults marked), or the way down (stairs marked + oil).' },
   bargain: { name: 'Curse on credit', icon: '📜', text: `Break a curse for nothing now. ${ECONOMY.services.bargain.slots} pack slots are tied up until you have reached ${ECONOMY.services.bargain.floors} new floors.` },
   restock: { name: 'New wares', icon: '🔄', text: 'Clear the trade goods and lay out others. Food, oil and healing are not refilled. Doubles each time.' },
 };
@@ -334,6 +334,49 @@ const WORDS: Partial<Record<NonNullable<RoomRect['kind']>, string>> = {
   timed_arena: 'an arena', library: 'a library', garden: 'a garden', shop: 'a merchant',
 };
 
+/** Record a next-floor preparation bought from a merchant (TW-931). Shared by solo and co-op. */
+export function recordFloorPrep(hero: Hero, nextDepth: number, kind: ScoutKind): void {
+  if (!hero.nextFloorPrep || hero.nextFloorPrep.depth !== nextDepth) {
+    hero.nextFloorPrep = { depth: nextDepth, kinds: [kind] };
+  } else if (!hero.nextFloorPrep.kinds.includes(kind)) {
+    hero.nextFloorPrep.kinds.push(kind);
+  }
+}
+
+/** Apply any merchant preparation bought for this floor upon arrival (TW-931). Shared by solo and co-op. */
+export function applyFloorPrep(hero: Hero, floor: DungeonFloor, log: (t: string, tone: 'positive' | 'info') => void): void {
+  const prep = hero.nextFloorPrep;
+  if (!prep || prep.depth !== floor.depth) return;
+  hero.nextFloorPrep = undefined;
+  for (const kind of prep.kinds) {
+    if (kind === 'danger') {
+      const ward = Math.max(12, Math.round(hero.maxHp * 0.35));
+      hero.shield = Math.max(hero.shield ?? 0, ward);
+      let traps = 0;
+      for (const t of floor.tiles) {
+        if (t.type === TileType.TrapHidden) {
+          t.type = TileType.TrapRevealed;
+          t.explored = true;
+          traps++;
+        }
+      }
+      log(`🧭 Forewarned: a ward of +${ward} shielding holds for this floor${traps ? `, and ${traps} hidden ${traps === 1 ? 'trap is' : 'traps are'} marked` : ''}.`, 'positive');
+    } else if (kind === 'prize') {
+      const seams = openSeams(floor);
+      for (const c of floor.chests) {
+        const cell = floor.tiles[c.y * floor.width + c.x];
+        if (cell) cell.explored = true;
+      }
+      log(`🧭 Charted: ${floor.chests.length ? `${floor.chests.length} ${floor.chests.length === 1 ? 'chest' : 'chests'}` : 'the vaults'}${seams ? ` and ${seams} hidden ${seams === 1 ? 'thing' : 'things'}` : ''} marked on this floor.`, 'positive');
+    } else if (kind === 'way') {
+      const exitCell = floor.tiles[floor.exit.y * floor.width + floor.exit.x];
+      if (exitCell) exitCell.explored = true;
+      const oil = Math.round(addFuel(hero, 25));
+      log(`🧭 Waymarked: the stair down is marked${oil > 0 ? ` and your lamp topped up (+${oil} oil)` : ''}.`, 'positive');
+    }
+  }
+}
+
 /** #2618: one true fact about a floor, read off the floor itself. */
 export function scoutFact(next: DungeonFloor, kind: ScoutKind): string {
   const at = `Floor ${next.depth}`;
@@ -435,7 +478,12 @@ function performPlain(ctx: ServiceCtx, floor: DungeonFloor, purse: number, req: 
         payInMind(hero, s.whisper.sanity);
         ctx.log(`👁️ It tells you, in your own voice (−${s.whisper.sanity} sanity).`, 'danger');
         const next = ctx.peekNext?.() ?? null;
-        if (next) for (const k of SCOUT_KINDS) ctx.log(`👁️ ${scoutFact(next, k)}`, 'info');
+        if (next) {
+          for (const k of SCOUT_KINDS) {
+            ctx.log(`👁️ ${scoutFact(next, k)}`, 'info');
+            recordFloorPrep(hero, next.depth, k);
+          }
+        }
       }
       const n = openSeams(floor);
       ctx.log(n ? `🗺️ ${n} hidden ${n === 1 ? 'thing is' : 'things are'} marked on this floor.` : '🗺️ Nothing on this floor is hidden.', 'positive');
@@ -474,6 +522,7 @@ export function performService(ctx: ServiceCtx, floor: DungeonFloor, purse: numb
     if (!next) return no('Nobody has been further down than this.');
     const text = scoutFact(next, kind);
     m.scouted = { ...m.scouted, [kind]: text };
+    recordFloorPrep(ctx.hero, next.depth, kind);
     ctx.log(`🧭 ${text}`, 'info');
     return { ok: true, value: { paid: price } };
   }

@@ -65,6 +65,11 @@ describe('scouting reports (#2618)', () => {
     const chests = next.chests.filter((c) => !c.opened).length;
     if (chests) expect(said.prize).toContain(`${chests} chest`);
     expect(said.danger).toContain('Floor 4');
+    // TW-931: preparing for the next floor grants shielding, reveals traps/chests/stairs, and clears after arrival
+    expect(eng.state.hero.shield).toBeGreaterThanOrEqual(12);
+    expect(next.tiles[next.exit.y * next.width + next.exit.x].explored).toBe(true);
+    for (const c of next.chests) expect(next.tiles[c.y * next.width + c.x].explored).toBe(true);
+    expect(eng.state.hero.nextFloorPrep).toBeUndefined();
   });
 });
 

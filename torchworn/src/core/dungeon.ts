@@ -298,14 +298,14 @@ export function generateFloor(
    * plans: false lays the floor out the classic way, without the region's great halls (tests that pin a layout, A/B runs).
    * cast is the run's seed: some creatures and set pieces sit that run out (cast.ts). Left out, everything may appear.
    */
-  opts: { chambers?: boolean; sideStairs?: boolean; plans?: boolean; cast?: string; lessons?: boolean } = {}
+  opts: { chambers?: boolean; sideStairs?: boolean; plans?: boolean; cast?: string; lessons?: boolean; recent?: readonly string[] } = {}
 ): DungeonFloor {
   const isBossFloor = isBossDepth(depth, maxDepth);
   for (let attempt = 0; attempt < 12; attempt++) {
     const rng = new SeededRNG((floorSeed + attempt * 7919) >>> 0);
     const floor = isBossFloor
       ? generateBossFloor(depth, rng, difficulty, allocId, maxDepth, floorSeed)
-      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous || depth > 25) ?? null, extraEncounters, opts.chambers !== false && opts.plans !== false, opts.cast, opts.lessons !== false);
+      : generateStandardFloor(depth, rng, difficulty, allocId, perilous, partySize, (floorSeed + attempt * 7919) >>> 0, rollFloorModifier(floorSeed, depth, perilous || depth > 25) ?? null, extraEncounters, opts.chambers !== false && opts.plans !== false, opts.cast, opts.lessons !== false, opts.recent);
 
     const check = validateFloor(floor, maxDepth);
     if (check.valid) {
@@ -341,16 +341,16 @@ export function generateFloor(
       if (!isBossFloor && opts.chambers !== false) {
         placeLinkedFeatures(floor);
         placeSection4Features(floor, floorSeed, allocId, difficulty, maxDepth, undefined, (f) => validateFloor(f, maxDepth).valid, opts.sideStairs !== false);
-        placeLateScenes(floor, floorSeed, allocId, maxDepth, partySize);
+        placeLateScenes(floor, floorSeed, allocId, maxDepth, partySize, opts.recent);
         thinHealing(floor, floorSeed, partySize);
         placeDarkness(floor, floorSeed, allocId);
         hangMissingSconces(floor);
-        placeDiscoveries(floor, floorSeed, allocId, (f) => validateFloor(f, maxDepth).valid);
+        placeDiscoveries(floor, floorSeed, allocId, (f) => validateFloor(f, maxDepth).valid, opts.recent);
         // the room that asks for the dark chooses first: the other late rooms make do with what is left
         orUndo(floor, maxDepth, () => placeSleepers(floor, floorSeed, allocId));
         orUndo(floor, maxDepth, () => placeGuardPost(floor, floorSeed, allocId));
         const wayPast = (f: DungeonFloor) => quietWay(f) && postWay(f);
-        orUndo(floor, maxDepth, () => placeSituation(floor, floorSeed, allocId), wayPast);
+        orUndo(floor, maxDepth, () => placeSituation(floor, floorSeed, allocId, opts.recent), wayPast);
         if (opts.plans !== false) orUndo(floor, maxDepth, () => placeWorks(floor, floorSeed), (f) => cellarOpen(f) && wayPast(f));
         // the rooms placed since put lamps out and close short ways
         hangMissingSconces(floor);
@@ -970,7 +970,8 @@ function generateStandardFloor(
   /** The run's seed, for the creatures and set pieces that sit it out (cast.ts). */
   cast?: string,
   /** Floors 1 to 3 teach something (companies.ts placeLesson). */
-  lessons = true
+  lessons = true,
+  recent?: readonly string[]
 ): DungeonFloor {
   const region = getRegionForDepth(depth);
   const localDepth = ((depth - 1) % 5) + 1;
@@ -2603,7 +2604,7 @@ function generateStandardFloor(
   // nobody stacks crates in front of a lamp
   if (planned) for (const s of variety.sconces ?? []) reserved.push({ x: s.fx, y: s.fy });
   if (variety.explorer) reserved.push({ x: variety.explorer.x, y: variety.explorer.y });
-  const vignette = placeRoomTemplate({ late: planned, tiles, width, height, floorSeed, region, rooms, entrance, exit, enemies, groundItems, chests, shrines, allocId, reserved });
+  const vignette = placeRoomTemplate({ recent, late: planned, tiles, width, height, floorSeed, region, rooms, entrance, exit, enemies, groundItems, chests, shrines, allocId, reserved });
 
   // #25: Rare crate/pack mimic disguises on depth >= 3
   const mimicDisguises: { x: number; y: number; kind: 'crate' | 'pack'; revealed?: boolean }[] = [];
@@ -2766,12 +2767,12 @@ function orUndo(floor: DungeonFloor, maxDepth: number, place: () => void, also?:
  * and the craft stations, so none of those lose their place, and a piece that spoils the floor is taken out again
  * instead of costing the whole layout.
  */
-function placeLateScenes(floor: DungeonFloor, floorSeed: number, allocId: () => string, maxDepth: number, partySize: number): void {
+function placeLateScenes(floor: DungeonFloor, floorSeed: number, allocId: () => string, maxDepth: number, partySize: number, recent?: readonly string[]): void {
   const attempt = (place: () => void) => orUndo(floor, maxDepth, place);
   // the set pieces need the biggest rooms, so they choose first
   attempt(() => placeSetPieces(floor, floorSeed, allocId, claimedTiles(floor)));
   attempt(() => {
-    const regional = placeRegionalScenes(floor, floorSeed, allocId);
+    const regional = placeRegionalScenes(floor, floorSeed, allocId, recent);
     if (regional.length) floor.stories = [...(floor.stories ?? []), ...regional];
   });
   if (partySize > 1) attempt(() => placeTwinLevers(floor, floorSeed, claimedTiles(floor)));

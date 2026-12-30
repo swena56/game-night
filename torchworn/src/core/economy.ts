@@ -24,12 +24,12 @@ export const ECONOMY = {
   /** Gold coming in, beyond the piles and chests the generator places. */
   income: {
     /** foes that carry coin: chance and pile */
-    gnoll: { chance: 0.6, min: 12, max: 30 },
-    elite: { min: 25, max: 55 },
+    gnoll: { chance: 0.4, min: 6, max: 14 },
+    elite: { min: 10, max: 24 },
     lucky: { chance: 0.5, min: 10, max: 25 },
     wealth: { chance: 0.35, chancePerLevel: 0.08, min: 10, max: 22, perLevel: 0.25 },
-    boss: { base: 110, perFloor: 13 },
-    arenaChest: 120,
+    boss: { base: 40, perFloor: 5 },
+    arenaChest: 50,
     /** a pile this large (or larger, by depth) is a hoard: a bigger flourish and a line in the log */
     hoard: { base: 60, perFloor: 5 },
   },
@@ -37,8 +37,8 @@ export const ECONOMY = {
   /** What the merchant pays, as a share of an item's worth. */
   sell: {
     /** 0.3 before 1.5: with room in the bag everything goes to market, and that bought a level more on worn gear */
-    gear: 0.2,
-    other: 0.5,
+    gear: 0.15,
+    other: 0.25,
     /** a merchant pays this much more for goods of their own trade */
     specialist: 1.2,
     min: 5,
@@ -109,8 +109,8 @@ export const ECONOMY = {
     uncurse: { price: 55 },
     /** #2617: share of the price paid to hold a ware */
     hold: { share: 0.25, min: 5 },
-    /** #2618: one true fact about the next floor */
-    scout: { base: 12, perFloor: 3 },
+    /** #2618 / TW-931: one true fact and preparation for the next floor */
+    scout: { base: 75, perFloor: 7 },
     /** #2615: a curse lifted for nothing now, for pack slots until this many new floors */
     bargain: { slots: 3, floors: 2 },
     /** new wares on the unsold and emptied tables: doubles each time on the same floor */
@@ -160,14 +160,14 @@ export const ECONOMY = {
    * Ordinary chests from floor 3: the share of each kind kept, and how often a supply takes its place. `relic` is for the
    * artifacts: a dungeon held three or four each of the same three, and only one of a kind ever works.
    */
-  chests: { fromDepth: 3, keep: { ring: 0.2, wand: 0.3, gear: 0.45, relic: 0.3 }, supplies: 0.3, statue: 0.25, goldFrom: 6, gold: 0.65 },
+  chests: { fromDepth: 3, keep: { ring: 0.2, wand: 0.3, gear: 0.45, relic: 0.3 }, supplies: 0.3, statue: 0.25, goldFrom: 3, gold: 0.2 },
 
   /** The unlit rooms each hid a ring, a wand or a relic, ten a dungeon: this share of them hides supplies instead. */
   darkCache: { fromDepth: 3, supplies: 0.7 },
   /** Loose Common weapons and armor from this floor are bag-fillers: this share of them turns up as the coin they sell for. */
   clutter: { fromDepth: 3, toGold: 0.85 },
   /** Merchants sell upgrades now, so fewer lie about: past this floor, this share of loose Upgrade scrolls is a purse instead. */
-  looseUpgrades: { fromDepth: 6, toGold: 0.6, purse: 90 },
+  looseUpgrades: { fromDepth: 6, toGold: 0.6, purse: 35 },
 
   /** Run score: gold found counts whether or not it was spent; what is still in the purse counts a little more. */
   score: { found: 1.5, purse: 0.5 },
@@ -202,13 +202,13 @@ export const MERCHANT_DEFS: Record<MerchantKind, MerchantDef> = {
     kind: 'armorer', name: 'Armorer', icon: '⚒️', tint: '#d9773f',
     blurb: 'Weapons, armor and a forge that is still hot.',
     greeting: '"Coin on the anvil and I will put an edge on it. No coin, no edge."',
-    services: ['temper', 'edge', 'imbue', 'rework', 'recast', 'identify', 'restock'], trade: ['weapon', 'armor', 'head', 'hands', 'feet'], tradeText: 'weapons and armor',
+    services: ['temper', 'edge', 'imbue', 'rework', 'recast', 'scout', 'identify', 'restock'], trade: ['weapon', 'armor', 'head', 'hands', 'feet'], tradeText: 'weapons and armor',
   },
   alchemist: {
     kind: 'alchemist', name: 'Alchemist', icon: '⚗️', tint: '#6fae7c',
     blurb: 'Draughts, seeds and salts that lift a curse.',
     greeting: '"Nothing here will kill you. Not if you read the label."',
-    services: ['mend', 'identify', 'uncurse', 'bargain', 'restock'], trade: ['potion', 'seed'], tradeText: 'potions and seeds',
+    services: ['mend', 'scout', 'identify', 'uncurse', 'bargain', 'restock'], trade: ['potion', 'seed'], tradeText: 'potions and seeds',
   },
   arcanist: {
     kind: 'arcanist', name: 'Arcanist', icon: '🔮', tint: '#8f7fd6',

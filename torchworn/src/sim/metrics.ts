@@ -15,9 +15,11 @@ import { effectiveStance, torchFuel } from '../core/light';
 import { weaponFamily } from '../core/loot';
 import { sanityOf, sanityOutlook, sanityState } from '../core/sanity';
 import { ROOM_SOURCES } from '../core/killSource';
+import { leanings, leanOf, type Lean } from '../core/endings';
+import { runDeeds } from '../core/chronicle';
 import { TileType, type SimEvent } from '../core/types';
 
-export const METRICS_VERSION = 5;
+export const METRICS_VERSION = 6;
 
 export type FightActionKind = 'blow' | 'art' | 'wand' | 'focus' | 'throw' | 'kick' | 'brace' | 'item' | 'step' | 'wait';
 /** 'room': the ground, gas, water, a keg or a drop did it. 'other': an ally, a rival creature or the hero's thorns. */
@@ -112,6 +114,8 @@ export interface RunMetrics {
   /** What the hero wore at the end. */
   gear: { weapon?: string; armor?: string; ring?: string; level: number };
   ending?: string;
+  /** What the run's deeds add up to at its end (endings.ts): the three ways, the lean they make, and the deeds themselves. Version 6 on. */
+  lean?: { flame: number; dark: number; rest: number; to: Lean | null; deeds: Record<string, number> };
   /** Turns each armor and ring was worn, by template (weapons are above, with what they did). Version 2 on. */
   worn?: Record<string, number>;
   /** What was offered and what was taken up. Version 2 on. */
@@ -552,6 +556,7 @@ export function watchRun(eng: GameEngine) {
         oil: held((i) => i.category === 'fuel'), gold: h.gold, keys: held((i) => i.category === 'key'), slotsFree: packCapacity(h) - slotsUsed(h.inventory),
         foesHunting: eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0 && e.aiState === 'hunting').length, lit: sanityOutlook(eng.getFloor(), h).band,
       };
+      m.lean = { ...leanings(s), to: leanOf(s), deeds: { ...runDeeds(s) } };
       m.gear = { weapon: e.weapon?.templateId, armor: e.armor?.templateId, ring: e.ring?.templateId, level: s.hero.level };
       off();
       return m;

@@ -3,6 +3,16 @@
 > Replaced later the same day: foes are tougher from floor 4 on and the careful bot wins 24% of 120 runs. See
 > [simulation-qa-findings.md](simulation-qa-findings.md).
 
+## 2026-12-30: choices and variety (2.3.0)
+
+Merchant next-floor preparations and tighter gold, second marked answers for late guardians, balanced ending weights, Runecaster uplift, and recent-room rotation (`GENERATION` 8, `RULESET` 11):
+
+- **Spending vs hoarding** (`tw930-check`, 36 shared dungeons each): `balanced` won **12/36 (33%)**, `hoarder` won **0/36 (0%)** (+33 points, target ≥ 12).
+- **Gold** (`tw930-v2`, 36 `balanced` runs): **14/36 (39%)** won (inside 31–51% band), median found 3,522, spent 3,330, leftover 1,042 (then trimmed slightly further via `chests.gold` 0.20 and `boss` gold 40+5/floor).
+- **Guardians** (`tw930-check`, `tw930-v2`, `tw934-mage`): Auric beat the careful player in 8–11% of bouts, Vaelor in 7–10%, and Colossus in 4% (up from 0%, 0%, and 1%).
+- **Endings** (`tw933-base`, 24 runs across `lamplighter`, `darkness`, `mourner`, `watcher`): before tuning, `watcher` defaulted to `flame` (14.0 vs 6.5) on every run; after scaling `DEED_WEIGHT`, all 23/23 deep runs hit their intended ending (`rekindled`, `long_dark`, `last_verse`, `tenth_watch`).
+- **Recent rooms** (`tests/recent_rooms.test.ts`): two consecutive runs share >35% fewer set rooms while keeping >90% of set-room count and identical floor determinism.
+
 ## 2026-12-30: the win band moves to 31–51%
 
 The owner's decision. The careful player had been held to 15–35% of full Normal runs. It wins more than that, and has for some versions. The band now stands ten points either side of where the game is.

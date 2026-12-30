@@ -15,6 +15,8 @@ import { deathReport } from './deathReport';
 import { isEndingId, type EndingId } from './endings';
 import { floorRoutes, isSideRun, type FloorRoute } from './runModes';
 import { floorNumber } from './runStats';
+import { roomsMet } from './recentRooms';
+import { packRooms } from './roomCode';
 import type { GameConfig, GameState, Item } from './types';
 
 export const RECORD_VERSION = 2;
@@ -84,6 +86,9 @@ export interface RunRecord {
   bossRush?: boolean;
   mystery?: boolean;
   knowsGenre?: boolean;
+  /** Set rooms it walked into, and those its floors were told to hold back (recentRooms.ts, packed by roomCode.ts). */
+  rooms?: string[];
+  recentRooms?: string;
   /** A co-op expedition, and who was in it. */
   party?: string[];
 }
@@ -149,6 +154,8 @@ export function buildRunRecord(state: GameState, at: { id: string; date: string 
     bossRush: cfg.bossRush || undefined,
     mystery: cfg.mysteryConsumables || undefined,
     knowsGenre: cfg.knowsGenre || undefined,
+    rooms: roomsMet(state),
+    recentRooms: packRooms(cfg.recentRooms),
     challenges: cfg.challenges?.length ? [...cfg.challenges] : undefined,
     depth: dead ? floorNumber(state) : Math.max(floorNumber(state), h.deepestFloor),
     level: h.level,
@@ -194,10 +201,11 @@ export function migrateRecord(raw: unknown): RunRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Partial<RunRecord>;
   if ((typeof r.id !== 'string' && typeof r.id !== 'number') || typeof r.seed !== 'string') return null;
-  const lists = ['notable', 'finalGear', 'challenges', 'aids', 'milestones', 'conditions', 'bosses', 'relics', 'talents', 'gearRules', 'rareFinds', 'party', 'routes', 'firsts', 'sanityByFloor'] as const;
+  const lists = ['notable', 'finalGear', 'challenges', 'aids', 'milestones', 'conditions', 'bosses', 'relics', 'talents', 'gearRules', 'rareFinds', 'party', 'routes', 'firsts', 'sanityByFloor', 'rooms'] as const;
   const out = { ...r } as RunRecord & Record<string, unknown>;
   for (const k of lists) if (out[k] !== undefined && !Array.isArray(out[k])) delete out[k];
   if (out.ending !== undefined && !isEndingId(out.ending)) delete out.ending;
+  if (out.recentRooms !== undefined && typeof out.recentRooms !== 'string') delete out.recentRooms;
   if (out.deeds && typeof out.deeds !== 'object') delete out.deeds;
   return {
     ...out,

@@ -716,6 +716,8 @@ export interface RunTrial {
   mysteryConsumables?: boolean;
   /** Set when a run code or a record is played again; otherwise the player's setting decides. */
   knowsGenre?: boolean;
+  /** The same, for the rooms its floors held back. */
+  recentRooms?: string[];
   practice?: number;
   scenario?: 'one_ember';
   /** Another way to set out (core/origins.ts). */

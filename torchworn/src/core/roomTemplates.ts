@@ -14,6 +14,7 @@
  * floor that gets no template is laid out exactly as before, and the same seed always gives the same room.
  * Every blocking tile goes through tryBlock, and lava is checked as if it were a wall, so nothing is ever cut off.
  */
+import { freshPool } from './recentRooms';
 import { SeededRNG } from './rng';
 import { createItemFromTemplate } from './content';
 import { tryBlock, type Grid } from './variety';
@@ -256,6 +257,8 @@ export function templateRng(floorSeed: number): SeededRNG {
 }
 
 export interface TemplateCtx extends Grid {
+  /** Rooms met on the last runs (recentRooms.ts). */
+  recent?: readonly string[];
   /** Rooms added since competitive maps were fixed may be used. */
   late?: boolean;
   floorSeed: number;
@@ -292,7 +295,7 @@ export function placeRoomTemplate(ctx: TemplateCtx): PlacedTemplate | null {
   if (!rng.chance(TEMPLATE_CHANCE)) return null;
   const pool = ROOM_TEMPLATES.filter((t) => t.region === ctx.region && (ctx.late || !t.late));
   if (pool.length === 0) return null;
-  const tpl = rng.pick(pool);
+  const tpl = rng.pick(freshPool(pool, ctx.recent, ctx.floorSeed));
   // the layout turns on its side to fit a tall room
   const turned: RoomTemplate = { ...tpl, rows: [...tpl.rows[0]].map((_, i) => tpl.rows.map((row) => row[i]).join('')) };
   const fits = (r: RoomRect, t: RoomTemplate) => r.w >= t.rows[0].length && r.h >= t.rows.length;
