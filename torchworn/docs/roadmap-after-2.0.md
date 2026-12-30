@@ -201,7 +201,7 @@ The table "If play shows … then …" in [ROAD_TO_DONE.md](ROAD_TO_DONE.md#6-pa
 
 **If it stalls:** keep TW-921 and TW-924, which stage 4 needs, and drop TW-923 after two rounds.
 
-**Run codes:** `RULESET` to 9 and `GENERATION` to 7, once.
+**Run codes:** `RULESET` to 10 and `GENERATION` to 7, once. (9 went to the talents and expeditions of 2.1.0.)
 
 ---
 
@@ -237,7 +237,7 @@ The table "If play shows … then …" in [ROAD_TO_DONE.md](ROAD_TO_DONE.md#6-pa
 
 **If it stalls:** for gold, find less of it. Lower what floors give until half the runs end with under 1,000, and add no goods at all.
 
-**Run codes:** `RULESET` to 10 and `GENERATION` to 8, once.
+**Run codes:** `RULESET` to 11 and `GENERATION` to 8, once.
 
 ---
 

@@ -1,13 +1,13 @@
-var kn = Object.defineProperty;
-var Gn = (e, t, n) => t in e ? kn(e, t, { enumerable: !0, configurable: !0, writable: !0, value: n }) : e[t] = n;
-var ee = (e, t, n) => Gn(e, typeof t != "symbol" ? t + "" : t, n);
-import { e8 as Gt, g0 as At, g1 as An } from "./torchworn-chunk-gameNightEntry-BJ7q96jq.js";
+var An = Object.defineProperty;
+var Cn = (e, t, n) => t in e ? An(e, t, { enumerable: !0, configurable: !0, writable: !0, value: n }) : e[t] = n;
+var ee = (e, t, n) => Cn(e, typeof t != "symbol" ? t + "" : t, n);
+import { e9 as Ct, g1 as Rt, g2 as Rn } from "./torchworn-chunk-gameNightEntry-B2raIxJu.js";
 import * as r from "./torchworn-three.js";
-import { BufferGeometry as Cn, BufferAttribute as Jt, Vector3 as b0, BoxGeometry as Rn } from "./torchworn-three.js";
-import { n as Bn, i as zn, M as Qt } from "./torchworn-chunk-combatAnim-Cq5Lq75w.js";
-const vt = () => ({ pitch: 0, roll: 0, yaw: 0, lift: 0, forward: 0, wide: 1, tall: 1 }), en = (e) => 1 - (1 - e) * (1 - e);
-function la(e, t, n, o = !1) {
-  const a = vt(), s = en(Math.max(0.35, Math.min(1, t))), i = o ? 0 : Math.sin(n * (10 + 14 * t)) * 0.012 * (0.4 + t);
+import { BufferGeometry as Bn, BufferAttribute as en, Vector3 as b0, BoxGeometry as zn } from "./torchworn-three.js";
+import { n as Ln, i as Dn, M as tn } from "./torchworn-chunk-combatAnim-Cq5Lq75w.js";
+const Pt = () => ({ pitch: 0, roll: 0, yaw: 0, lift: 0, forward: 0, wide: 1, tall: 1 }), nn = (e) => 1 - (1 - e) * (1 - e);
+function ua(e, t, n, o = !1) {
+  const a = Pt(), s = nn(Math.max(0.35, Math.min(1, t))), i = o ? 0 : Math.sin(n * (10 + 14 * t)) * 0.012 * (0.4 + t);
   switch (e) {
     case "slam":
       return { ...a, pitch: -0.34 * s, lift: 0.16 * s + i, tall: 1 + 0.1 * s, wide: 1 - 0.04 * s };
@@ -31,14 +31,14 @@ function la(e, t, n, o = !1) {
       return { ...a, wide: 1 + 0.1 * s + i * 2, tall: 1 - 0.04 * s, pitch: 0.08 * s };
   }
 }
-const ha = 1.1;
-function wa(e) {
-  const t = Math.max(0, Math.min(1, e)), n = t < 0.55 ? en(t / 0.55) : 1, o = t < 0.55 ? 0 : Math.sin((t - 0.55) / 0.45 * Math.PI);
-  return { ...vt(), pitch: 0.42 * (1 - n) - 0.1 * o, lift: -0.1 * (1 - n), tall: 0.72 + 0.28 * n + 0.12 * o, wide: 1.12 - 0.12 * n + 0.05 * o };
+const fa = 1.1;
+function Ma(e) {
+  const t = Math.max(0, Math.min(1, e)), n = t < 0.55 ? nn(t / 0.55) : 1, o = t < 0.55 ? 0 : Math.sin((t - 0.55) / 0.45 * Math.PI);
+  return { ...Pt(), pitch: 0.42 * (1 - n) - 0.1 * o, lift: -0.1 * (1 - n), tall: 0.72 + 0.28 * n + 0.12 * o, wide: 1.12 - 0.12 * n + 0.05 * o };
 }
-const ua = 0.5;
-function fa(e, t, n) {
-  const o = vt(), a = n < 0.25 ? n / 0.25 : 1 - (n - 0.25) / 0.75;
+const pa = 0.5;
+function ma(e, t, n) {
+  const o = Pt(), a = n < 0.25 ? n / 0.25 : 1 - (n - 0.25) / 0.75;
   if (t === "broken") return { ...o, pitch: -0.45 * a, forward: -0.25 * a, roll: 0.2 * a, tall: 1 - 0.08 * a };
   switch (e) {
     case "slam":
@@ -63,10 +63,10 @@ function fa(e, t, n) {
       return { ...o, wide: 1 + 0.2 * a, tall: 1 - 0.08 * a };
   }
 }
-function Ma(e, t, n) {
+function ga(e, t, n) {
   e.rotation.x += t.pitch, e.rotation.z += t.roll, e.rotation.y += t.yaw, e.position.y += t.lift, e.position.x = Math.sin(n) * t.forward, e.position.z = Math.cos(n) * t.forward, e.scale.x *= t.wide, e.scale.z *= t.wide, e.scale.y *= t.tall;
 }
-function Ln(e, t, n) {
+function En(e, t, n) {
   const o = new r.Group();
   o.name = "bossAspect";
   const a = (i, c) => new r.MeshBasicMaterial({ color: i, transparent: !0, opacity: c, depthWrite: !1, blending: r.AdditiveBlending, side: r.DoubleSide }), s = (i, c, l, h) => {
@@ -92,15 +92,15 @@ function Ln(e, t, n) {
   }
   return o;
 }
-function pa(e, t, n, o, a) {
+function ya(e, t, n, o, a) {
   for (const s of e.children) {
     if (s.visible = s.name === "stage" ? n > 1 : s.name === "halo" ? !t.includes("bankrupt") : t.includes(s.name), !s.visible) continue;
     const i = a ? 1 : 1 + Math.sin(o * (s.name === "core_open" ? 7 : 2.4)) * (s.name === "core_open" ? 0.16 : 0.05);
     s.scale.setScalar(i * (s.name === "stage" ? 0.85 + n * 0.15 : 1)), !a && (s.name === "stage" || s.name === "halo") && (s.rotation.y = o * 0.6);
   }
 }
-function It(e, t = !1) {
-  const n = e[0].index !== null, o = new Set(Object.keys(e[0].attributes)), a = new Set(Object.keys(e[0].morphAttributes)), s = {}, i = {}, c = e[0].morphTargetsRelative, l = new Cn();
+function St(e, t = !1) {
+  const n = e[0].index !== null, o = new Set(Object.keys(e[0].attributes)), a = new Set(Object.keys(e[0].morphAttributes)), s = {}, i = {}, c = e[0].morphTargetsRelative, l = new Bn();
   let h = 0;
   for (let w = 0; w < e.length; ++w) {
     const f = e[w];
@@ -144,7 +144,7 @@ function It(e, t = !1) {
     l.setIndex(f);
   }
   for (const w in s) {
-    const f = Ct(s[w]);
+    const f = Bt(s[w]);
     if (!f)
       return console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed while trying to merge the " + w + " attribute."), null;
     l.setAttribute(w, f);
@@ -157,7 +157,7 @@ function It(e, t = !1) {
       const M = [];
       for (let y = 0; y < i[w].length; ++y)
         M.push(i[w][y][u]);
-      const m = Ct(M);
+      const m = Bt(M);
       if (!m)
         return console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed while trying to merge the " + w + " morphAttribute."), null;
       l.morphAttributes[w].push(m);
@@ -165,7 +165,7 @@ function It(e, t = !1) {
   }
   return l;
 }
-function Ct(e) {
+function Bt(e) {
   let t, n, o, a = -1, s = 0;
   for (let h = 0; h < e.length; ++h) {
     const w = e[h];
@@ -179,7 +179,7 @@ function Ct(e) {
       return console.error("THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.gpuType must be consistent across matching attributes."), null;
     s += w.count * n;
   }
-  const i = new t(s), c = new Jt(i, n, o);
+  const i = new t(s), c = new en(i, n, o);
   let l = 0;
   for (let h = 0; h < e.length; ++h) {
     const w = e[h];
@@ -196,7 +196,7 @@ function Ct(e) {
   }
   return a !== void 0 && (c.gpuType = a), c;
 }
-function tn(e, t = Math.PI / 3) {
+function on(e, t = Math.PI / 3) {
   const n = Math.cos(t), o = (1 + 1e-10) * 100, a = [new b0(), new b0(), new b0()], s = new b0(), i = new b0(), c = new b0(), l = new b0();
   function h(y) {
     const v = ~~(y.x * o), S = ~~(y.y * o), x = ~~(y.z * o);
@@ -212,7 +212,7 @@ function tn(e, t = Math.PI / 3) {
       W in u || (u[W] = []), u[W].push(A);
     }
   }
-  const M = new Float32Array(f.count * 3), m = new Jt(M, 3, !1);
+  const M = new Float32Array(f.count * 3), m = new en(M, 3, !1);
   for (let y = 0, v = f.count / 3; y < v; y++) {
     const S = 3 * y, x = a[0].fromBufferAttribute(f, S + 0), C = a[1].fromBufferAttribute(f, S + 1), z = a[2].fromBufferAttribute(f, S + 2);
     s.subVectors(z, C), i.subVectors(x, C), c.crossVectors(s, i).normalize();
@@ -235,7 +235,7 @@ function G0(e, t, n, o, a, s) {
   const h = 0.5 * i / (i + c), w = 1 - Ce.angleTo(e) / l;
   return Math.sign(Ce[n]) === 1 ? w * h : c / (i + c) + h + h * (1 - w);
 }
-class Dn extends Rn {
+class On extends zn {
   /**
    * Constructs a new rounded box geometry.
    *
@@ -273,12 +273,12 @@ class Dn extends Rn {
       }
   }
 }
-function Pt(e, t) {
+function _t(e, t) {
   if (e < 6 || e === 6 && t > 0.06) return e;
   const n = t >= 0.2 ? 24 : t >= 0.11 ? 18 : t >= 0.05 ? 14 : 10;
   return Math.max(e, n);
 }
-class g extends Dn {
+class g extends On {
   constructor(t = 1, n = 1, o = 1) {
     const a = Math.min(t, n, o), s = Math.max(5e-4, Math.min(a * 0.24, 0.025));
     super(t, n, o, 1, s);
@@ -286,18 +286,18 @@ class g extends Dn {
 }
 class I extends r.CylinderGeometry {
   constructor(t = 1, n = 1, o = 1, a = 32, s = 1, i = !1, c = 0, l = Math.PI * 2) {
-    const h = Pt(a, Math.max(t, n));
+    const h = _t(a, Math.max(t, n));
     super(t, n, o, h, s, i, c, l);
   }
 }
 class k extends r.ConeGeometry {
   constructor(t = 1, n = 1, o = 32, a = 1, s = !1, i = 0, c = Math.PI * 2) {
-    super(t, n, o >= 7 ? Pt(o, t) : o, a, s, i, c);
+    super(t, n, o >= 7 ? _t(o, t) : o, a, s, i, c);
   }
 }
 class p extends r.SphereGeometry {
   constructor(t = 1, n = 32, o = 16, a = 0, s = Math.PI * 2, i = 0, c = Math.PI) {
-    const l = n >= 7 ? Pt(n, t) : n, h = n >= 7 ? Math.max(o, Math.round(l * 0.7)) : o;
+    const l = n >= 7 ? _t(n, t) : n, h = n >= 7 ? Math.max(o, Math.round(l * 0.7)) : o;
     super(t, l, h, a, s, i, c);
   }
 }
@@ -307,19 +307,19 @@ class P extends r.TorusGeometry {
     super(t, n, i, c, s);
   }
 }
-const Rt = /* @__PURE__ */ new Map();
+const zt = /* @__PURE__ */ new Map();
 function _(e, t) {
-  let n = Rt.get(e);
-  return n || (n = t(), n.userData.shared = !0, Rt.set(e, n)), n;
+  let n = zt.get(e);
+  return n || (n = t(), n.userData.shared = !0, zt.set(e, n)), n;
 }
 function d(e, t, n = [0, 0, 0], o, a) {
   const s = new r.Mesh(e, t);
   return s.position.set(n[0], n[1], n[2]), o && s.rotation.set(o[0], o[1], o[2]), a !== void 0 && (typeof a == "number" ? s.scale.setScalar(a) : s.scale.set(a[0], a[1], a[2])), s;
 }
-const En = new r.Vector3(0, 1, 0);
+const Wn = new r.Vector3(0, 1, 0);
 function b(e, t, n, o, a = o, s = 10) {
   const i = new r.Vector3(...t), l = new r.Vector3(...n).clone().sub(i), h = Math.max(1e-4, l.length()), w = new r.Mesh(new I(a, o, h, s), e);
-  return w.position.copy(i).addScaledVector(l, 0.5), w.quaternion.setFromUnitVectors(En, l.normalize()), w;
+  return w.position.copy(i).addScaledVector(l, 0.5), w.quaternion.setFromUnitVectors(Wn, l.normalize()), w;
 }
 function N(e, t, n, o, a = o) {
   return [b(e, t, n, o, a), d(new p(o, 12, 8), e, t), d(new p(a, 12, 8), e, n)];
@@ -350,7 +350,7 @@ function de(e, t, n) {
   const o = new r.Shape(), a = -e / 2, s = -t / 2;
   return o.moveTo(a + n, s), o.lineTo(a + e - n, s), o.quadraticCurveTo(a + e, s, a + e, s + n), o.lineTo(a + e, s + t - n), o.quadraticCurveTo(a + e, s + t, a + e - n, s + t), o.lineTo(a + n, s + t), o.quadraticCurveTo(a, s + t, a, s + t - n), o.lineTo(a, s + n), o.quadraticCurveTo(a, s, a + n, s), o;
 }
-function Bt(e, t, n) {
+function Lt(e, t, n) {
   const o = new r.Shape(), a = t * 4;
   for (let i = 0; i <= a; i++) {
     const c = i / a * Math.PI * 2, l = i % 4 < 2 ? e : e * 0.8;
@@ -359,7 +359,7 @@ function Bt(e, t, n) {
   const s = new r.Path();
   return s.absarc(0, 0, e * 0.3, 0, Math.PI * 2, !0), o.holes.push(s), I0(o, n, n * 0.2);
 }
-function lt(e, t, n = 3, o = 0.012) {
+function ht(e, t, n = 3, o = 0.012) {
   const a = new r.Shape();
   a.moveTo(0, 0), a.quadraticCurveTo(e * 0.45, t * 0.95, e, t * 0.55);
   for (let s = 0; s < n; s++) {
@@ -376,8 +376,8 @@ function Re(e, t, n, o = 0.022, a = 6e-3) {
   }
   return M;
 }
-const zt = /* @__PURE__ */ new Map();
-function On(e) {
+const Dt = /* @__PURE__ */ new Map();
+function Fn(e) {
   if (typeof document > "u") return null;
   const t = 256, n = document.createElement("canvas");
   n.width = n.height = t;
@@ -438,23 +438,23 @@ function On(e) {
   const f = new r.CanvasTexture(n);
   return f.colorSpace = r.SRGBColorSpace, f.anisotropy = 4, f;
 }
-function nn(e) {
-  let t = zt.get(e) ?? null;
+function an(e) {
+  let t = Dt.get(e) ?? null;
   if (!t) {
     try {
-      t = On(e);
+      t = Fn(e);
     } catch {
       t = null;
     }
-    t && zt.set(e, t);
+    t && Dt.set(e, t);
   }
   return t;
 }
-function ma() {
-  return nn("glow");
+function va() {
+  return an("glow");
 }
 function Ee(e, t, n, o = 0.8) {
-  const a = nn(e), s = t instanceof r.Color ? t.clone() : new r.Color(t);
+  const a = an(e), s = t instanceof r.Color ? t.clone() : new r.Color(t);
   if (!a)
     return new r.Mesh(
       new r.RingGeometry(n * 0.9, n, 24),
@@ -473,8 +473,8 @@ function Ee(e, t, n, o = 0.8) {
   });
   return new r.Mesh(new r.PlaneGeometry(i, i), c);
 }
-const Lt = /* @__PURE__ */ new Map();
-function Wn(e) {
+const Et = /* @__PURE__ */ new Map();
+function Hn(e) {
   if (typeof document > "u") return null;
   const t = 128, n = document.createElement("canvas");
   n.width = n.height = t;
@@ -517,15 +517,15 @@ function Wn(e) {
   const s = new r.CanvasTexture(n);
   return s.colorSpace = r.SRGBColorSpace, s.anisotropy = 4, s;
 }
-function ga(e, t, n = 1, o = 0.7) {
-  let a = Lt.get(e) ?? null;
+function Ia(e, t, n = 1, o = 0.7) {
+  let a = Et.get(e) ?? null;
   if (!a) {
     try {
-      a = Wn(e);
+      a = Hn(e);
     } catch {
       a = null;
     }
-    a && Lt.set(e, a);
+    a && Et.set(e, a);
   }
   const s = new r.MeshBasicMaterial({
     color: new r.Color(t),
@@ -541,7 +541,7 @@ function ga(e, t, n = 1, o = 0.7) {
   return new r.Mesh(new r.PlaneGeometry(n, n), s);
 }
 let Be;
-function Fn() {
+function Vn() {
   if (typeof document > "u") return null;
   const e = 128, t = document.createElement("canvas");
   t.width = t.height = e;
@@ -555,10 +555,10 @@ function Fn() {
   const a = new r.CanvasTexture(t);
   return a.colorSpace = r.SRGBColorSpace, a.anisotropy = 4, a;
 }
-function ya(e, t = 0.6, n = 0, o = !1) {
+function Pa(e, t = 0.6, n = 0, o = !1) {
   if (Be === void 0)
     try {
-      Be = Fn();
+      Be = Vn();
     } catch {
       Be = null;
     }
@@ -575,7 +575,7 @@ function ya(e, t = 0.6, n = 0, o = !1) {
   }), i = new r.Mesh(new r.PlaneGeometry(0.62, 0.62), s);
   return i.rotation.order = "YXZ", i.rotation.x = -Math.PI / 2, i.rotation.y = n, o && (i.scale.x = -1), i;
 }
-function Hn(e) {
+function jn(e) {
   let t = e >>> 0 || 1;
   return () => {
     t |= 0, t = t + 1831565813 | 0;
@@ -605,10 +605,10 @@ function ve(e, t, n, o, a) {
     roughness: l(i)
   };
 }
-function Vn(e) {
+function $n(e) {
   const t = le.get(e);
   if (t) return t;
-  const n = 128, o = new Float32Array(n * n), a = Hn(
+  const n = 128, o = new Float32Array(n * n), a = jn(
     e === "metal" ? 101 : e === "wood" ? 202 : e === "leather" ? 303 : e === "stone" ? 404 : e === "bone" ? 505 : 606
   );
   if (e === "metal") {
@@ -678,7 +678,7 @@ function Vn(e) {
 }
 function o0(e, t, n, o = {}) {
   return _(`pbr_${e}`, () => {
-    const a = Vn(t), s = o.normalScale ?? (t === "metal" ? 0.35 : t === "cloth" ? 0.3 : 0.55);
+    const a = $n(t), s = o.normalScale ?? (t === "metal" ? 0.35 : t === "cloth" ? 0.3 : 0.55);
     return new r.MeshStandardMaterial({
       color: n,
       normalMap: a.normal,
@@ -690,20 +690,20 @@ function o0(e, t, n, o = {}) {
     });
   });
 }
-function on(e) {
+function sn(e) {
   const t = e.toLowerCase();
   return t.includes("staff") || t.includes("rod") ? "staff" : t.includes("bow") ? "bow" : t.includes("dagger") || t.includes("dirk") || t.includes("sai") || t.includes("shiv") ? "dagger" : t.includes("rapier") || t.includes("foil") || t.includes("sabre") ? "rapier" : t.includes("greatsword") || t.includes("claymore") ? "greatsword" : t.includes("axe") || t.includes("halberd") || t.includes("cleaver") ? "axe" : t.includes("hammer") || t.includes("maul") ? "hammer" : t.includes("mace") || t.includes("flail") || t.includes("cudgel") || t.includes("morningstar") ? "mace" : t.includes("glaive") ? "glaive" : t.includes("spear") || t.includes("lance") || t.includes("pike") ? "spear" : "sword";
 }
-function jn(e, t, n, o = !1) {
+function Nn(e, t, n, o = !1) {
   const a = new r.Shape();
   return o ? (a.moveTo(-e * 0.5, -t * 0.45), a.quadraticCurveTo(-e * 0.18, -t * 0.14, 0, -t * 0.16), a.quadraticCurveTo(e * 0.18, -t * 0.14, e * 0.5, -t * 0.45), a.quadraticCurveTo(e * 0.62, 0, e * 0.5, t * 0.45), a.quadraticCurveTo(e * 0.18, t * 0.14, 0, t * 0.16), a.quadraticCurveTo(-e * 0.18, t * 0.14, -e * 0.5, t * 0.45), a.quadraticCurveTo(-e * 0.62, 0, -e * 0.5, -t * 0.45)) : (a.moveTo(-e * 0.12, -t * 0.22), a.lineTo(e * 0.1, -t * 0.18), a.quadraticCurveTo(e * 0.35, -t * 0.25, e * 0.62, -t * 0.5), a.quadraticCurveTo(e * 0.78, 0, e * 0.62, t * 0.5), a.quadraticCurveTo(e * 0.35, t * 0.25, e * 0.1, t * 0.18), a.lineTo(-e * 0.12, t * 0.22), a.lineTo(-e * 0.24, 0.06), a.lineTo(-e * 0.24, -0.06), a.closePath()), I0(a, n, n * 0.38);
 }
-function $n(e, t, n) {
+function Un(e, t, n) {
   const o = new r.Shape();
   return o.moveTo(-t * 0.35, 0), o.lineTo(t * 0.35, 0), o.quadraticCurveTo(t * 0.65, e * 0.55, t * 0.22, e * 0.88), o.lineTo(0, e), o.quadraticCurveTo(-t * 0.28, e * 0.65, -t * 0.35, 0), I0(o, n, n * 0.38);
 }
 function Oe(e) {
-  const t = new r.Group(), n = on(e.templateId), o = e.level ?? 0, a = e.isArtifact ?? e.templateId.startsWith("artifact_"), s = o >= 2 || a, i = o >= 1 || a, c = e.tintHex !== void 0 && o === 0 && !a ? o0(`wp_tint_${e.tintHex}`, "metal", e.tintHex, { metalness: 0.72, roughness: 0.38 }) : o0("wp_steel", "metal", 11845321, { metalness: 0.82, roughness: 0.32 }), l = o0("wp_dark_steel", "metal", 5397350, { metalness: 0.76, roughness: 0.44 }), h = o0("wp_ash_wood", "wood", 6044706, { metalness: 0.02, roughness: 0.84 }), w = o0("wp_leather_grip", "leather", 3875606, { metalness: 0.04, roughness: 0.86 }), f = s ? o0("wp_gold_trim", "metal", 14067266, { metalness: 0.86, roughness: 0.26 }) : o0("wp_bronze_trim", "metal", 10187320, { metalness: 0.76, roughness: 0.38 }), u = a ? _("wp_gem_artifact", () => new r.MeshStandardMaterial({ color: 16096779, emissive: 14251782, emissiveIntensity: 0.85, roughness: 0.18, metalness: 0.3 })) : _("wp_gem_rare", () => new r.MeshStandardMaterial({ color: 3718648, emissive: 165063, emissiveIntensity: 0.6, roughness: 0.2, metalness: 0.3 })), M = (m = 0.13, y = 0.021, v = -0.02) => {
+  const t = new r.Group(), n = sn(e.templateId), o = e.level ?? 0, a = e.isArtifact ?? e.templateId.startsWith("artifact_"), s = o >= 2 || a, i = o >= 1 || a, c = e.tintHex !== void 0 && o === 0 && !a ? o0(`wp_tint_${e.tintHex}`, "metal", e.tintHex, { metalness: 0.72, roughness: 0.38 }) : o0("wp_steel", "metal", 11845321, { metalness: 0.82, roughness: 0.32 }), l = o0("wp_dark_steel", "metal", 5397350, { metalness: 0.76, roughness: 0.44 }), h = o0("wp_ash_wood", "wood", 6044706, { metalness: 0.02, roughness: 0.84 }), w = o0("wp_leather_grip", "leather", 3875606, { metalness: 0.04, roughness: 0.86 }), f = s ? o0("wp_gold_trim", "metal", 14067266, { metalness: 0.86, roughness: 0.26 }) : o0("wp_bronze_trim", "metal", 10187320, { metalness: 0.76, roughness: 0.38 }), u = a ? _("wp_gem_artifact", () => new r.MeshStandardMaterial({ color: 16096779, emissive: 14251782, emissiveIntensity: 0.85, roughness: 0.18, metalness: 0.3 })) : _("wp_gem_rare", () => new r.MeshStandardMaterial({ color: 3718648, emissive: 165063, emissiveIntensity: 0.6, roughness: 0.2, metalness: 0.3 })), M = (m = 0.13, y = 0.021, v = -0.02) => {
     const S = d(new I(y, y * 1.06, m, 10), w, [0, v, 0]), x = v - m / 2 - 0.022, C = d(
       s ? new r.OctahedronGeometry(y * 1.65, 0) : new p(y * 1.45, 10, 8),
       f,
@@ -745,7 +745,7 @@ function Oe(e) {
     const x = m ? 0.72 : 0.5, C = m ? 0.095 : 0.068, z = d(H0(x, C, m ? 0.022 : 0.018, C * 1.7), c, [0, y + 0.01, 0]), A = d(new g(C * 0.24, x * 0.62, m ? 0.025 : 0.02), l, [0, y + x * 0.34, 0]);
     t.add(S, z, A), s && t.add(d(new r.OctahedronGeometry(0.024, 0), u, [0, y, 0.022]));
   } else if (n === "axe") {
-    const m = d(new I(0.022, 0.025, 0.62, 10), h, [0, 0.14, 0]), y = d(new I(0.027, 0.027, 0.16, 10), w, [0, -0.02, 0]), v = d(new I(0.034, 0.032, 0.07, 10), f, [0, 0.39, 0]), S = d(jn(0.22, 0.21, 0.032, s), c, [0.02, 0.39, 0]), x = d(new k(0.022, 0.08, 6), l, [0, 0.48, 0]);
+    const m = d(new I(0.022, 0.025, 0.62, 10), h, [0, 0.14, 0]), y = d(new I(0.027, 0.027, 0.16, 10), w, [0, -0.02, 0]), v = d(new I(0.034, 0.032, 0.07, 10), f, [0, 0.39, 0]), S = d(Nn(0.22, 0.21, 0.032, s), c, [0.02, 0.39, 0]), x = d(new k(0.022, 0.08, 6), l, [0, 0.48, 0]);
     t.add(m, y, v, S, x), i && t.add(d(new k(0.025, 0.06, 8), f, [0, -0.19, 0], [Math.PI, 0, 0]));
   } else if (n === "hammer") {
     const m = d(new I(0.023, 0.026, 0.64, 10), h, [0, 0.15, 0]), y = d(new I(0.028, 0.028, 0.16, 10), w, [0, -0.02, 0]), v = d(new I(0.036, 0.034, 0.09, 10), f, [0, 0.4, 0]), S = d(new g(0.21, 0.11, 0.11), l, [0, 0.41, 0]), x = d(new g(0.04, 0.125, 0.125), c, [0.1, 0.41, 0]), C = d(new k(0.032, 0.11, 6), c, [-0.14, 0.41, 0], [0, 0, Math.PI / 2]);
@@ -760,7 +760,7 @@ function Oe(e) {
     }
     t.add(d(new k(0.026, 0.07, 6), f, [0, 0.45, 0]));
   } else if (n === "spear" || n === "glaive") {
-    const m = d(new I(0.02, 0.022, 0.94, 10), h, [0, 0.2, 0]), y = d(new I(0.025, 0.025, 0.18, 10), w, [0, 0, 0]), v = d(new I(0.028, 0.023, 0.08, 10), f, [0, 0.65, 0]), S = n === "glaive" ? d($n(0.32, 0.085, 0.018), c, [0, 0.68, 0]) : d(H0(0.26, 0.068, 0.02, 0.18), c, [0, 0.68, 0]), x = d(new k(0.022, 0.06, 6), l, [0, -0.29, 0], [Math.PI, 0, 0]);
+    const m = d(new I(0.02, 0.022, 0.94, 10), h, [0, 0.2, 0]), y = d(new I(0.025, 0.025, 0.18, 10), w, [0, 0, 0]), v = d(new I(0.028, 0.023, 0.08, 10), f, [0, 0.65, 0]), S = n === "glaive" ? d(Un(0.32, 0.085, 0.018), c, [0, 0.68, 0]) : d(H0(0.26, 0.068, 0.02, 0.18), c, [0, 0.68, 0]), x = d(new k(0.022, 0.06, 6), l, [0, -0.29, 0], [Math.PI, 0, 0]);
     t.add(m, y, v, S, x);
   } else if (n === "bow") {
     const m = [[0, 0.24, -0.11], [0, 0.14, -0.03], [0, 0, 0], [0, -0.14, -0.03], [0, -0.24, -0.11]];
@@ -774,7 +774,7 @@ function Oe(e) {
   }
   return e.scale && e.scale !== 1 && t.scale.setScalar(e.scale), t;
 }
-function Nn(e, t) {
+function qn(e, t) {
   const n = new r.Group(), o = e >= 4 ? o0("armor_gold_trim", "metal", 13936194, { metalness: 0.84, roughness: 0.28 }) : o0("armor_bronze_trim", "metal", 10252856, { metalness: 0.72, roughness: 0.38 }), a = o0("armor_leather_strap", "leather", 4335896, { metalness: 0.04, roughness: 0.86 }), s = d(
     j([[0.105, 0.04], [0.115, 0.09], [0.145, 0.18], [0.135, 0.27], [0.085, 0.3]], 16),
     t,
@@ -792,7 +792,7 @@ function Nn(e, t) {
   }
   return n;
 }
-function Un(e, t) {
+function Yn(e, t) {
   if (!e.startsWith("artifact_")) return null;
   const n = new r.Group(), o = _("legendary_iron", () => new r.MeshStandardMaterial({ color: 4474962, metalness: 0.7, roughness: 0.45 })), a = _("legendary_brass", () => new r.MeshStandardMaterial({ color: 10909745, metalness: 0.75, roughness: 0.35 })), s = _("legendary_dark", () => new r.MeshStandardMaterial({ color: 3156524, roughness: 0.8 })), i = (l, h, w, f, u, M, m = 0) => n.add(d(new g(l, h, w), f, [u, M, m])), c = (l, h, w, f, u, M, m = 0) => n.add(d(new I(l, h, w, 12), f, [u, M, m]));
   switch (e) {
@@ -834,9 +834,9 @@ function Un(e, t) {
   }
   return n.name = `ground:${e}`, n;
 }
-const qn = /* @__PURE__ */ new Set(["artifact_chains", "artifact_hourglass", "artifact_chalice", "artifact_horn", "artifact_bell", "artifact_lantern", "artifact_censer", "spirit_bow", "holy_tome", "cloak_of_shadows", "lore_page", "throwing_knife", "fishing_spear", "pickaxe", "throwing_bola", "smoke_bomb", "caltrops", "pack_strap", "awakening_spark", "quest_keepsake"]);
-function Yn(e, t) {
-  if (!qn.has(e) && !e.startsWith("seed_") && !e.startsWith("rune_")) return null;
+const Xn = /* @__PURE__ */ new Set(["artifact_chains", "artifact_hourglass", "artifact_chalice", "artifact_horn", "artifact_bell", "artifact_lantern", "artifact_censer", "spirit_bow", "holy_tome", "cloak_of_shadows", "lore_page", "throwing_knife", "fishing_spear", "pickaxe", "throwing_bola", "smoke_bomb", "caltrops", "pack_strap", "awakening_spark", "quest_keepsake"]);
+function Kn(e, t) {
+  if (!Xn.has(e) && !e.startsWith("seed_") && !e.startsWith("rune_")) return null;
   const n = new r.Group();
   n.name = `ground:${e}`;
   const o = _("special_item_iron", () => new r.MeshStandardMaterial({ color: 4474962, metalness: 0.7, roughness: 0.45 })), a = _("special_item_brass", () => new r.MeshStandardMaterial({ color: 10909745, metalness: 0.75, roughness: 0.35 })), s = _("special_item_dark", () => new r.MeshStandardMaterial({ color: 3156524, roughness: 0.8 })), i = (l, h, w, f, u, M, m = 0) => n.add(d(new g(l, h, w), f, [u, M, m])), c = (l, h, w, f, u, M, m = 0) => n.add(d(new I(l, h, w, 12), f, [u, M, m]));
@@ -910,7 +910,7 @@ function Yn(e, t) {
   }
   return n;
 }
-function Xn(e, t) {
+function Zn(e, t) {
   const n = new r.Group();
   n.name = `ground:${e}`;
   const o = _("found_brass", () => new r.MeshStandardMaterial({ color: 10909745, metalness: 0.75, roughness: 0.35 })), a = _("found_iron", () => new r.MeshStandardMaterial({ color: 5264734, metalness: 0.7, roughness: 0.45 })), s = _("found_dark", () => new r.MeshStandardMaterial({ color: 2762022, roughness: 0.85 })), i = _("found_clay", () => new r.MeshStandardMaterial({ color: 9198140, roughness: 0.8 })), c = (u, M, m, y, v, S) => n.add(d(new g(u, M, m), y, v, S)), l = (u, M, m, y, v, S) => n.add(d(new I(u, M, m, 14), y, v, S)), h = (u, M, m, y, v) => n.add(d(new P(u, M, 6, 18), m, y, v)), w = [Math.PI / 2, 0, 0], f = (u) => {
@@ -988,7 +988,7 @@ function Xn(e, t) {
   }
   return n;
 }
-function Kn(e, t) {
+function Jn(e, t) {
   const n = new r.Group();
   n.name = `ground:${e}`;
   const o = _("echo_iron", () => new r.MeshStandardMaterial({ color: 5264734, metalness: 0.7, roughness: 0.45 })), a = _("echo_brass", () => new r.MeshStandardMaterial({ color: 10909745, metalness: 0.75, roughness: 0.35 })), s = _("echo_dark", () => new r.MeshStandardMaterial({ color: 3483935, roughness: 0.88 })), i = _("echo_cloth", () => new r.MeshStandardMaterial({ color: 9073492, roughness: 0.95 }));
@@ -1032,8 +1032,8 @@ function Kn(e, t) {
   }
   return n;
 }
-const T0 = [Math.PI / 2, 0, 0], pe = () => _("worn_iron", () => new r.MeshStandardMaterial({ color: 5659492, metalness: 0.7, roughness: 0.45 })), N0 = () => _("worn_brass", () => new r.MeshStandardMaterial({ color: 11568192, metalness: 0.75, roughness: 0.35 })), U0 = () => _("worn_dark", () => new r.MeshStandardMaterial({ color: 3089952, roughness: 0.9 })), Zn = () => _("worn_sole", () => new r.MeshStandardMaterial({ color: 3877405, roughness: 0.88 })), xe = () => _("worn_bone", () => new r.MeshStandardMaterial({ color: 15327176, roughness: 0.6 })), Dt = () => _("worn_glow", () => new r.MeshStandardMaterial({ color: 16767370, emissive: 15897903, emissiveIntensity: 0.9, roughness: 0.4 })), Et = () => _("worn_pane", () => new r.MeshStandardMaterial({ color: 1520186, roughness: 0.2, metalness: 0.3 }));
-function Je() {
+const T0 = [Math.PI / 2, 0, 0], pe = () => _("worn_iron", () => new r.MeshStandardMaterial({ color: 5659492, metalness: 0.7, roughness: 0.45 })), N0 = () => _("worn_brass", () => new r.MeshStandardMaterial({ color: 11568192, metalness: 0.75, roughness: 0.35 })), U0 = () => _("worn_dark", () => new r.MeshStandardMaterial({ color: 3089952, roughness: 0.9 })), Qn = () => _("worn_sole", () => new r.MeshStandardMaterial({ color: 3877405, roughness: 0.88 })), xe = () => _("worn_bone", () => new r.MeshStandardMaterial({ color: 15327176, roughness: 0.6 })), Ot = () => _("worn_glow", () => new r.MeshStandardMaterial({ color: 16767370, emissive: 15897903, emissiveIntensity: 0.9, roughness: 0.4 })), Wt = () => _("worn_pane", () => new r.MeshStandardMaterial({ color: 1520186, roughness: 0.2, metalness: 0.3 }));
+function Qe() {
   const e = new r.Group();
   return {
     g: e,
@@ -1046,20 +1046,20 @@ function Je() {
     cone: (t, n, o, a, s) => e.add(d(new k(t, n, 10), o, a, s))
   };
 }
-function an(e, t) {
-  const n = Je();
+function rn(e, t) {
+  const n = Qe();
   switch (e) {
     case "helm_diver":
-      n.dome(0.19, t, [0, 0, 0], 0.72), n.ring(0.078, 0.018, N0(), [0, 0.01, 0.178]), n.cyl(0.074, 0.074, 0.03, Et(), [0, 0.01, 0.178], T0), n.ring(0.165, 0.022, N0(), [0, -0.115, 0], T0), n.cyl(0.02, 0.028, 0.05, N0(), [0, 0.2, 0]);
+      n.dome(0.19, t, [0, 0, 0], 0.72), n.ring(0.078, 0.018, N0(), [0, 0.01, 0.178]), n.cyl(0.074, 0.074, 0.03, Wt(), [0, 0.01, 0.178], T0), n.ring(0.165, 0.022, N0(), [0, -0.115, 0], T0), n.cyl(0.02, 0.028, 0.05, N0(), [0, 0.2, 0]);
       break;
     case "cap_lamplighter":
-      n.dome(0.172, t, [0, 0.03, 0], 0.5, [1.04, 0.8, 1.08]), n.cyl(0.13, 0.14, 0.016, U0(), [0, 0.04, 0.115], [0.18, 0, 0], [1, 1, 0.8]), n.box(0.05, 0.06, 0.04, N0(), [0, 0.105, 0.155]), n.ball(0.021, Dt(), [0, 0.105, 0.18]);
+      n.dome(0.172, t, [0, 0.03, 0], 0.5, [1.04, 0.8, 1.08]), n.cyl(0.13, 0.14, 0.016, U0(), [0, 0.04, 0.115], [0.18, 0, 0], [1, 1, 0.8]), n.box(0.05, 0.06, 0.04, N0(), [0, 0.105, 0.155]), n.ball(0.021, Ot(), [0, 0.105, 0.18]);
       break;
     case "hat_watchman":
       n.dome(0.172, t, [0, 0.03, 0], 0.5, [1, 0.95, 1]), n.cyl(0.19, 0.285, 0.045, t, [0, 0.035, 0]), n.ring(0.178, 0.011, N0(), [0, 0.066, 0], T0);
       break;
     case "helm_pit":
-      n.dome(0.176, t, [0, 0.015, 0], 0.52), n.box(0.034, 0.03, 0.3, U0(), [0, 0.18, 0]), n.ring(0.175, 0.014, U0(), [0, 0.015, 0], T0), n.cyl(0.042, 0.036, 0.04, pe(), [0, 0.085, 0.175], T0), n.ball(0.03, Dt(), [0, 0.085, 0.19], [1, 1, 0.5]);
+      n.dome(0.176, t, [0, 0.015, 0], 0.52), n.box(0.034, 0.03, 0.3, U0(), [0, 0.18, 0]), n.ring(0.175, 0.014, U0(), [0, 0.015, 0], T0), n.cyl(0.042, 0.036, 0.04, pe(), [0, 0.085, 0.175], T0), n.ball(0.03, Ot(), [0, 0.085, 0.19], [1, 1, 0.5]);
       break;
     case "circlet_rodwright":
       n.ring(0.158, 0.013, t, [0, 0.055, 0], T0), n.g.add(d(new r.OctahedronGeometry(0.036), t, [0, 0.085, 0.158]));
@@ -1067,27 +1067,27 @@ function an(e, t) {
       break;
     case "mask_court":
       n.g.add(d(new p(0.163, 18, 12, Math.PI * 0.14, Math.PI * 0.72, Math.PI * 0.3, Math.PI * 0.4), xe(), [0, 0, 6e-3]));
-      for (const o of [-0.055, 0.055]) n.ball(0.024, Et(), [o, 0.015, 0.152], [1.25, 0.6, 0.5]);
+      for (const o of [-0.055, 0.055]) n.ball(0.024, Wt(), [o, 0.015, 0.152], [1.25, 0.6, 0.5]);
       n.cone(0.02, 0.05, xe(), [0, -0.02, 0.17], [1.3, 0, 0]), n.ring(0.158, 8e-3, t, [0, 0.03, 0], T0);
       break;
     case "veil_ash":
-      n.dome(0.176, t, [0, 0.01, -5e-3], 0.5), n.g.add(d(new I(0.176, 0.225, 0.22, 24, 1, !0, 0.75, Math.PI * 2 - 1.5), Wt(t), [0, -0.09, -0.01])), n.ring(0.172, 0.012, U0(), [0, 0.06, 0], T0);
+      n.dome(0.176, t, [0, 0.01, -5e-3], 0.5), n.g.add(d(new I(0.176, 0.225, 0.22, 24, 1, !0, 0.75, Math.PI * 2 - 1.5), Ht(t), [0, -0.09, -0.01])), n.ring(0.172, 0.012, U0(), [0, 0.06, 0], T0);
       break;
     case "hood_gloam":
-      n.g.add(d(new p(0.19, 20, 14, Math.PI / 2 + 0.66, Math.PI * 2 - 1.32, 0, Math.PI * 0.8), Wt(t), [0, 0.015, -0.025], void 0, [1.02, 1.04, 1.12])), n.cone(0.09, 0.2, t, [0, 0.13, -0.15], [-0.9, 0, 0]), n.ball(0.145, _("worn_shadow", () => new r.MeshBasicMaterial({ color: 460300 })), [0, 0, 0.012]);
+      n.g.add(d(new p(0.19, 20, 14, Math.PI / 2 + 0.66, Math.PI * 2 - 1.32, 0, Math.PI * 0.8), Ht(t), [0, 0.015, -0.025], void 0, [1.02, 1.04, 1.12])), n.cone(0.09, 0.2, t, [0, 0.13, -0.15], [-0.9, 0, 0]), n.ball(0.145, _("worn_shadow", () => new r.MeshBasicMaterial({ color: 460300 })), [0, 0, 0.012]);
       break;
     default:
       return null;
   }
   return n.g;
 }
-const Ot = /* @__PURE__ */ new WeakMap();
-function Wt(e) {
-  let t = Ot.get(e);
-  return t || (t = e.clone(), t.side = r.DoubleSide, Ot.set(e, t)), t;
+const Ft = /* @__PURE__ */ new WeakMap();
+function Ht(e) {
+  let t = Ft.get(e);
+  return t || (t = e.clone(), t.side = r.DoubleSide, Ft.set(e, t)), t;
 }
-function mt(e, t) {
-  const n = Je(), o = e === "gauntlets_tanner" || e === "mitts_furnace" || e === "gloves_linesman", a = o ? 0.056 : 0.05;
+function gt(e, t) {
+  const n = Qe(), o = e === "gauntlets_tanner" || e === "mitts_furnace" || e === "gloves_linesman", a = o ? 0.056 : 0.05;
   n.ball(a, t, [0, 4e-3, 0], [1, 0.95, 0.85]);
   for (let s = 0; s < 4; s++) n.ball(a * 0.36, t, [(s - 1.5) * a * 0.52, -a * (s === 0 || s === 3 ? 0.95 : 1.1), 0.012], [0.85, 1.7, 1]);
   if (n.ball(a * 0.36, t, [a * 0.95, -a * 0.25, 0.022], [0.85, 1.6, 1]), n.cyl(o ? 0.068 : 0.054, 0.048, o ? 0.075 : 0.05, t, [0, 0.055, -0.012], [-0.3, 0, 0]), e === "mitts_rimed" && n.ring(0.055, 0.014, xe(), [0, 0.078, -0.02], [Math.PI / 2 - 0.3, 0, 0]), e === "mitts_furnace" && n.box(0.07, 0.05, 0.02, U0(), [0, 0, 0.045]), e === "wraps_fighter") for (const s of [-0.02, 0.012, 0.045]) n.ring(0.053, 7e-3, xe(), [0, s, 0], [Math.PI / 2 + 0.25, 0, 0]);
@@ -1095,10 +1095,10 @@ function mt(e, t) {
   if (e === "gloves_herbalist") for (const s of [-0.02, 0.02]) n.cone(0.014, 0.05, t, [s, 0.1, 0.02], [0.5, 0, s * 12]);
   return n.g;
 }
-function sn(e, t) {
-  const n = Je();
+function cn(e, t) {
+  const n = Qe();
   if (e === "sandals_pilgrim") {
-    n.box(0.1, 0.018, 0.17, Zn(), [0, -0.082, 0.026]);
+    n.box(0.1, 0.018, 0.17, Qn(), [0, -0.082, 0.026]);
     for (const a of [0, 0.055]) n.ring(0.052, 9e-3, t, [0, -0.052, a], void 0, [1, 0.75, 1]);
     return n.ring(0.056, 8e-3, t, [0, 0, 0], T0), n.g;
   }
@@ -1106,20 +1106,20 @@ function sn(e, t) {
   if (n.ball(0.058, t, [0, -0.052, 0.034], [0.98, 0.62, 1.55]), o && n.cyl(o > 0.1 ? 0.074 : 0.066, 0.056, o, t, [0, o / 2 - 0.04, 0]), (e === "boots_hobnailed" || e === "boots_sapper") && n.box(0.108, e === "boots_sapper" ? 0.032 : 0.02, 0.176, e === "boots_sapper" ? t : pe(), [0, -0.084, 0.028]), e === "boots_hobnailed" && n.ball(0.034, pe(), [0, -0.055, 0.1], [1.2, 0.8, 0.8]), e === "boots_courier") for (const a of [-1, 1]) n.cone(0.026, 0.11, xe(), [a * 0.078, 0.03, -0.035], [-0.9, 0, a * -0.5]);
   return e === "boots_gravedigger" && n.ring(0.066, 0.012, U0(), [0, 0.04, 0], T0), e === "waders_cistern" && n.ring(0.074, 0.01, U0(), [0, 0.108, 0], T0), e === "soles_soft" && n.ring(0.066, 0.014, t, [0, 0.03, 0], T0), e === "slippers_duelling" && n.ball(0.016, N0(), [0, -0.022, 0.085]), n.g;
 }
-function Jn(e, t, n) {
+function eo(e, t, n) {
   const o = new r.Group();
   if (o.name = `ground:${e}`, t === "head") {
-    const s = an(e, n);
+    const s = rn(e, n);
     return s ? (s.position.y = e === "helm_diver" ? 0.15 : e === "mask_court" ? 0.13 : 0.1, e === "mask_court" && (s.rotation.x = -0.35), s.scale.setScalar(0.92), o.add(s), o) : null;
   }
   if (t === "hands" || t === "feet") {
     for (const s of [-1, 1]) {
-      const i = t === "hands" ? mt(e, n) : sn(e, n);
+      const i = t === "hands" ? gt(e, n) : cn(e, n);
       t === "hands" ? (i.position.set(s * 0.085, 0.075, s * 0.02), i.rotation.set(-1.15, s * 0.25, 0)) : (i.position.set(s * 0.085, 0.13, s * 0.02 - 0.03), i.rotation.y = s * 0.16), i.scale.setScalar(1.35), o.add(i);
     }
     return o;
   }
-  const a = Je();
+  const a = Qe();
   switch (e) {
     case "artifact_rimeheart":
       a.g.add(d(new r.IcosahedronGeometry(0.105, 0), n, [-0.035, 0.19, 0], [0.3, 0.2, 0])), a.g.add(d(new r.IcosahedronGeometry(0.085, 0), n, [0.06, 0.175, 0.01], [0.6, 0.9, 0])), a.cone(0.085, 0.16, n, [5e-3, 0.085, 0], [Math.PI, 0, 0]);
@@ -1145,8 +1145,8 @@ function Jn(e, t, n) {
   }
   return o.add(a.g), o;
 }
-const ue = 0.6, re = 0.4, x0 = 0.032, Ie = 0.035, We = 0.3, se = ue + 0.012, P0 = re + 0.012, B0 = 0.03, Ye = 0.1, Qn = 0.022, be = 0.024, E0 = 0.185, eo = [We, -re / 2 - 6e-3], Xe = -1.82, rn = -0.82, L0 = (P0 * P0 / 4 + Ye * Ye) / (2 * Ye), z0 = Math.asin(P0 / 2 / L0), g0 = 6e-3 + re / 2, to = B0 + Ye - L0, fe = 0.16, Ke = 0.4, cn = 0.5, va = fe + Ke + cn, Ia = fe + 0.05;
-function Pa(e) {
+const ue = 0.6, re = 0.4, x0 = 0.032, Ie = 0.035, We = 0.3, se = ue + 0.012, P0 = re + 0.012, B0 = 0.03, Ye = 0.1, to = 0.022, be = 0.024, E0 = 0.185, no = [We, -re / 2 - 6e-3], Xe = -1.82, dn = -0.82, L0 = (P0 * P0 / 4 + Ye * Ye) / (2 * Ye), z0 = Math.asin(P0 / 2 / L0), g0 = 6e-3 + re / 2, oo = B0 + Ye - L0, fe = 0.16, Ke = 0.4, ln = 0.5, Sa = fe + Ke + ln, _a = fe + 0.05;
+function xa(e) {
   if (e <= 0) return 0;
   const t = -0.06;
   if (e < fe) {
@@ -1159,14 +1159,14 @@ function Pa(e) {
     return t + (Xe + n - t) * s;
   }
   const o = e - fe - Ke;
-  return o >= cn ? Xe : Xe + n * Math.exp(-7 * o) * Math.cos(o * 19);
+  return o >= ln ? Xe : Xe + n * Math.exp(-7 * o) * Math.cos(o * 19);
 }
 let Ve = null;
-function Ft(e, t, n) {
+function Vt(e, t, n) {
   const o = Math.PI * 2;
   return Math.sin(o * (e * 2 + n * 0.37) + Math.sin(o * (t * 1 + n)) * 1.3) * 0.5 + Math.sin(o * (e * 5 + t * 1 + n * 1.7)) * 0.3 + Math.sin(o * (e * 11 - t * 2 + n * 2.3)) * 0.2;
 }
-function no() {
+function ao() {
   if (Ve) return Ve;
   const e = 256, t = 256, n = new Uint8Array(e * t * 4), o = new Uint8Array(e * t * 4), a = new Float32Array(e * t), s = new Float32Array(e * t);
   let i = 7;
@@ -1176,7 +1176,7 @@ function no() {
   for (let f = 0; f < t; f++)
     for (let u = 0; u < e; u++) {
       const M = u / e, m = f / t;
-      let y = Ft(M, m, 1) * 6e-3 + Ft(M * 0.5, m, 4) * 4e-3, v = 0;
+      let y = Vt(M, m, 1) * 6e-3 + Vt(M * 0.5, m, 4) * 4e-3, v = 0;
       for (const E of l) {
         let W = M - E.u, R = m - E.v;
         W -= Math.round(W), R -= Math.round(R);
@@ -1211,8 +1211,8 @@ function no() {
   };
   return Ve = { map: w(n, !0), normal: w(o, !1) }, Ve;
 }
-function oo() {
-  const e = no();
+function so() {
+  const e = ao();
   return {
     oak: _("chest_oak", () => new r.MeshStandardMaterial({ color: 8808522, map: e.map, normalMap: e.normal, normalScale: new r.Vector2(0.55, 0.55), roughness: 0.82 })),
     darkOak: _("chest_oak_dark", () => new r.MeshStandardMaterial({ color: 5126696, map: e.map, normalMap: e.normal, normalScale: new r.Vector2(0.45, 0.45), roughness: 0.9 })),
@@ -1223,7 +1223,7 @@ function oo() {
     hole: _("chest_keyhole", () => new r.MeshBasicMaterial({ color: 657414 }))
   };
 }
-function ao() {
+function ro() {
   return {
     flesh: _("mimic_flesh", () => new r.MeshStandardMaterial({ color: 3804436, roughness: 0.4 })),
     gum: _("mimic_gum", () => new r.MeshStandardMaterial({ color: 8005168, roughness: 0.34 })),
@@ -1232,7 +1232,7 @@ function ao() {
     eye: _("mimic_eye", () => new r.MeshStandardMaterial({ color: 16734780, emissive: 14168092, emissiveIntensity: 1.3, roughness: 0.3 }))
   };
 }
-function gt(e, t, n) {
+function yt(e, t, n) {
   const o = e.attributes.position, a = e.attributes.normal, s = new Float32Array(o.count * 2), i = n * 0.618 % 1, c = n * 0.371 % 1;
   for (let l = 0; l < o.count; l++) {
     const h = [o.getX(l), o.getY(l), o.getZ(l)], w = [Math.abs(a.getX(l)), Math.abs(a.getY(l)), Math.abs(a.getZ(l))], f = t === "x" ? 0 : 2, u = t === "x" ? 2 : 0, M = w[1] >= w[u] ? h[u] : h[1];
@@ -1246,12 +1246,12 @@ function J(e, t, n = 0, o = 0, a = 0) {
 }
 function Pe(e, t, n, o, a, s, i, c, l) {
   const h = new g(t, n, o);
-  return h.translate(a, s, i), J(gt(h, c, l), e);
+  return h.translate(a, s, i), J(yt(h, c, l), e);
 }
 function Fe(e, t) {
-  return [g0 + Math.sin(e) * t, to + Math.cos(e) * t];
+  return [g0 + Math.sin(e) * t, oo + Math.cos(e) * t];
 }
-function ht(e, t, n, o, a, s, i) {
+function wt(e, t, n, o, a, s, i) {
   const c = Math.max(3, Math.ceil((t - e) / 0.07)), l = new r.Shape();
   i = Math.max(i, 8e-4);
   const h = i;
@@ -1272,14 +1272,14 @@ function ht(e, t, n, o, a, s, i) {
     bevelSegments: 1,
     curveSegments: 1
   });
-  return w.translate(0, 0, -(a - 2 * i) / 2), w.rotateY(-Math.PI / 2), w.translate(s, 0, 0), so(w);
+  return w.translate(0, 0, -(a - 2 * i) / 2), w.rotateY(-Math.PI / 2), w.translate(s, 0, 0), io(w);
 }
-function so(e) {
+function io(e) {
   e.deleteAttribute("uv");
-  const t = tn(e, 0.6);
+  const t = on(e, 0.6);
   return e.dispose(), t;
 }
-function ro(e, t) {
+function co(e, t) {
   const o = new r.Shape(), a = g0 - P0 / 2 + 4e-3, s = g0 + P0 / 2 - 4e-3;
   o.moveTo(a, 4e-3), o.lineTo(s, 4e-3);
   const i = 14;
@@ -1289,14 +1289,14 @@ function ro(e, t) {
   }
   o.closePath();
   const c = new r.ExtrudeGeometry(o, { depth: e - 2 * 4e-3, bevelEnabled: !0, bevelThickness: 4e-3, bevelSize: 4e-3, bevelSegments: 1, curveSegments: 1 });
-  return c.translate(0, 0, -0.016 / 2), c.rotateY(-Math.PI / 2), c.translate(t, 0, 0), tn(c, 0.6);
+  return c.translate(0, 0, -0.016 / 2), c.rotateY(-Math.PI / 2), c.translate(t, 0, 0), on(c, 0.6);
 }
-const io = () => new r.SphereGeometry(65e-4, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2);
+const lo = () => new r.SphereGeometry(65e-4, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2);
 function te(e, t, n, o, a) {
-  const s = new r.Mesh(io(), e);
+  const s = new r.Mesh(lo(), e);
   return s.position.set(t, n, o), a === "z+" ? s.rotation.x = Math.PI / 2 : a === "z-" ? s.rotation.x = -Math.PI / 2 : a === "x+" ? s.rotation.z = -Math.PI / 2 : a === "x-" && (s.rotation.z = Math.PI / 2), s;
 }
-function Ht(e) {
+function jt(e) {
   const t = /* @__PURE__ */ new Map();
   for (const n of e.children) {
     const o = n;
@@ -1309,7 +1309,7 @@ function Ht(e) {
       let l = c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone();
       for (const h of Object.keys(l.attributes)) h !== "position" && h !== "normal" && h !== "uv" && l.deleteAttribute(h);
       return l.attributes.uv || l.setAttribute("uv", new r.BufferAttribute(new Float32Array(l.attributes.position.count * 2), 2)), l.applyMatrix4(c.matrix), l;
-    }), s = co(a);
+    }), s = ho(a);
     for (const c of o)
       e.remove(c), c.geometry.dispose();
     for (const c of a) c.dispose();
@@ -1317,7 +1317,7 @@ function Ht(e) {
     i.castShadow = !0, i.receiveShadow = !0, e.add(i);
   }
 }
-function co(e) {
+function ho(e) {
   let t = 0;
   for (const c of e) t += c.attributes.position.count;
   const n = new Float32Array(t * 3), o = new Float32Array(t * 3), a = new Float32Array(t * 2);
@@ -1329,8 +1329,8 @@ function co(e) {
   const i = new r.BufferGeometry();
   return i.setAttribute("position", new r.BufferAttribute(n, 3)), i.setAttribute("normal", new r.BufferAttribute(o, 3)), i.setAttribute("uv", new r.BufferAttribute(a, 2)), i.computeBoundingSphere(), i;
 }
-function dn(e = {}) {
-  const t = oo(), n = new r.Group();
+function hn(e = {}) {
+  const t = so(), n = new r.Group();
   n.name = "chest";
   const o = new r.Group(), a = ue / 2, s = re / 2, i = We - Ie;
   let c = 1;
@@ -1358,7 +1358,7 @@ function dn(e = {}) {
   o.add(J(new g(0.082, 0.088, 8e-3), t.bronze, 0, M, s + 6e-3)), o.add(J(new I(0.041, 0.041, 8e-3, 18, 1, !1, -Math.PI / 2, Math.PI), t.bronze, 0, M - 0.044, s + 6e-3)), o.children[o.children.length - 1].rotation.x = Math.PI / 2;
   for (const A of [-1, 1]) for (const T of [-1, 1]) o.add(te(t.bronze, A * 0.03, M + T * 0.033, s + 0.01, "z+"));
   o.add(J(new I(9e-3, 9e-3, 4e-3, 10), t.hole, 0, M - 0.01, s + 0.0105)), o.children[o.children.length - 1].rotation.x = Math.PI / 2, o.add(J(new r.BoxGeometry(7e-3, 0.02, 4e-3), t.hole, 0, M - 0.024, s + 0.0105)), o.add(J(new g(0.012, 0.022, 0.016), t.iron, 0, We - 0.026, s + 0.014));
-  const [m, y] = eo;
+  const [m, y] = no;
   for (const A of [-1, 1]) {
     o.add(J(new g(0.05, 0.07, f), t.iron, A * E0, m - 0.036, -s - f / 2 - 1e-3));
     for (const T of [-0.022, 0.022]) {
@@ -1373,11 +1373,11 @@ function dn(e = {}) {
   for (const A of [g0 - P0 / 2 + x0 / 2, g0 + P0 / 2 - x0 / 2]) v.add(Pe(t.oak, S + 2e-3, B0, x0, 0, B0 / 2, A, "x", c++));
   const x = 5, C = 35e-4 / L0;
   for (let A = 0; A < x; A++) {
-    const T = -z0 + 2 * z0 * A / x + C / 2, E = -z0 + 2 * z0 * (A + 1) / x - C / 2, W = ht(T, E, L0 - Qn, L0, S + 4e-3, 0, 3e-3);
-    v.add(J(gt(W, "x", c++), t.oak));
+    const T = -z0 + 2 * z0 * A / x + C / 2, E = -z0 + 2 * z0 * (A + 1) / x - C / 2, W = wt(T, E, L0 - to, L0, S + 4e-3, 0, 3e-3);
+    v.add(J(yt(W, "x", c++), t.oak));
   }
   for (const A of [-1, 1]) {
-    v.add(J(gt(ro(be, A * (se / 2 - be / 2)), "z", c++), t.oak)), v.add(J(ht(-z0 - 0.02, z0 + 0.02, L0 - 0.03, L0 + 4e-3, f + 2e-3, A * (se / 2 + 1e-3), 0), t.iron));
+    v.add(J(yt(co(be, A * (se / 2 - be / 2)), "z", c++), t.oak)), v.add(J(wt(-z0 - 0.02, z0 + 0.02, L0 - 0.03, L0 + 4e-3, f + 2e-3, A * (se / 2 + 1e-3), 0), t.iron));
     for (const T of [-0.6, 0, 0.6].map((E) => E * z0)) {
       const [E, W] = Fe(T, L0 - 0.015);
       v.add(te(t.iron, A * (se / 2 + 4e-3), W, E, A > 0 ? "x+" : "x-"));
@@ -1385,7 +1385,7 @@ function dn(e = {}) {
     for (const T of [g0 - P0 / 2 - f / 2, g0 + P0 / 2 + f / 2]) v.add(J(new g(0.05, B0 + 4e-3, f), t.iron, A * (se / 2 - 0.023), B0 / 2, T));
   }
   for (const A of [-1, 1]) {
-    v.add(J(ht(-z0 - 0.015, z0 + 0.015, L0 - 1e-3, L0 + 45e-4, 0.032, A * E0, 0), t.iron)), v.add(J(new g(0.032, B0 + 4e-3, f), t.iron, A * E0, B0 / 2, g0 + P0 / 2 + f / 2)), v.add(J(new g(0.032, B0 + 4e-3, f), t.iron, A * E0, B0 / 2, g0 - P0 / 2 - f / 2));
+    v.add(J(wt(-z0 - 0.015, z0 + 0.015, L0 - 1e-3, L0 + 45e-4, 0.032, A * E0, 0), t.iron)), v.add(J(new g(0.032, B0 + 4e-3, f), t.iron, A * E0, B0 / 2, g0 + P0 / 2 + f / 2)), v.add(J(new g(0.032, B0 + 4e-3, f), t.iron, A * E0, B0 / 2, g0 - P0 / 2 - f / 2));
     const T = J(new I(0.0105, 0.0105, 0.024, 10), t.iron, A * E0, 0, 0);
     T.rotation.z = Math.PI / 2, v.add(T), v.add(J(new g(0.024, f, 0.014), t.iron, A * E0, 4e-3, 6e-3));
     for (const E of [-0.75, -0.25, 0.25, 0.75].map((W) => W * z0)) {
@@ -1394,10 +1394,10 @@ function dn(e = {}) {
     }
   }
   const z = g0 + P0 / 2;
-  return v.add(J(new g(0.034, 0.064, 6e-3), t.bronze, 0, B0 - 0.03, z + 7e-3)), v.add(J(new g(0.014, 0.012, 7e-3), t.hole, 0, -0.026, z + 75e-4)), v.add(te(t.bronze, 0, B0 - 0.01, z + 0.01, "z+")), e.mouth && lo(o, v, e.eyeMat), Ht(o), Ht(v), n.add(o, v), n.userData.chestLid = v, { root: n, lid: v };
+  return v.add(J(new g(0.034, 0.064, 6e-3), t.bronze, 0, B0 - 0.03, z + 7e-3)), v.add(J(new g(0.014, 0.012, 7e-3), t.hole, 0, -0.026, z + 75e-4)), v.add(te(t.bronze, 0, B0 - 0.01, z + 0.01, "z+")), e.mouth && wo(o, v, e.eyeMat), jt(o), jt(v), n.add(o, v), n.userData.chestLid = v, { root: n, lid: v };
 }
-function lo(e, t, n) {
-  const o = ao(), a = ue / 2 - x0, s = re / 2 - x0;
+function wo(e, t, n) {
+  const o = ro(), a = ue / 2 - x0, s = re / 2 - x0;
   let i = 3;
   const c = () => (i = (i * 9301 + 49297) % 233280) / 233280, l = (x, C, z, A, T, E, W, R = 0) => {
     const G = J(new p(C, 14, 10), x, z, A, T);
@@ -1449,7 +1449,7 @@ function lo(e, t, n) {
   for (const x of [-1, 1])
     l(o.gum, 0.03, x * 0.1, 0.03, g0 - 0.03, [1.25, 0.7, 1.1], t), l(S, 0.021, x * 0.1, 0.016, g0 - 0.026, [1, 0.85, 1], t);
 }
-const D = (e, t, n = 0.7, o = 0, a = {}) => _(`mm_${e}`, () => new r.MeshStandardMaterial({ color: t, roughness: n, metalness: o, ...a })), $ = (e, t = 1.4) => _(`mm_glow_${e}_${t}`, () => new r.MeshStandardMaterial({ color: e, emissive: e, emissiveIntensity: t, roughness: 0.4 })), X = () => _("mm_void", () => new r.MeshBasicMaterial({ color: 460812 })), A0 = () => D("steel", 11450564, 0.32, 0.78), t0 = () => D("dark_iron", 3883080, 0.48, 0.7), C0 = () => D("gold", 14725184, 0.26, 0.85), n0 = () => D("leather", 4861725, 0.86), p0 = () => D("dark_cloth", 2367530, 0.92), he = () => D("wood", 5978654, 0.85), c0 = () => D("skin", 14264712, 0.72), h0 = () => D("bone", 15262415, 0.62), we = () => D("tooth", 16315363, 0.35), wt = () => D("stone", 7038560, 0.95), _0 = (e, t) => e ? new r.Color(e).getHex() : t;
+const D = (e, t, n = 0.7, o = 0, a = {}) => _(`mm_${e}`, () => new r.MeshStandardMaterial({ color: t, roughness: n, metalness: o, ...a })), $ = (e, t = 1.4) => _(`mm_glow_${e}_${t}`, () => new r.MeshStandardMaterial({ color: e, emissive: e, emissiveIntensity: t, roughness: 0.4 })), X = () => _("mm_void", () => new r.MeshBasicMaterial({ color: 460812 })), A0 = () => D("steel", 11450564, 0.32, 0.78), t0 = () => D("dark_iron", 3883080, 0.48, 0.7), C0 = () => D("gold", 14725184, 0.26, 0.85), n0 = () => D("leather", 4861725, 0.86), p0 = () => D("dark_cloth", 2367530, 0.92), he = () => D("wood", 5978654, 0.85), c0 = () => D("skin", 14264712, 0.72), h0 = () => D("bone", 15262415, 0.62), we = () => D("tooth", 16315363, 0.35), ut = () => D("stone", 7038560, 0.95), _0 = (e, t) => e ? new r.Color(e).getHex() : t;
 function F(e) {
   e(-1), e(1);
 }
@@ -1479,7 +1479,7 @@ function f0(e, t, n, o, a) {
 function m0(e, t, n, o, a, s = 0.02, i = 1) {
   F((c) => e.add(d(new p(s, 10, 8), t, [c * a, n, o], [0, 0, c * 0.25], [1.2, i, 0.7])));
 }
-function Vt(e, t, n, o = {}) {
+function $t(e, t, n, o = {}) {
   const a = o.hem ?? 0.27, s = o.height ?? 0.66, i = o.hunch ?? 0;
   e.add(d(_e([[a, 0], [a * 0.93, 0.08], [a * 0.72, s * 0.45], [0.15, s * 0.82], [0.12, s * 0.95], [0.05, s]], 8, 0.028), t)), e.add(d(new P(a * 0.97, 0.018, 8, 32), n, [0, 0.02, 0], [Math.PI / 2, 0, 0], [1, 1, 0.8])), e.add(d(j([[0.19, s * 0.74], [0.17, s * 0.84], [0.1, s * 0.95]], 22), t)), e.add(d(new P(0.13, 0.014, 8, 24), n, [0, s * 0.6, 0], [Math.PI / 2 - 0.08, 0, 0]));
   const c = [0, s + 0.1, 0.02 + i];
@@ -1488,11 +1488,11 @@ function Vt(e, t, n, o = {}) {
 function Se(e, t, n, o, a, s = 0.05) {
   e.add(b(t, o, a, s * 0.8, s * 1.25)), e.add(d(new p(s * 0.75, 10, 8), n, [a[0], a[1] - 0.03, a[2] + 0.02]));
 }
-function ho(e) {
-  const t = wo[e.enemy.kind];
+function uo(e) {
+  const t = fo[e.enemy.kind];
   return t ? (t(e), !0) : !1;
 }
-const wo = {
+const fo = {
   skeleton(e) {
     const { body: t, main: n } = e;
     f0(e, "head", [0, 0.765, 0], () => {
@@ -1561,7 +1561,7 @@ const wo = {
     const o = D("brass", 11962938, 0.36, 0.8), a = t0(), s = $(_0("#38bdf8", 3718648), 1.6);
     F((i) => {
       e.add(...N(a, [i * 0.11, 0.34, 0], [i * 0.13, 0.18, 0.02], 0.055, 0.05)), e.add(d(new I(0.07, 0.085, 0.16, 16), t, [i * 0.13, 0.1, 0.02])), e.add(d(new g(0.13, 0.05, 0.19), a, [i * 0.13, 0.025, 0.04])), e.add(b(A0(), [i * 0.16, 0.32, -0.04], [i * 0.16, 0.12, -0.03], 0.012));
-    }), e.add(d(new g(0.3, 0.12, 0.22), a, [0, 0.37, 0])), e.add(d(j([[0.16, 0.42], [0.2, 0.46], [0.27, 0.58], [0.27, 0.68], [0.22, 0.76], [0.1, 0.78]], 8), t, [0, 0, 0], [0, Math.PI / 8, 0], [1, 1, 0.72])), e.add(d(new I(0.1, 0.1, 0.05, 22), a, [0, 0.6, 0.18], [Math.PI / 2, 0, 0])), e.add(d(new p(0.055, 14, 10), s, [0, 0.6, 0.19])), e.add(d(Bt(0.095, 10, 0.03), o, [0, 0.6, 0.215]));
+    }), e.add(d(new g(0.3, 0.12, 0.22), a, [0, 0.37, 0])), e.add(d(j([[0.16, 0.42], [0.2, 0.46], [0.27, 0.58], [0.27, 0.68], [0.22, 0.76], [0.1, 0.78]], 8), t, [0, 0, 0], [0, Math.PI / 8, 0], [1, 1, 0.72])), e.add(d(new I(0.1, 0.1, 0.05, 22), a, [0, 0.6, 0.18], [Math.PI / 2, 0, 0])), e.add(d(new p(0.055, 14, 10), s, [0, 0.6, 0.19])), e.add(d(Lt(0.095, 10, 0.03), o, [0, 0.6, 0.215]));
     for (const [i, c] of [[-0.19, 0.7], [0.19, 0.7], [-0.2, 0.5], [0.2, 0.5]]) e.add(d(new p(0.016, 8, 6), o, [i, c, 0.15]));
     e.add(d(new I(0.09, 0.09, 0.26, 18), o, [0, 0.62, -0.17], [Math.PI / 2, 0, 0], [1, 1, 1])), e.add(d(new I(0.035, 0.04, 0.2, 12), a, [0.08, 0.84, -0.16])), e.add(d(new I(0.05, 0.035, 0.03, 12), a, [0.08, 0.95, -0.16])), e.add(d(new g(0.08, 0.06, 0.08), a, [0, 0.8, 0])), e.add(d(j([[0.11, 0.82], [0.12, 0.86], [0.115, 0.93], [0.07, 0.98], [0, 0.995]], 24), t)), e.add(d(new P(0.117, 0.016, 8, 26), o, [0, 0.85, 0], [Math.PI / 2, 0, 0])), e.add(d(new g(0.15, 0.032, 0.05), s, [0, 0.905, 0.095])), e.add(b(a, [0.05, 0.98, 0], [0.07, 1.08, -0.02], 8e-3)), e.add(d(new p(0.018, 10, 8), s, [0.07, 1.09, -0.02])), F((i) => {
       e.add(d(new p(0.085, 16, 12), o, [i * 0.3, 0.7, 0])), e.add(...N(a, [i * 0.32, 0.66, 0], [i * 0.36, 0.48, 0.06], 0.045, 0.04)), e.add(d(new I(0.06, 0.07, 0.2, 16), t, [i * 0.37, 0.36, 0.1], [0.35, 0, 0])), e.add(b(A0(), [i * 0.41, 0.58, 0.02], [i * 0.41, 0.42, 0.08], 0.012));
@@ -1589,7 +1589,7 @@ const wo = {
     for (const s of [-1, 1]) e.add(d(new k(0.035, 0.16, 8), A0(), [-0.38 + s * 0.04, 0.3, 0.28], [1.2, 0, s * 0.4]));
   },
   brute(e) {
-    const { body: t, main: n, accent: o } = e, a = wt();
+    const { body: t, main: n, accent: o } = e, a = ut();
     W0(t, n, n, a, { x: 0.13, hip: 0.3, knee: 0.16, r: 0.075, spread: 0.03 }, e.rig), t.add(d(new I(0.19, 0.22, 0.12, 20), n0(), [0, 0.3, 0.01])), t.add(d(new p(0.28, 22, 16), n, [0, 0.52, -0.02], [0.3, 0, 0], [1.15, 0.92, 0.95])), t.add(d(new p(0.17, 18, 12), n, [0, 0.4, 0.12], void 0, [1.1, 0.9, 0.8]));
     for (const [s, i, c, l] of [[-0.13, 0.72, -0.12, 0.11], [0.12, 0.74, -0.1, 0.1], [0, 0.78, -0.18, 0.12], [0.2, 0.62, -0.17, 0.08]])
       t.add(d(new r.DodecahedronGeometry(l, 0), a, [s, i, c], [s * 3, i, c * 2], [1, 0.75, 1]));
@@ -1622,7 +1622,7 @@ const wo = {
     W0(t, a, a, s, { x: 0.06, hip: 0.36, knee: 0.2, r: 0.038, bend: 0.03 }, e.rig), t.add(d(_e([[0.17, 0.16], [0.15, 0.24], [0.11, 0.4], [0.12, 0.48], [0.13, 0.56], [0.08, 0.66]], 6, 0.02), n)), t.add(d(new P(0.105, 0.014, 6, 22), o, [0, 0.43, 0], [Math.PI / 2, 0, 0])), t.add(b(a, [0, 0.64, 0], [0, 0.7, 0.01], 0.032)), t.add(d(new p(0.1, 18, 14), a, [0, 0.79, 0.02], void 0, [0.95, 1.05, 1])), m0(t, $(_0("#f472b6", 16020150), 1.6), 0.8, 0.105, 0.036, 0.014, 0.6), t.add(d(new p(0.112, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.6), D("siren_hair", 1968927, 0.6), [0, 0.8, 0])), t.add(d(new k(0.09, 0.36, 14), D("siren_hair", 1968927, 0.6), [0, 0.62, -0.08], [Math.PI - 0.15, 0, 0])), F((c) => {
       t.add(d(new P(0.06, 0.016, 8, 16, Math.PI * 1.1), s, [c * 0.08, 0.9, 0], [0, c * 0.5, c > 0 ? 0 : Math.PI], [1, 1, 1])), t.add(d(new k(0.016, 0.05, 8), s, [c * 0.15, 0.88, 0.02], [0, 0, -c * 1.9]));
     }), t.add(d(new k(0.1, 0.12, 18, 1, !0, -Math.PI * 0.45, Math.PI * 0.9), D("veil", 16361684, 0.4, 0, { transparent: !0, opacity: 0.55, depthWrite: !1, side: r.DoubleSide }), [0, 0.73, 0.025], [Math.PI, 0, 0])), f0(e, "armR", [0.12, 0.62, 0], () => R0(t, a, a, a, [0.12, 0.62, 0], [0.19, 0.5, 0.06], [0.2, 0.55, 0.18], 0.028)), f0(e, "armL", [-0.12, 0.62, 0], () => R0(t, a, a, a, [-0.12, 0.62, 0], [-0.17, 0.48, 0.02], [-0.16, 0.36, 0.06], 0.028)), F((c) => f0(e, c < 0 ? "wingL" : "wingR", [c * 0.06, 0.59, -0.1], () => {
-      const l = d(lt(0.42, 0.34, 3), i, [c * 0.06, 0.58, -0.1], [0.2, c * -0.45, 0], [c, 1, 1]);
+      const l = d(ht(0.42, 0.34, 3), i, [c * 0.06, 0.58, -0.1], [0.2, c * -0.45, 0], [c, 1, 1]);
       t.add(l), t.add(b(s, [c * 0.06, 0.6, -0.1], [c * 0.36, 0.86, -0.28], 0.014, 8e-3));
     })), t.add(b(n, [0, 0.36, -0.1], [0.06, 0.22, -0.3], 0.022, 0.016)), t.add(b(n, [0.06, 0.22, -0.3], [0.16, 0.2, -0.42], 0.016, 0.012)), t.add(d(new r.OctahedronGeometry(0.045, 0), o, [0.19, 0.21, -0.45], [0, 0.6, 0], [1, 0.4, 1.4]));
   },
@@ -1635,7 +1635,7 @@ const wo = {
   },
   shard_caller({ body: e, main: t, accent: n }) {
     const o = $(_0("#67e8f9", 6809849), 1.3);
-    Vt(e, t, n, { hem: 0.26 }), m0(e, o, 0.76, 0.16, 0.034, 0.014, 0.6), Se(e, t, c0(), [0.15, 0.6, 0], [0.24, 0.5, 0.14]), Se(e, t, c0(), [-0.15, 0.6, 0], [-0.21, 0.42, 0.08]), e.add(d(new r.OctahedronGeometry(0.07, 0), o, [0.25, 0.68, 0.16], [0, 0.3, 0], [0.8, 1.5, 0.8]));
+    $t(e, t, n, { hem: 0.26 }), m0(e, o, 0.76, 0.16, 0.034, 0.014, 0.6), Se(e, t, c0(), [0.15, 0.6, 0], [0.24, 0.5, 0.14]), Se(e, t, c0(), [-0.15, 0.6, 0], [-0.21, 0.42, 0.08]), e.add(d(new r.OctahedronGeometry(0.07, 0), o, [0.25, 0.68, 0.16], [0, 0.3, 0], [0.8, 1.5, 0.8]));
     for (let a = 0; a < 3; a++) {
       const s = a / 3 * Math.PI * 2;
       e.add(d(new r.OctahedronGeometry(0.03, 0), o, [0.25 + Math.cos(s) * 0.09, 0.66, 0.16 + Math.sin(s) * 0.09], [0, s, 0.3], [0.7, 1.6, 0.7]));
@@ -1646,7 +1646,7 @@ const wo = {
   },
   gilded_chaplain({ body: e, main: t, accent: n }) {
     const o = C0(), a = $(_0("#fde68a", 16639626), 1.5), s = D("chaplain_robe", 15918793, 0.85);
-    Vt(e, s, o, { hem: 0.27 }), e.add(d(new g(0.1, 0.56, 0.02), t, [0, 0.34, 0.2], [-0.24, 0, 0])), e.add(d(new g(0.03, 0.12, 0.022), o, [0, 0.46, 0.18], [-0.24, 0, 0])), e.add(d(new g(0.08, 0.025, 0.022), o, [0, 0.48, 0.18], [-0.24, 0, 0])), m0(e, a, 0.76, 0.16, 0.034, 0.013, 0.6), e.add(d(new P(0.16, 0.012, 6, 30), o, [0, 0.78, -0.1]));
+    $t(e, s, o, { hem: 0.27 }), e.add(d(new g(0.1, 0.56, 0.02), t, [0, 0.34, 0.2], [-0.24, 0, 0])), e.add(d(new g(0.03, 0.12, 0.022), o, [0, 0.46, 0.18], [-0.24, 0, 0])), e.add(d(new g(0.08, 0.025, 0.022), o, [0, 0.48, 0.18], [-0.24, 0, 0])), m0(e, a, 0.76, 0.16, 0.034, 0.013, 0.6), e.add(d(new P(0.16, 0.012, 6, 30), o, [0, 0.78, -0.1]));
     for (let i = 0; i < 12; i++) {
       const c = i / 12 * Math.PI * 2;
       e.add(d(new k(0.014, 0.07, 4), o, [Math.cos(c) * 0.19, 0.78 + Math.sin(c) * 0.19, -0.1], [0, 0, c - Math.PI / 2]));
@@ -1773,7 +1773,7 @@ const wo = {
   },
   brimstone_warden({ body: e, main: t, accent: n, enemy: o, rig: a }) {
     const s = t, i = $(_0(o.accentColor, 16436245), 1.2), c = $(16347926, 1.6);
-    W0(e, s, s, s, { x: 0.12, hip: 0.28, knee: 0.15, r: 0.07, spread: 0.02 }, a), e.add(d(new r.DodecahedronGeometry(0.24, 1), s, [0, 0.44, 0], [0.2, 0.4, 0], [1.1, 0.95, 0.85])), e.add(d(new r.DodecahedronGeometry(0.1, 0), wt(), [0.12, 0.56, -0.14], [0.5, 0.2, 0.1])), e.add(d(new r.DodecahedronGeometry(0.08, 0), wt(), [-0.15, 0.5, -0.12], [0.1, 0.7, 0.3]));
+    W0(e, s, s, s, { x: 0.12, hip: 0.28, knee: 0.15, r: 0.07, spread: 0.02 }, a), e.add(d(new r.DodecahedronGeometry(0.24, 1), s, [0, 0.44, 0], [0.2, 0.4, 0], [1.1, 0.95, 0.85])), e.add(d(new r.DodecahedronGeometry(0.1, 0), ut(), [0.12, 0.56, -0.14], [0.5, 0.2, 0.1])), e.add(d(new r.DodecahedronGeometry(0.08, 0), ut(), [-0.15, 0.5, -0.12], [0.1, 0.7, 0.3]));
     for (const [l, h, w] of [[0.06, 0.4, 0.6], [-0.08, 0.48, -0.4], [0.02, 0.32, -0.2]]) e.add(d(new g(0.012, 0.14, 0.01), c, [l, h, 0.2], [0.2, 0, w]));
     e.add(d(new r.DodecahedronGeometry(0.09, 0), s, [0, 0.66, 0.1])), m0(e, i, 0.67, 0.18, 0.035, 0.014, 0.7), F((l) => {
       e.add(...N(s, [l * 0.2, 0.56, 0], [l * 0.26, 0.74, 0.03], 0.06, 0.05)), e.add(...N(s, [l * 0.26, 0.74, 0.03], [l * 0.16, 0.86, 0.02], 0.05, 0.045));
@@ -1886,8 +1886,8 @@ const wo = {
         d(new p(0.02, 8, 6), X(), [0, 6e-3, 0.036]),
         d(new p(7e-3, 6, 5), a, [0.011, 0.012, 0.05]),
         d(new p(7e-3, 6, 5), a, [-0.011, 0.012, 0.05]),
-        d(lt(0.1, 0.05, 2, 6e-3), o, [0.02, 0.03, 0], [0.25, 0, 0.3]),
-        d(lt(0.1, 0.05, 2, 6e-3), o, [-0.02, 0.03, 0], [0.25, Math.PI, 0.3])
+        d(ht(0.1, 0.05, 2, 6e-3), o, [0.02, 0.03, 0], [0.25, 0, 0.3]),
+        d(ht(0.1, 0.05, 2, 6e-3), o, [-0.02, 0.03, 0], [0.25, Math.PI, 0.3])
       ), e.add(c);
     }
   },
@@ -1941,8 +1941,8 @@ const wo = {
     }
   },
   mimic({ body: e }) {
-    const { root: t, lid: n } = dn({ mouth: !0 });
-    n.rotation.x = rn, e.add(t), e.userData.mimicLid = n;
+    const { root: t, lid: n } = hn({ mouth: !0 });
+    n.rotation.x = dn, e.add(t), e.userData.mimicLid = n;
   },
   spark_automaton({ body: e, main: t, accent: n }) {
     const o = $(9684477, 1.4);
@@ -2009,7 +2009,7 @@ const wo = {
       const c = Math.cos(i), l = Math.sin(i);
       e.add(...N(a, [c * 0.12, 0.36, l * 0.12], [c * 0.27, 0.3, l * 0.27], 0.032, 0.034)), e.add(b(o, [c * 0.27, 0.3, l * 0.27], [c * 0.25, 0.04, l * 0.25], 0.028, 0.016)), e.add(d(new I(0.035, 0.055, 0.04, 12), a, [c * 0.25, 0.02, l * 0.25]));
     }
-    e.add(d(j([[0.06, 0.28], [0.15, 0.32], [0.2, 0.42], [0.2, 0.54], [0.15, 0.64], [0.07, 0.67]], 22), t)), e.add(d(Bt(0.225, 14, 0.035), o, [0, 0.4, 0], [Math.PI / 2, 0, 0])), e.add(d(new P(0.198, 0.016, 8, 28), n, [0, 0.55, 0], [Math.PI / 2, 0, 0])), e.add(d(new I(0.055, 0.055, 0.03, 16), o, [0, 0.48, 0.195], [Math.PI / 2, 0, 0])), e.add(d(new I(0.042, 0.042, 0.034, 16), h0(), [0, 0.48, 0.198], [Math.PI / 2, 0, 0])), e.add(d(new g(7e-3, 0.036, 6e-3), a, [8e-3, 0.488, 0.217], [0, 0, -0.6])), e.add(d(new I(0.05, 0.06, 0.06, 14), a, [0, 0.69, 0])), e.add(d(new p(0.115, 18, 14), t, [0, 0.79, 0], void 0, [1.05, 0.88, 1])), e.add(d(new I(0.068, 0.076, 0.07, 18), o, [0, 0.79, 0.1], [Math.PI / 2, 0, 0])), e.add(d(new p(0.052, 14, 10), s, [0, 0.79, 0.132], void 0, [1, 1, 0.5])), e.add(d(new g(0.13, 0.018, 0.08), a, [0, 0.862, 0.105], [0.35, 0, 0])), e.add(b(a, [0.07, 0.87, -0.03], [0.1, 1, -0.06], 7e-3), d(new p(0.016, 8, 6), s, [0.1, 1.01, -0.06])), e.add(d(new p(0.055, 14, 10), o, [0.21, 0.58, 0])), e.add(...N(a, [0.23, 0.57, 0.01], [0.31, 0.45, 0.08], 0.032, 0.03)), e.add(b(o, [0.31, 0.45, 0.08], [0.29, 0.45, 0.26], 0.03, 0.022)), e.add(b(a, [0.29, 0.45, 0.25], [0.28, 0.45, 0.33], 0.018, 0.011)), e.add(d(new k(0.024, 0.09, 10), s, [0.277, 0.45, 0.375], [Math.PI / 2, 0, 0])), e.add(d(new I(0.06, 0.06, 0.24, 16), o, [0.02, 0.56, -0.2], [0, 0, 0.15])), e.add(b(n0(), [0.06, 0.66, -0.19], [0.25, 0.64, -0.08], 0.012), b(n0(), [0.25, 0.64, -0.08], [0.31, 0.47, 0.07], 0.012)), e.add(d(new p(0.055, 14, 10), o, [-0.21, 0.58, 0])), e.add(...N(a, [-0.23, 0.57, 0.01], [-0.31, 0.44, 0.07], 0.032, 0.03)), e.add(b(o, [-0.31, 0.44, 0.07], [-0.3, 0.42, 0.21], 0.028, 0.022)), e.add(d(new g(0.03, 0.2, 0.022), A0(), [-0.3, 0.46, 0.25], [0.35, 0, 0])), F((i) => e.add(d(new g(0.024, 0.075, 0.024), A0(), [-0.3 + i * 0.03, 0.585, 0.295], [0.35, 0, -i * 0.25])));
+    e.add(d(j([[0.06, 0.28], [0.15, 0.32], [0.2, 0.42], [0.2, 0.54], [0.15, 0.64], [0.07, 0.67]], 22), t)), e.add(d(Lt(0.225, 14, 0.035), o, [0, 0.4, 0], [Math.PI / 2, 0, 0])), e.add(d(new P(0.198, 0.016, 8, 28), n, [0, 0.55, 0], [Math.PI / 2, 0, 0])), e.add(d(new I(0.055, 0.055, 0.03, 16), o, [0, 0.48, 0.195], [Math.PI / 2, 0, 0])), e.add(d(new I(0.042, 0.042, 0.034, 16), h0(), [0, 0.48, 0.198], [Math.PI / 2, 0, 0])), e.add(d(new g(7e-3, 0.036, 6e-3), a, [8e-3, 0.488, 0.217], [0, 0, -0.6])), e.add(d(new I(0.05, 0.06, 0.06, 14), a, [0, 0.69, 0])), e.add(d(new p(0.115, 18, 14), t, [0, 0.79, 0], void 0, [1.05, 0.88, 1])), e.add(d(new I(0.068, 0.076, 0.07, 18), o, [0, 0.79, 0.1], [Math.PI / 2, 0, 0])), e.add(d(new p(0.052, 14, 10), s, [0, 0.79, 0.132], void 0, [1, 1, 0.5])), e.add(d(new g(0.13, 0.018, 0.08), a, [0, 0.862, 0.105], [0.35, 0, 0])), e.add(b(a, [0.07, 0.87, -0.03], [0.1, 1, -0.06], 7e-3), d(new p(0.016, 8, 6), s, [0.1, 1.01, -0.06])), e.add(d(new p(0.055, 14, 10), o, [0.21, 0.58, 0])), e.add(...N(a, [0.23, 0.57, 0.01], [0.31, 0.45, 0.08], 0.032, 0.03)), e.add(b(o, [0.31, 0.45, 0.08], [0.29, 0.45, 0.26], 0.03, 0.022)), e.add(b(a, [0.29, 0.45, 0.25], [0.28, 0.45, 0.33], 0.018, 0.011)), e.add(d(new k(0.024, 0.09, 10), s, [0.277, 0.45, 0.375], [Math.PI / 2, 0, 0])), e.add(d(new I(0.06, 0.06, 0.24, 16), o, [0.02, 0.56, -0.2], [0, 0, 0.15])), e.add(b(n0(), [0.06, 0.66, -0.19], [0.25, 0.64, -0.08], 0.012), b(n0(), [0.25, 0.64, -0.08], [0.31, 0.47, 0.07], 0.012)), e.add(d(new p(0.055, 14, 10), o, [-0.21, 0.58, 0])), e.add(...N(a, [-0.23, 0.57, 0.01], [-0.31, 0.44, 0.07], 0.032, 0.03)), e.add(b(o, [-0.31, 0.44, 0.07], [-0.3, 0.42, 0.21], 0.028, 0.022)), e.add(d(new g(0.03, 0.2, 0.022), A0(), [-0.3, 0.46, 0.25], [0.35, 0, 0])), F((i) => e.add(d(new g(0.024, 0.075, 0.024), A0(), [-0.3 + i * 0.03, 0.585, 0.295], [0.35, 0, -i * 0.25])));
   },
   scavenger({ body: e, main: t, accent: n }) {
     const o = D("gremlin_sack", 9069113, 0.95), a = D("gremlin_claw", 2762272, 0.6), s = D("gremlin_ear", 13201498, 0.8);
@@ -2064,7 +2064,7 @@ const wo = {
     }
   }
 };
-class St {
+class xt {
   constructor() {
     /** Bone 0 holds everything that never moves on its own. */
     ee(this, "bones", [new r.Bone()]);
@@ -2094,7 +2094,7 @@ class St {
   }
   /** The same joints at rest, for another of the same shape. */
   copy() {
-    const t = new St();
+    const t = new xt();
     t.pivots.push(...this.pivots.slice(1));
     for (const n of this.bones.slice(1)) {
       const o = new r.Bone();
@@ -2113,13 +2113,13 @@ class St {
     return o.bind(this.built, new r.Matrix4()), o.boundingBox = t.boundingBox.clone(), o.boundingSphere = t.boundingSphere.clone(), o.boundingSphere.radius += 0.3, o;
   }
 }
-function ln(e, t) {
+function wn(e, t) {
   const n = e.attributes.position.count, o = new Uint8Array(n * 4), a = new Uint8Array(n * 4);
   for (let s = 0; s < n; s++)
     o[s * 4] = t, a[s * 4] = 255;
   e.setAttribute("skinIndex", new r.BufferAttribute(o, 4)), e.setAttribute("skinWeight", new r.BufferAttribute(a, 4, !0));
 }
-function hn(e, t, n, o = 0) {
+function un(e, t, n, o = 0) {
   switch (e) {
     case "rat":
     case "albino_rat":
@@ -2205,14 +2205,14 @@ function hn(e, t, n, o = 0) {
       return null;
   }
 }
-function uo(e) {
-  const t = Bn(e, !1);
-  return zn(t, Qt[t].impactAt * 0.72).pitch;
+function Mo(e) {
+  const t = Ln(e, !1);
+  return Dn(t, tn[t].impactAt * 0.72).pitch;
 }
-function Sa(e) {
-  return hn(e, 0, 0) !== null;
+function ba(e) {
+  return un(e, 0, 0) !== null;
 }
-function _a(e, t, n, o, a = 0, s = 0) {
+function Ta(e, t, n, o, a = 0, s = 0) {
   const i = { joints: {}, slide: {}, lift: 0, roll: 0, squash: 0 };
   if (e === "slime")
     return i.squash = 0.16 * Math.sin(n * 2) * o, i.lift = 0.05 * Math.max(0, -Math.sin(n * 2)) * o, i;
@@ -2235,26 +2235,26 @@ function _a(e, t, n, o, a = 0, s = 0) {
   }
   return null;
 }
-function xa(e, t, n = null) {
+function ka(e, t, n = null) {
   for (const o in e) {
     const a = o, s = e[a], i = t?.joints[a], c = n?.joints[a], l = n?.slide[a];
     s.rotation.set((i?.[0] ?? 0) + (c?.[0] ?? 0), (i?.[1] ?? 0) + (c?.[1] ?? 0), (i?.[2] ?? 0) + (c?.[2] ?? 0)), s.position.copy(s.userData.rest), l && s.position.set(s.position.x + l[0], s.position.y + l[1], s.position.z + l[2]);
   }
 }
-function ba(e) {
+function Ga(e) {
   return e === "windup" || e === "charge" ? 1 : e === "melee" || e === "ranged" || e === "pull" ? 0.65 : 0;
 }
-function Ta(e, t, n, o, a) {
+function Aa(e, t, n, o, a) {
   return n !== null && n !== "windup" ? 0 : n === "windup" ? e : a ? t : e + (t - e) * Math.min(1, o * 8);
 }
-function ka(e, t, n, o = 0) {
+function Ca(e, t, n, o = 0) {
   const a = t?.wind ?? 0, s = Math.max(a, Math.min(1, n * (1 + 0.08 * o)));
   if (s === 0 && !t) return null;
-  const i = hn(e, s, t?.strike ?? 0, t?.second ?? 0);
-  return i && s > a && (i.pitch += uo(e) * (s - a)), i;
+  const i = un(e, s, t?.strike ?? 0, t?.second ?? 0);
+  return i && s > a && (i.pitch += Mo(e) * (s - a)), i;
 }
-const Ga = { hit: 0.24, crit: 0.45, block: 0.32, miss: 0.32 }, fo = /* @__PURE__ */ new Set(["skeleton", "prison_guard"]);
-function Aa(e, t, n, o, a = 1) {
+const Ra = { hit: 0.24, crit: 0.45, block: 0.32, miss: 0.32 }, po = /* @__PURE__ */ new Set(["skeleton", "prison_guard"]);
+function Ba(e, t, n, o, a = 1) {
   const s = { pitch: 0, lift: 0, joints: {}, squash: 0 };
   if (e === "slime")
     return s.squash = o * (n === "crit" ? 0.34 : n === "hit" ? 0.22 : n === "block" ? -0.12 : 0.42), s;
@@ -2270,7 +2270,7 @@ function Aa(e, t, n, o, a = 1) {
   } else if (n === "block") {
     c("head", 0.4), c("forelegs", 0.12);
     for (const [l, h] of [["L", -1], ["R", 1]])
-      fo.has(e) ? l === "L" && c("armL", -0.7, 0.55) : c(`arm${l}`, -1, -h * 0.5), c(`wing${l}`, 0, -h * 0.8, -h * 0.2), c(`claw${l}`, -0.35, -h * 0.5), c(`leg${l}`, h * 0.16);
+      po.has(e) ? l === "L" && c("armL", -0.7, 0.55) : c(`arm${l}`, -1, -h * 0.5), c(`wing${l}`, 0, -h * 0.8, -h * 0.2), c(`claw${l}`, -0.35, -h * 0.5), c(`leg${l}`, h * 0.16);
     s.pitch = 0.1 * o;
   } else {
     c("head", -0.12, 0.45 * a), c("tail", 0, -0.5 * a), c("tripodA", 0, 0.12 * a);
@@ -2280,7 +2280,7 @@ function Aa(e, t, n, o, a = 1) {
   }
   return s;
 }
-function Ca(e, t, n = 1) {
+function za(e, t, n = 1) {
   if (!e || !t) return t ?? e;
   const o = { ...t.joints };
   for (const a in e.joints) {
@@ -2289,11 +2289,11 @@ function Ca(e, t, n = 1) {
   }
   return { pitch: e.pitch * n + t.pitch, lift: e.lift * n + t.lift, joints: o };
 }
-function Ra(e) {
+function La(e) {
   const t = Math.max(0, Math.min(1, e.strike));
   return { wind: 0.45 * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2)), strike: t * t, second: e.second };
 }
-const Mo = {
+const mo = {
   head: [-0.3, 0.25, 0],
   jaw: [0.35, 0, 0],
   tail: [0.1, 0.3, 0],
@@ -2310,24 +2310,24 @@ const Mo = {
   legBL: [0.3, 0, 0],
   legBR: [0.45, 0, 0]
 };
-function Ba(e, t) {
+function Da(e, t) {
   const n = Math.min(1, t * 9);
   for (const o in e) {
-    const a = e[o], s = Mo[o] ?? [0, 0, 0], i = a.rotation;
+    const a = e[o], s = mo[o] ?? [0, 0, 0], i = a.rotation;
     i.set(i.x + (s[0] - i.x) * n, i.y + (s[1] - i.y) * n, i.z + (s[2] - i.z) * n), a.position.lerp(a.userData.rest, n);
   }
 }
-const wn = 0.5, po = 0.42, mo = [118, 86, 54], jt = [66, 62, 60], $t = [20, 24, 31], go = [9, 11, 15];
-function yo(e) {
+const fn = 0.5, go = 0.42, yo = [118, 86, 54], Nt = [66, 62, 60], Ut = [20, 24, 31], vo = [9, 11, 15];
+function Io(e) {
   const t = Math.max(-1, Math.min(1, e)), n = (o, a, s) => [
     Math.round(o[0] + (a[0] - o[0]) * s),
     Math.round(o[1] + (a[1] - o[1]) * s),
     Math.round(o[2] + (a[2] - o[2]) * s)
   ];
-  return t >= 0.35 ? n(jt, mo, (t - 0.35) / 0.65) : t >= -0.15 ? n($t, jt, (t + 0.15) / 0.5) : n(go, $t, (t + 1) / 0.85);
+  return t >= 0.35 ? n(Nt, yo, (t - 0.35) / 0.65) : t >= -0.15 ? n(Ut, Nt, (t + 0.15) / 0.5) : n(vo, Ut, (t + 1) / 0.85);
 }
 const oe = 16;
-function vo() {
+function Po() {
   if (typeof document > "u") return null;
   const e = [];
   for (let n = 0; n < 6; n++) {
@@ -2338,7 +2338,7 @@ function vo() {
     const s = a.createImageData(oe, oe);
     for (let i = 0; i < oe; i++)
       for (let c = 0; c < oe; c++) {
-        const l = (c + 0.5) / oe * 2 - 1, h = 1 - (i + 0.5) / oe * 2, w = n === 2 ? [l, 1, -h] : n === 3 ? [l, -1, h] : [1, h, l], f = w[1] / Math.hypot(w[0], w[1], w[2]), u = yo(f), M = (i * oe + c) * 4;
+        const l = (c + 0.5) / oe * 2 - 1, h = 1 - (i + 0.5) / oe * 2, w = n === 2 ? [l, 1, -h] : n === 3 ? [l, -1, h] : [1, h, l], f = w[1] / Math.hypot(w[0], w[1], w[2]), u = Io(f), M = (i * oe + c) * 4;
         s.data[M] = u[0], s.data[M + 1] = u[1], s.data[M + 2] = u[2], s.data[M + 3] = 255;
       }
     a.putImageData(s, 0, 0), e.push(o);
@@ -2346,12 +2346,12 @@ function vo() {
   const t = new r.CubeTexture(e);
   return t.colorSpace = r.SRGBColorSpace, t.needsUpdate = !0, t;
 }
-let ut;
-function Io() {
-  return ut === void 0 && (ut = vo()), ut;
+let ft;
+function So() {
+  return ft === void 0 && (ft = Po()), ft;
 }
-class za {
-  constructor(t = Io) {
+class Ea {
+  constructor(t = So) {
     ee(this, "owned", /* @__PURE__ */ new WeakSet());
     ee(this, "enabled", !0);
     this.texture = t;
@@ -2359,18 +2359,18 @@ class za {
   /** Cheap enough to call for every draw: one comparison for non-metals, a WeakSet lookup otherwise. */
   apply(t) {
     const n = t;
-    if (!n.isMeshStandardMaterial || n.metalness < wn || n.envMap && !this.owned.has(n)) return;
+    if (!n.isMeshStandardMaterial || n.metalness < fn || n.envMap && !this.owned.has(n)) return;
     const o = this.enabled ? this.texture() : null;
-    n.envMap !== o && (n.envMap = o, n.envMapIntensity = po, n.needsUpdate = !0, this.owned.add(n));
+    n.envMap !== o && (n.envMap = o, n.envMapIntensity = go, n.needsUpdate = !0, this.owned.add(n));
   }
 }
-const un = "torchworn_paint_v1", Po = "torchworn_shade_v3", So = "|point-mask-v2", _o = new r.Material().customProgramCacheKey(), Nt = /* @__PURE__ */ new Map();
-function xo(e, t) {
+const Mn = "torchworn_paint_v1", _o = "torchworn_shade_v3", xo = "|point-mask-v2", bo = new r.Material().customProgramCacheKey(), qt = /* @__PURE__ */ new Map();
+function To(e, t) {
   const n = `${e}|${t}`;
-  let o = Nt.get(n);
-  return o || (Nt.set(n, o = bo(e, t)), o.userData.shared = !0), o;
+  let o = qt.get(n);
+  return o || (qt.set(n, o = ko(e, t)), o.userData.shared = !0), o;
 }
-function bo(e = r.FrontSide, t = !1) {
+function ko(e = r.FrontSide, t = !1) {
   const n = new r.MeshStandardMaterial({ vertexColors: !0, side: e, flatShading: t, roughness: 1, metalness: 1 });
   return n.userData.shade = { ao: !0 }, n.userData.noAo = !0, n.onBeforeCompile = (o) => {
     o.vertexShader = `attribute vec3 twSurface;
@@ -2398,7 +2398,7 @@ varying float vTwWorldY;
       "#include <lights_fragment_maps>",
       `#include <lights_fragment_maps>
         #ifdef USE_ENVMAP
-        float twMirrors = step(${wn.toFixed(2)} - 0.001, vTwSurface.y);
+        float twMirrors = step(${fn.toFixed(2)} - 0.001, vTwSurface.y);
         #if defined( RE_IndirectDiffuse )
           iblIrradiance *= twMirrors;
         #endif
@@ -2413,39 +2413,39 @@ varying float vTwWorldY;
         float rimUp = smoothstep(-0.35, 0.72, normal.y);
         totalEmissiveRadiance += vTwGlow + vTwRim * pow(max(0.0001, 1.0 - rimNdotV), 2.5) * (0.35 + 0.65 * rimUp);`
     );
-  }, n.customProgramCacheKey = () => un, n;
+  }, n.customProgramCacheKey = () => Mn, n;
 }
-const To = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "alphaMap", "aoMap", "bumpMap", "displacementMap", "lightMap"];
-function ko(e) {
+const Go = ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "alphaMap", "aoMap", "bumpMap", "displacementMap", "lightMap"];
+function Ao(e) {
   if (Array.isArray(e) || e.type !== "MeshStandardMaterial") return null;
   const t = e;
-  if (t.transparent || t.opacity !== 1 || t.alphaTest > 0 || t.wireframe || t.vertexColors || t.polygonOffset || !t.depthWrite || !t.depthTest || !t.colorWrite || t.blending !== r.NormalBlending || !t.fog || !t.toneMapped || t.customProgramCacheKey().startsWith(un) || To.some((o) => t[o]) || t.userData.unpainted) return null;
+  if (t.transparent || t.opacity !== 1 || t.alphaTest > 0 || t.wireframe || t.vertexColors || t.polygonOffset || !t.depthWrite || !t.depthTest || !t.colorWrite || t.blending !== r.NormalBlending || !t.fog || !t.toneMapped || t.customProgramCacheKey().startsWith(Mn) || Go.some((o) => t[o]) || t.userData.unpainted) return null;
   const n = t.customProgramCacheKey();
-  return Object.hasOwn(t, "onBeforeCompile") && !n.startsWith(Po) && n !== _o + So ? null : t;
+  return Object.hasOwn(t, "onBeforeCompile") && !n.startsWith(_o) && n !== bo + xo ? null : t;
 }
-const Go = (e) => Object.keys(e.userData).some((t) => t !== "mergedParts");
-function Ao(e) {
+const Co = (e) => Object.keys(e.userData).some((t) => t !== "mergedParts");
+function Ro(e) {
   const t = e;
-  return e.type !== "Mesh" && e.type !== "SkinnedMesh" || e.name || !e.visible || e.children.length > 0 || Go(e) || e.renderOrder !== 0 || e.layers.mask !== 1 || t.geometry.drawRange.count !== 1 / 0 || Object.keys(t.geometry.morphAttributes).length > 0 || !t.geometry.attributes.normal || !ko(t.material) ? !1 : (e.updateMatrix(), e.matrix.determinant() > 0);
+  return e.type !== "Mesh" && e.type !== "SkinnedMesh" || e.name || !e.visible || e.children.length > 0 || Co(e) || e.renderOrder !== 0 || e.layers.mask !== 1 || t.geometry.drawRange.count !== 1 / 0 || Object.keys(t.geometry.morphAttributes).length > 0 || !t.geometry.attributes.normal || !Ao(t.material) ? !1 : (e.updateMatrix(), e.matrix.determinant() > 0);
 }
 const je = (e, t, n, o) => {
   const a = new Float32Array(e * 3);
   for (let s = 0; s < a.length; s += 3)
     a[s] = t, a[s + 1] = n, a[s + 2] = o;
   return new r.BufferAttribute(a, 3);
-}, $e = new r.Color(), La = (e) => fn(e, !1);
-function fn(e, t) {
-  const n = e.material, o = e.isSkinnedMesh, a = xt(e.geometry);
+}, $e = new r.Color(), Oa = (e) => pn(e, !1);
+function pn(e, t) {
+  const n = e.material, o = e.isSkinnedMesh, a = Tt(e.geometry);
   a.clearGroups(), a.userData = {};
   for (const h of Object.keys(a.attributes))
     h !== "position" && h !== "normal" && !(o && (h === "skinIndex" || h === "skinWeight")) && a.deleteAttribute(h);
-  o || a.applyMatrix4(e.matrix), t && !o && ln(a, 0);
+  o || a.applyMatrix4(e.matrix), t && !o && wn(a, 0);
   const s = a.attributes.position.count, i = n.userData.shade ?? {}, c = i.rim?.strength ?? 0;
   $e.setHex(i.rim?.color ?? 0), a.setAttribute("color", je(s, n.color.r, n.color.g, n.color.b)), a.setAttribute("twSurface", je(s, n.roughness, n.metalness, i.ao ? 1 : 0)), a.setAttribute("twRim", je(s, $e.r * c, $e.g * c, $e.b * c));
   const l = n.emissiveIntensity;
   return a.setAttribute("twGlow", je(s, n.emissive.r * l, n.emissive.g * l, n.emissive.b * l)), a;
 }
-function _t(e, t) {
+function bt(e, t) {
   const n = [];
   e.traverse((o) => {
     o.children.length > 0 && n.push(o);
@@ -2453,14 +2453,14 @@ function _t(e, t) {
   for (const o of n) {
     const a = t !== void 0 && o === e, s = /* @__PURE__ */ new Map();
     for (const i of o.children) {
-      if (!Ao(i) || i.isSkinnedMesh && !a) continue;
+      if (!Ro(i) || i.isSkinnedMesh && !a) continue;
       const c = i.material, l = [c.side, c.flatShading, i.castShadow, i.receiveShadow].join("|");
       s.set(l, [...s.get(l) ?? [], i]);
     }
     for (const i of s.values()) {
-      const c = i[0].material, l = a && i.some((u) => u.isSkinnedMesh), h = It(i.map((u) => fn(u, l)), !1);
+      const c = i[0].material, l = a && i.some((u) => u.isSkinnedMesh), h = St(i.map((u) => pn(u, l)), !1);
       if (!h) continue;
-      const w = xo(c.side, c.flatShading), f = l ? t(h, w) : new r.Mesh(h, w);
+      const w = To(c.side, c.flatShading), f = l ? t(h, w) : new r.Mesh(h, w);
       f.castShadow = i[0].castShadow, f.receiveShadow = i[0].receiveShadow, f.userData.mergedParts = i.reduce((u, M) => u + (M.userData.mergedParts ?? 1), 0), i.some((u) => {
         const M = u.material;
         return (M.emissive.r + M.emissive.g + M.emissive.b) * M.emissiveIntensity > 0.02;
@@ -2471,30 +2471,30 @@ function _t(e, t) {
   }
   return e;
 }
-function Mn(e, t = []) {
-  return mn(e, new Set(t.filter(Boolean))), e;
+function mn(e, t = []) {
+  return yn(e, new Set(t.filter(Boolean))), e;
 }
-const pn = (e) => Object.keys(e.userData).some((t) => t !== "mergedParts");
-function Co(e) {
+const gn = (e) => Object.keys(e.userData).some((t) => t !== "mergedParts");
+function Bo(e) {
   const t = e;
-  return e.type !== "Mesh" || e.name || e.children.length > 0 || pn(e) || Array.isArray(t.material) || t.material.transparent || e.renderOrder !== 0 || e.layers.mask !== 1 || t.geometry.drawRange.count !== 1 / 0 || Object.keys(t.geometry.morphAttributes).length > 0 ? !1 : Object.values(t.geometry.attributes).every((n) => !n.isInterleavedBufferAttribute);
+  return e.type !== "Mesh" || e.name || e.children.length > 0 || gn(e) || Array.isArray(t.material) || t.material.transparent || e.renderOrder !== 0 || e.layers.mask !== 1 || t.geometry.drawRange.count !== 1 / 0 || Object.keys(t.geometry.morphAttributes).length > 0 ? !1 : Object.values(t.geometry.attributes).every((n) => !n.isInterleavedBufferAttribute);
 }
-function mn(e, t) {
+function yn(e, t) {
   const n = /* @__PURE__ */ new Map(), o = [], a = (s, i) => {
     for (const c of s.children)
       if (c.visible)
-        if (Co(c)) {
+        if (Bo(c)) {
           c.updateMatrix();
           const l = i.clone().multiply(c.matrix);
           if (l.determinant() <= 0) continue;
-          const h = Ro(c), w = n.get(h);
+          const h = zo(c), w = n.get(h);
           w ? w.push({ mesh: c, matrix: l }) : n.set(h, [{ mesh: c, matrix: l }]);
-        } else c.type === "Group" && !c.name && !pn(c) && !t.has(c) && c.matrixAutoUpdate ? (c.updateMatrix(), a(c, i.clone().multiply(c.matrix)), o.push(c)) : c.children.length > 0 && mn(c, t);
+        } else c.type === "Group" && !c.name && !gn(c) && !t.has(c) && c.matrixAutoUpdate ? (c.updateMatrix(), a(c, i.clone().multiply(c.matrix)), o.push(c)) : c.children.length > 0 && yn(c, t);
   };
   a(e, new r.Matrix4());
   for (const s of n.values()) {
     if (s.length < 2) continue;
-    const i = It(s.map(Bo), !1);
+    const i = St(s.map(Lo), !1);
     if (!i) continue;
     const c = s[0].mesh, l = new r.Mesh(i, c.material);
     l.castShadow = c.castShadow, l.receiveShadow = c.receiveShadow, l.userData.mergedParts = s.reduce((h, { mesh: w }) => h + (w.userData.mergedParts ?? 1), 0);
@@ -2503,31 +2503,31 @@ function mn(e, t) {
   }
   for (const s of o) s.children.length === 0 && s.removeFromParent();
 }
-function Ro(e) {
+function zo(e) {
   const t = e.geometry, n = Object.keys(t.attributes).filter((o) => o !== "uv").sort().map((o) => {
     const a = t.attributes[o];
     return `${o}${a.itemSize}${a.normalized}${a.array.constructor.name}`;
   });
   return [e.material.uuid, e.castShadow, e.receiveShadow, ...n].join("|");
 }
-function Bo({ mesh: e, matrix: t }) {
-  const n = xt(e.geometry);
+function Lo({ mesh: e, matrix: t }) {
+  const n = Tt(e.geometry);
   return n.clearGroups(), n.attributes.uv || n.setAttribute("uv", new r.BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2)), n.applyMatrix4(t);
 }
-function xt(e) {
+function Tt(e) {
   const t = new r.BufferGeometry().copy(e);
   return t.index || t.setIndex(Array.from({ length: t.attributes.position.count }, (n, o) => o)), t;
 }
-const Ut = /* @__PURE__ */ new Map();
-function gn(e, t) {
-  let n = Ut.get(e);
-  return n || (n = _t(Mn(t())), n.traverse((o) => {
+const Yt = /* @__PURE__ */ new Map();
+function vn(e, t) {
+  let n = Yt.get(e);
+  return n || (n = bt(mn(t())), n.traverse((o) => {
     const a = o.geometry;
     a && (a.userData.shared = !0);
-  }), Ut.set(e, n)), n.clone();
+  }), Yt.set(e, n)), n.clone();
 }
-const zo = 0.17;
-function Lo(e, t) {
+const Do = 0.17;
+function Eo(e, t) {
   const n = new r.Group();
   n.name = "bowString";
   const o = _("hero_bowstring", () => new r.MeshStandardMaterial({ color: 15067115, roughness: 0.5 })), a = (l) => {
@@ -2538,42 +2538,42 @@ function Lo(e, t) {
   const s = new r.Group();
   s.name = "nockedArrow";
   const i = _("bow_arrow_shaft", () => new r.MeshStandardMaterial({ color: 11569755, roughness: 0.8 })), c = _("bow_arrow_head", () => new r.MeshStandardMaterial({ color: 13358561, roughness: 0.4, metalness: 0.5 }));
-  return s.add(d(new I(7e-3, 7e-3, 0.34, 6), i, [0, 0, 0.17], [Math.PI / 2, 0, 0])), s.add(d(new k(0.016, 0.05, 6), c, [0, 0, 0.365], [Math.PI / 2, 0, 0])), n.add(s), Do(n, 0), n;
+  return s.add(d(new I(7e-3, 7e-3, 0.34, 6), i, [0, 0, 0.17], [Math.PI / 2, 0, 0])), s.add(d(new k(0.016, 0.05, 6), c, [0, 0, 0.365], [Math.PI / 2, 0, 0])), n.add(s), Oo(n, 0), n;
 }
-function Do(e, t) {
-  const [n, o, a] = e.children, s = (n.position.y + o.position.y) / 2, i = n.position.z - zo * t;
+function Oo(e, t) {
+  const [n, o, a] = e.children, s = (n.position.y + o.position.y) / 2, i = n.position.z - Do * t;
   for (const c of [n, o]) {
     const l = s - c.position.y, h = i - c.position.z;
     c.scale.y = Math.hypot(l, h), c.rotation.x = Math.atan2(-h, -l);
   }
   a.visible = t > 0.04, a.position.set(0, s, i);
 }
-function Da(e) {
-  const t = Qt.draw.impactAt;
+function Wa(e) {
+  const t = tn.draw.impactAt;
   if (e <= 0 || e >= 1) return 0;
   if (e < t) return 1 - Math.pow(1 - Math.min(1, e / (t * 0.72)), 3);
   const n = (e - t) / (1 - t);
   return -0.16 * Math.sin(n * Math.PI * 4) * Math.pow(1 - n, 2);
 }
-const qt = {
+const Xt = {
   outCubic: (e) => 1 - Math.pow(1 - e, 3),
   inOutSine: (e) => -(Math.cos(Math.PI * e) - 1) / 2,
   /** 0 → 1 → 0 over t in [0, 1], peaking at `peak` */
-  pulse: (e, t = 0.35) => e < t ? qt.outCubic(e / t) : 1 - qt.inOutSine((e - t) / (1 - t))
+  pulse: (e, t = 0.35) => e < t ? Xt.outCubic(e / t) : 1 - Xt.inOutSine((e - t) / (1 - t))
 };
 let Ne = null;
-function Eo() {
+function Wo() {
   if (Ne) return Ne;
   const e = document.createElement("canvas");
   e.width = 64, e.height = 64;
   const t = e.getContext("2d");
   return t.fillStyle = "#93c5fd", t.font = "bold 34px system-ui, sans-serif", t.textAlign = "center", t.textBaseline = "middle", t.fillText("zZ", 32, 34), Ne = new r.CanvasTexture(e), Ne;
 }
-let ft = null, Mt = null, pt = null;
-function Oo(e) {
-  if (e === "alert" && ft) return ft;
-  if (e === "lost" && Mt) return Mt;
-  if (e !== "alert" && e !== "lost" && pt) return pt;
+let Mt = null, pt = null, mt = null;
+function Fo(e) {
+  if (e === "alert" && Mt) return Mt;
+  if (e === "lost" && pt) return pt;
+  if (e !== "alert" && e !== "lost" && mt) return mt;
   const t = document.createElement("canvas");
   t.width = 64, t.height = 64;
   const n = t.getContext("2d");
@@ -2581,11 +2581,11 @@ function Oo(e) {
   const o = e === "alert" ? "!" : e === "lost" ? "…" : "?";
   n.strokeText(o, 32, 34), n.fillStyle = e === "alert" ? "#ef4444" : e === "lost" ? "#94a3b8" : "#facc15", n.fillText(o, 32, 34);
   const a = new r.CanvasTexture(t);
-  return e === "alert" ? ft = a : e === "lost" ? Mt = a : pt = a, a;
+  return e === "alert" ? Mt = a : e === "lost" ? pt = a : mt = a, a;
 }
-const Yt = /* @__PURE__ */ new Map();
-function Ea(e) {
-  const t = Yt.get(e);
+const Kt = /* @__PURE__ */ new Map();
+function Fa(e) {
+  const t = Kt.get(e);
   if (t) return t;
   const n = document.createElement("canvas");
   n.width = 64, n.height = 64;
@@ -2609,10 +2609,10 @@ function Ea(e) {
     o.stroke();
   } else e === "ranged" ? (o.lineWidth = 5, o.arc(21, 32, 18, -1.15, 1.15), o.stroke(), o.lineWidth = 2.5, o.beginPath(), o.moveTo(28.4, 15.6), o.lineTo(14, 32), o.lineTo(28.4, 48.4), o.stroke(), o.lineWidth = 4, o.beginPath(), o.moveTo(14, 32), o.lineTo(49, 32), o.moveTo(43, 25.5), o.lineTo(50, 32), o.lineTo(43, 38.5), o.stroke()) : e === "charge" ? (o.font = "900 34px system-ui, sans-serif", o.textAlign = "center", o.textBaseline = "middle", o.fillText("!!", 32, 34)) : e === "pull" ? (o.lineWidth = 5, o.ellipse(25, 32, 9, 6, 0, 0, Math.PI * 2), o.moveTo(48, 32), o.ellipse(39, 32, 9, 6, 0, 0, Math.PI * 2), o.stroke()) : e === "recover" || e === "stunned" ? (o.lineWidth = 4, o.arc(32, 32, 12, 0, Math.PI * 2), o.stroke(), o.beginPath(), o.arc(32, 32, 4.5, 0, Math.PI * 2), o.fill()) : (o.moveTo(18, 22), o.lineTo(28, 32), o.lineTo(18, 42), o.moveTo(32, 22), o.lineTo(42, 32), o.lineTo(32, 42), o.stroke());
   const s = new r.CanvasTexture(n);
-  return Yt.set(e, s), s;
+  return Kt.set(e, s), s;
 }
 let ze = null;
-function Wo() {
+function Ho() {
   if (ze) return ze;
   if (typeof document > "u") return null;
   const e = document.createElement("canvas");
@@ -2622,11 +2622,11 @@ function Wo() {
   const n = t.createRadialGradient(32, 32, 2, 32, 32, 31);
   return n.addColorStop(0, "rgba(3, 5, 10, 0.78)"), n.addColorStop(0.42, "rgba(3, 5, 10, 0.52)"), n.addColorStop(0.74, "rgba(4, 7, 12, 0.18)"), n.addColorStop(1, "rgba(4, 7, 12, 0.0)"), t.fillStyle = n, t.fillRect(0, 0, 64, 64), ze = new r.CanvasTexture(e), ze.needsUpdate = !0, ze;
 }
-const Fo = new r.PlaneGeometry(0.92, 0.92);
+const Vo = new r.PlaneGeometry(0.92, 0.92);
 let Le = null;
-function Ho() {
+function jo() {
   if (Le) return Le;
-  const e = Wo();
+  const e = Ho();
   return Le = new r.MeshBasicMaterial({
     color: 16777215,
     map: e,
@@ -2637,12 +2637,12 @@ function Ho() {
     polygonOffsetFactor: -1
   }), Le.userData.shared = !0, Le;
 }
-const Vo = "torchworn_shade_v3", Ze = /* @__PURE__ */ new WeakMap();
+const $o = "torchworn_shade_v3", Ze = /* @__PURE__ */ new WeakMap();
 let Ue = null;
-function jo() {
+function No() {
   return Ue || (Ue = new r.RingGeometry(0.17, 0.24, 24), Ue.userData.shared = !0), Ue;
 }
-function yn(e, t) {
+function In(e, t) {
   const n = e.userData.shade ?? {}, o = { rim: t.rim ?? n.rim, ao: t.ao ?? n.ao };
   e.userData.shade = o;
   let a = Ze.get(e);
@@ -2682,10 +2682,10 @@ uniform float uRimStrength;
           totalEmissiveRadiance += uRimColor * rimEdge * uRimStrength;
         }`
     );
-  }, e.customProgramCacheKey = () => Vo, e.needsUpdate = !0;
+  }, e.customProgramCacheKey = () => $o, e.needsUpdate = !0;
 }
 function Me(e, t = 10405354, n = 0.34) {
-  return yn(e, { rim: { color: t, strength: n } }), e;
+  return In(e, { rim: { color: t, strength: n } }), e;
 }
 function r0(e) {
   return e.traverse((t) => {
@@ -2694,19 +2694,19 @@ function r0(e) {
     const o = Array.isArray(n.material) ? n.material : [n.material];
     for (const a of o) {
       const s = a;
-      !s.isMeshStandardMaterial || s.userData.noAo || s.userData.shade?.ao && Ze.has(s) || yn(s, { ao: !0 });
+      !s.isMeshStandardMaterial || s.userData.noAo || s.userData.shade?.ao && Ze.has(s) || In(s, { ao: !0 });
     }
   }), e;
 }
 function ie(e = 1) {
-  const t = new r.Mesh(Fo, Ho());
+  const t = new r.Mesh(Vo, jo());
   return t.name = "shadow", t.rotation.x = -Math.PI / 2, t.position.y = 0.022, t.scale.setScalar(e), t.renderOrder = 1, t;
 }
-function Oa(e, t, n, o) {
+function Ha(e, t, n, o) {
   const a = e.quaternion.clone().invert();
   t.position.set(n - e.position.x, 0.03 - e.position.y, o - e.position.z).applyQuaternion(a), t.quaternion.copy(a);
 }
-function $o() {
+function Uo() {
   const e = new r.Shape();
   e.moveTo(-2.5, -2.5), e.lineTo(2.5, -2.5), e.lineTo(2.5, 2.5), e.lineTo(-2.5, 2.5), e.closePath();
   const t = new r.Path();
@@ -2730,12 +2730,12 @@ function k0(e, t = [], n) {
     const l = [];
     for (const M of i) {
       M.updateMatrix();
-      const m = xt(M.geometry);
+      const m = Tt(M.geometry);
       for (const y of Object.keys(m.attributes))
         y !== "position" && y !== "normal" && y !== "uv" && m.deleteAttribute(y);
-      m.attributes.uv || m.setAttribute("uv", new r.BufferAttribute(new Float32Array(m.attributes.position.count * 2), 2)), m.applyMatrix4(M.matrix), c && ln(m, n.boneOf(M)), l.push(m);
+      m.attributes.uv || m.setAttribute("uv", new r.BufferAttribute(new Float32Array(m.attributes.position.count * 2), 2)), m.applyMatrix4(M.matrix), c && wn(m, n.boneOf(M)), l.push(m);
     }
-    const h = It(l, !1);
+    const h = St(l, !1);
     for (const M of l) M.dispose();
     if (!h) continue;
     const w = i.some((M) => M.castShadow);
@@ -2750,11 +2750,11 @@ function k0(e, t = [], n) {
     u.castShadow = w, u.receiveShadow = i.some((M) => M.receiveShadow), u.userData.mergedParts = i.length, e.add(u);
   }
 }
-function Wa(e) {
+function Va(e) {
   return `${e?.head?.templateId ?? ""}:${e?.hands?.templateId ?? ""}:${e?.feet?.templateId ?? ""}`;
 }
-function Fa(e) {
-  const t = e.equipment?.weapon?.templateId ?? "", n = e.equipment?.armor?.tier ?? 1, o = e.equipment?.armor?.glyph ?? "", a = /shield/i.test(t), s = e.heroClass === "warrior" || a || (e.shield ?? 0) > 0, i = e.heroClass === "warrior" || n >= 3, c = e.heroClass === "warrior" || e.heroClass === "rogue" || e.heroClass === "huntress" || n >= 2 || !!o, l = !!e.runRelics?.some((u) => /lantern/i.test(u)), h = [...(e.inventory ?? []).filter((u) => !An.has(u.templateId ?? "")), e.equipment?.trinket, e.equipment?.trinket2].some((u) => /lantern/i.test(u?.templateId ?? "")), w = l || h || e.heroClass === "cleric" || e.torchState === "bright", f = e.torchState !== "doused";
+function ja(e) {
+  const t = e.equipment?.weapon?.templateId ?? "", n = e.equipment?.armor?.tier ?? 1, o = e.equipment?.armor?.glyph ?? "", a = /shield/i.test(t), s = e.heroClass === "warrior" || a || (e.shield ?? 0) > 0, i = e.heroClass === "warrior" || n >= 3, c = e.heroClass === "warrior" || e.heroClass === "rogue" || e.heroClass === "huntress" || n >= 2 || !!o, l = !!e.runRelics?.some((u) => /lantern/i.test(u)), h = [...(e.inventory ?? []).filter((u) => !Rn.has(u.templateId ?? "")), e.equipment?.trinket, e.equipment?.trinket2].some((u) => /lantern/i.test(u?.templateId ?? "")), w = l || h || e.heroClass === "cleric" || e.torchState === "bright", f = e.torchState !== "doused";
   return {
     hasShield: s,
     hasHelm: i,
@@ -2765,8 +2765,8 @@ function Fa(e) {
     subclass: e.subclass
   };
 }
-const No = { warrior: 10367530, mage: 4021440, rogue: 5522844 };
-function Uo(e, t, n) {
+const qo = { warrior: 10367530, mage: 4021440, rogue: 5522844 };
+function Yo(e, t, n) {
   const o = t === "hat_watchman", a = t === "helm_pit" || t === "cap_lamplighter", s = t === "hood_gloam" || t === "veil_ash";
   switch (e) {
     case "warrior":
@@ -2796,7 +2796,7 @@ function Uo(e, t, n) {
       return [d(new P(0.2, 0.019, 8, 20), n.accent, [0, 0.99, -0.12])];
   }
 }
-function Ha(e = "warrior", t, n = 3718648, o) {
+function $a(e = "warrior", t, n = 3718648, o) {
   const a = new r.Group(), s = new r.Group();
   s.rotation.order = "YXZ";
   const i = ie(1);
@@ -2826,7 +2826,7 @@ function Ha(e = "warrior", t, n = 3718648, o) {
     new r.MeshStandardMaterial({ color: l.secondary, roughness: 0.8 }),
     11586792,
     0.24
-  ), m = h >= 2 ? Me(new r.MeshStandardMaterial({ color: No[e] ?? l.primary, roughness: 0.85 }), 12244722, 0.3) : u, y = new r.MeshStandardMaterial({ color: 15122072, roughness: 0.7 }), v = Me(
+  ), m = h >= 2 ? Me(new r.MeshStandardMaterial({ color: qo[e] ?? l.primary, roughness: 0.85 }), 12244722, 0.3) : u, y = new r.MeshStandardMaterial({ color: 15122072, roughness: 0.7 }), v = Me(
     new r.MeshStandardMaterial({ color: 11188162, roughness: 0.48, metalness: 0.72 }),
     13361397,
     0.24
@@ -2887,10 +2887,10 @@ function Ha(e = "warrior", t, n = 3718648, o) {
   Y0.position.set(0, 0.79, 0.125);
   const Te = new r.Mesh(new k(0.022, 0.045, 6), y);
   Te.rotation.x = Math.PI / 2 - 0.2, Te.position.set(0, 0.75, 0.148);
-  const Qe = _("hero_eye", () => new r.MeshBasicMaterial({ color: 1120295 })), et = new r.Mesh(new p(0.02, 8, 6), Qe);
-  et.position.set(-0.052, 0.765, 0.132);
-  const Tt = et.clone();
-  if (Tt.position.x = 0.052, s.add(z, A, E, G, L, V, q, a0, w0, Y0, Te, et, Tt), h >= 2 || e === "warrior") {
+  const et = _("hero_eye", () => new r.MeshBasicMaterial({ color: 1120295 })), tt = new r.Mesh(new p(0.02, 8, 6), et);
+  tt.position.set(-0.052, 0.765, 0.132);
+  const Gt = tt.clone();
+  if (Gt.position.x = 0.052, s.add(z, A, E, G, L, V, q, a0, w0, Y0, Te, tt, Gt), h >= 2 || e === "warrior") {
     const B = new p(0.105 + (h - 1) * 8e-3, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65), O = new r.Mesh(B, h >= 3 || e === "warrior" ? v : u);
     O.scale.set(1.08, 0.85, 1.05), O.position.set(-T - 0.035, 0.57, 0), O.rotation.z = 0.25;
     const H = O.clone();
@@ -2914,34 +2914,34 @@ function Ha(e = "warrior", t, n = 3718648, o) {
   }
   const u0 = new r.Group();
   u0.position.set(T + 0.09, 0.46, 0.06);
-  const tt = new r.Mesh(new I(0.052, 0.046, 0.16, 10), u);
-  tt.position.set(-0.02, 0.02, -0.02), tt.rotation.z = -0.18;
-  const nt = new r.Mesh(new I(0.048, 0.044, 0.036, 10), W);
-  nt.position.set(-8e-3, -0.025, 8e-3), nt.rotation.x = 0.35;
+  const nt = new r.Mesh(new I(0.052, 0.046, 0.16, 10), u);
+  nt.position.set(-0.02, 0.02, -0.02), nt.rotation.z = -0.18;
+  const ot = new r.Mesh(new I(0.048, 0.044, 0.036, 10), W);
+  ot.position.set(-8e-3, -0.025, 8e-3), ot.rotation.x = 0.35;
   const He = new r.Mesh(new p(0.048, 10, 8), W);
   He.scale.set(0.92, 1.1, 1.15), He.position.set(0, -0.05, 0.03);
-  const ot = new r.Object3D();
-  ot.name = "handTip", ot.position.set(0, 0.04, 0.24), u0.add(tt, nt, He, ot), s.add(u0);
-  const X0 = t?.weapon?.templateId ?? "", ge = t?.weapon?.level ?? 0, xn = t?.armor?.level ?? 0, bn = ge >= 3 ? new r.MeshStandardMaterial({ color: 16707722, emissive: 16096779, emissiveIntensity: 0.75, metalness: 0.85, roughness: 0.2 }) : v;
+  const at = new r.Object3D();
+  at.name = "handTip", at.position.set(0, 0.04, 0.24), u0.add(nt, ot, He, at), s.add(u0);
+  const X0 = t?.weapon?.templateId ?? "", ge = t?.weapon?.level ?? 0, Tn = t?.armor?.level ?? 0, kn = ge >= 3 ? new r.MeshStandardMaterial({ color: 16707722, emissive: 16096779, emissiveIntensity: 0.75, metalness: 0.85, roughness: 0.2 }) : v;
   if (X0) {
-    const B = on(X0), O = Oe({ templateId: X0, level: ge });
+    const B = sn(X0), O = Oe({ templateId: X0, level: ge });
     O.position.set(0, -0.03, 0.045), O.rotation.x = B === "staff" || B === "spear" || B === "glaive" ? 0.32 : B === "dagger" ? 0.78 : 0.55, u0.add(O);
   }
-  const at = (B) => new r.MeshStandardMaterial({ color: B.color ?? 10129284, roughness: yt.has(B.templateId) ? 0.42 : 0.78, metalness: yt.has(B.templateId) ? 0.6 : 0.08 }), ke = t?.head, ye = ke ? an(ke.templateId, at(ke)) : null, st = !!ye && ke.templateId !== "mask_court", K0 = (...B) => st ? [] : B;
+  const st = (B) => new r.MeshStandardMaterial({ color: B.color ?? 10129284, roughness: vt.has(B.templateId) ? 0.42 : 0.78, metalness: vt.has(B.templateId) ? 0.6 : 0.08 }), ke = t?.head, ye = ke ? rn(ke.templateId, st(ke)) : null, rt = !!ye && ke.templateId !== "mask_court", K0 = (...B) => rt ? [] : B;
   if (ye && (ye.name = "wornHead", ye.position.set(0, 0.765, 0), s.add(ye)), t?.hands) {
-    const B = at(t.hands), O = mt(t.hands.templateId, B);
+    const B = st(t.hands), O = gt(t.hands.templateId, B);
     O.name = "wornGlove", O.position.copy(q0.position), O.rotation.x = -0.15, q.add(O);
-    const H = mt(t.hands.templateId, B);
+    const H = gt(t.hands.templateId, B);
     H.name = "wornGlove", H.position.copy(He.position), u0.add(H);
   }
   if (t?.feet) {
-    const B = at(t.feet);
+    const B = st(t.feet);
     for (const O of [z, A]) {
-      const H = sn(t.feet.templateId, B);
+      const H = cn(t.feet.templateId, B);
       H.name = "wornBoot", H.position.set(0, -0.155, 0), O.add(H);
     }
   }
-  const Tn = T * 1.08 + 0.034;
+  const Gn = T * 1.08 + 0.034;
   if (h >= 2) {
     const B = d(j([[T * 1.06, 0.575], [T * 0.98, 0.625], [0.1, 0.672]], 18), m, [0, 0, 0], void 0, [1.1, 1, 0.98]);
     if (s.add(B), e !== "warrior") {
@@ -2949,7 +2949,7 @@ function Ha(e = "warrior", t, n = 3718648, o) {
       s.add(O, ...e === "mage" ? [] : [H]);
     }
   }
-  ye && st && s.add(...Uo(e, ke.templateId, { cloth: m, trim: R, accent: S }));
+  ye && rt && s.add(...Yo(e, ke.templateId, { cloth: m, trim: R, accent: S }));
   let d0;
   if (e === "warrior") {
     const B = new r.Mesh(new p(0.178, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.68), v);
@@ -2974,7 +2974,7 @@ function Ha(e = "warrior", t, n = 3718648, o) {
       Q0.position.set(0, -0.03, 0);
       const v0 = new r.Mesh(new g(0.19, 0.032, 0.045), R);
       v0.position.set(0, 0.035, 0);
-      const M0 = new r.Mesh(new I(8e-3, 0.042, 0.5, 4), bn);
+      const M0 = new r.Mesh(new I(8e-3, 0.042, 0.5, 4), kn);
       M0.scale.set(1.2, 1, 0.38), M0.position.set(0, 0.29, 0), O0.add(ce, Q0, v0, M0), u0.add(O0);
     }
     d0 = new r.Group(), d0.position.set(-0.31, 0.42, 0.2), d0.rotation.set(-0.32, -0.54, -0.14);
@@ -3055,14 +3055,14 @@ function Ha(e = "warrior", t, n = 3718648, o) {
       M0.position.set(0, 0.46, 0);
       const S0 = new r.Mesh(new g(0.018, 0.14, 0.018), B);
       S0.position.set(-0.055, 0.54, 0), S0.rotation.z = 0.26;
-      const it = S0.clone();
-      it.position.x = 0.055, it.rotation.z = -0.26;
-      const kt = new r.Mesh(new r.OctahedronGeometry(0.092, 0), S);
-      kt.position.set(0, 0.57, 0);
-      const ct = new r.Mesh(new P(0.125, 0.014, 6, 14), B);
-      ct.position.set(0, 0.57, 0), ct.rotation.x = 0.65;
-      const dt = new r.Object3D();
-      dt.name = "projectileTip", dt.position.set(0, 0.62, 0), u0.add(v0, M0, S0, it, kt, ct, dt);
+      const ct = S0.clone();
+      ct.position.x = 0.055, ct.rotation.z = -0.26;
+      const At = new r.Mesh(new r.OctahedronGeometry(0.092, 0), S);
+      At.position.set(0, 0.57, 0);
+      const dt = new r.Mesh(new P(0.125, 0.014, 6, 14), B);
+      dt.position.set(0, 0.57, 0), dt.rotation.x = 0.65;
+      const lt = new r.Object3D();
+      lt.name = "projectileTip", lt.position.set(0, 0.62, 0), u0.add(v0, M0, S0, ct, At, dt, lt);
     }
     s.add(
       ...K0(U, K, Z, Y, s0),
@@ -3110,7 +3110,7 @@ function Ha(e = "warrior", t, n = 3718648, o) {
     for (let l0 = 0; l0 < 4; l0++) Z.add(b(K, Y[l0], Y[l0 + 1], l0 === 0 || l0 === 3 ? 0.012 : 0.02, 0.02));
     for (const l0 of [Y[0], Y[4]]) Z.add(d(new p(0.016, 8, 6), S, l0));
     const s0 = new r.Mesh(new I(0.026, 0.026, 0.09, 12), W);
-    Z.add(s0), k0(Z), Z.add(Lo(Y[0], Y[4]));
+    Z.add(s0), k0(Z), Z.add(Eo(Y[0], Y[4]));
     const i0 = new r.Object3D();
     i0.name = "projectileTip", i0.position.set(0, 0, 0.08), Z.add(i0);
     const Z0 = new r.Mesh(new I(0.058, 0.048, 0.36, 10), M);
@@ -3147,7 +3147,7 @@ function Ha(e = "warrior", t, n = 3718648, o) {
     const H = new r.Mesh(new P(0.17, 0.016, 8, 18), S);
     H.position.set(0, 0.92, -0.11);
     const U = new r.Mesh(new g(0.1, 0.4, 0.028), M);
-    U.position.set(0, 0.38, h >= 2 ? Tn + 0.012 : T * 0.86);
+    U.position.set(0, 0.38, h >= 2 ? Gn + 0.012 : T * 0.86);
     const K = new r.Mesh(new g(0.15, 0.21, 0.055), M);
     K.position.set(-0.26, 0.44, 0.12);
     const Z = new r.Mesh(new g(0.03, 0.05, 0.065), R);
@@ -3158,7 +3158,7 @@ function Ha(e = "warrior", t, n = 3718648, o) {
     s.add(...K0(B, O, H), U, K, Z);
   }
   let Ge;
-  (ge >= 3 || xn >= 3) && (Ge = Ee("upgrade", 15253865, 0.46, 0.55), Ge.rotation.x = -Math.PI / 2, Ge.position.y = 0.055, a.add(Ge));
+  (ge >= 3 || Tn >= 3) && (Ge = Ee("upgrade", 15253865, 0.46, 0.55), Ge.rotation.x = -Math.PI / 2, Ge.position.y = 0.055, a.add(Ge));
   const Ae = new r.Mesh(
     new p(0.56, 20, 16),
     new r.ShaderMaterial({
@@ -3225,7 +3225,7 @@ function Ha(e = "warrior", t, n = 3718648, o) {
     const H = new r.Mesh(new p(0.055, 8, 6), R);
     H.position.z = 0.025, d0.add(B, O, H), s.add(d0);
   }
-  if (V0.hasHelm && !st && e !== "warrior" && e !== "mage" && e !== "rogue" && e !== "huntress") {
+  if (V0.hasHelm && !rt && e !== "warrior" && e !== "mage" && e !== "rogue" && e !== "huntress") {
     const B = new r.Mesh(new p(0.172, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), v);
     B.name = "equippedHelm", B.position.set(0, 0.78, 0);
     const O = new r.Mesh(new P(0.165, 0.014, 6, 14), R);
@@ -3238,7 +3238,7 @@ function Ha(e = "warrior", t, n = 3718648, o) {
   if (V0.hasLantern) {
     const B = new r.Group();
     B.name = "offhandLantern", B.position.set(-0.02, -0.27, 0.12);
-    const O = o0("lantern_brass", "metal", 11831870, { roughness: 0.38, metalness: 0.78 }), H = At(V0.subclass), U = H ? new r.Color(H.lanternHue).getHex() : 16096779, K = new r.MeshStandardMaterial({
+    const O = o0("lantern_brass", "metal", 11831870, { roughness: 0.38, metalness: 0.78 }), H = Rt(V0.subclass), U = H ? new r.Color(H.lanternHue).getHex() : 16096779, K = new r.MeshStandardMaterial({
       color: V0.lanternLit ? H ? new r.Color(H.lanternHue).getHex() : 16707722 : 4674921,
       emissive: V0.lanternLit ? U : 0,
       emissiveIntensity: V0.lanternLit ? 1.25 : 0,
@@ -3248,12 +3248,12 @@ function Ha(e = "warrior", t, n = 3718648, o) {
     const Y = new r.Mesh(new I(0.032, 0.032, 0.075, 6), K), s0 = new r.Mesh(new I(0.038, 0.04, 0.02, 6), O);
     s0.position.y = -0.045, B.add(Z, Y, s0), q.add(B);
   }
-  const rt = At(V0.subclass);
-  if (rt) {
-    const B = new r.Color(rt.auraColor).getHex(), O = new r.MeshStandardMaterial({
+  const it = Rt(V0.subclass);
+  if (it) {
+    const B = new r.Color(it.auraColor).getHex(), O = new r.MeshStandardMaterial({
       color: B,
       emissive: B,
-      emissiveIntensity: rt.emissiveIntensity,
+      emissiveIntensity: it.emissiveIntensity,
       roughness: 0.35,
       metalness: 0.45
     });
@@ -3267,7 +3267,7 @@ function Ha(e = "warrior", t, n = 3718648, o) {
     );
     H.rotation.x = Math.PI / 2, H.position.y = 0.04, a.add(H);
   }
-  return k0(s, [z, A, u0, d0]), Mn(s, [z, A, u0, d0]), r0(a), _t(a), {
+  return k0(s, [z, A, u0, d0]), mn(s, [z, A, u0, d0]), r0(a), bt(a), {
     root: a,
     body: s,
     shadow: i,
@@ -3283,14 +3283,14 @@ function Ha(e = "warrior", t, n = 3718648, o) {
     kind: e
   };
 }
-const Xt = /* @__PURE__ */ new Map(), vn = 3718648, qo = 15680580, Yo = 3800852;
-function Xo(e) {
-  return e.isAlly ? { color: vn, visible: !0 } : { color: e.isBoss ? Yo : qo, visible: e.hp < e.maxHp || !!e.isBoss };
+const Zt = /* @__PURE__ */ new Map(), Pn = 3718648, Xo = 15680580, Ko = 3800852;
+function Zo(e) {
+  return e.isAlly ? { color: Pn, visible: !0 } : { color: e.isBoss ? Ko : Xo, visible: e.hp < e.maxHp || !!e.isBoss };
 }
-const bt = (e) => `${e.kind}|${e.color}|${e.accentColor}`;
-function Ko(e) {
-  const t = bt(e);
-  let n = Xt.get(t);
+const kt = (e) => `${e.kind}|${e.color}|${e.accentColor}`;
+function Jo(e) {
+  const t = kt(e);
+  let n = Zt.get(t);
   return n || (n = {
     main: Me(
       new r.MeshStandardMaterial({
@@ -3313,30 +3313,30 @@ function Ko(e) {
       11850480,
       0.24
     )
-  }, n.main.userData.shared = !0, n.accent.userData.shared = !0, Xt.set(t, n)), n;
+  }, n.main.userData.shared = !0, n.accent.userData.shared = !0, Zt.set(t, n)), n;
 }
-const ae = /* @__PURE__ */ new Map(), Zo = /* @__PURE__ */ new Set(["mimic"]), Va = (e) => ae.has(bt(e)) || Zo.has(e.kind), ja = (e) => void In(e), Jo = 24;
-function In(e) {
-  const t = bt(e);
+const ae = /* @__PURE__ */ new Map(), Qo = /* @__PURE__ */ new Set(["mimic"]), Na = (e) => ae.has(kt(e)) || Qo.has(e.kind), Ua = (e) => void Sn(e), ea = 24;
+function Sn(e) {
+  const t = kt(e);
   let n = ae.get(t);
   if (!n) {
-    const { main: o, accent: a } = Ko(e);
-    if (n = ea(e, o, a), Object.keys(n.body.userData).length > 0) return n;
+    const { main: o, accent: a } = Jo(e);
+    if (n = na(e, o, a), Object.keys(n.body.userData).length > 0) return n;
     n.body.traverse((s) => {
       const i = s.geometry;
       i && (i.userData.shared = !0);
     });
   }
-  if (ae.delete(t), ae.set(t, n), ae.size > Jo) {
+  if (ae.delete(t), ae.set(t, n), ae.size > ea) {
     const o = ae.keys().next().value;
     ae.get(o).body.traverse((a) => {
       const s = a.geometry;
       s && (s.userData.shared = !1, s.dispose());
     }), ae.delete(o);
   }
-  return Qo(n);
+  return ta(n);
 }
-function Qo({ body: e, rig: t, top: n }) {
+function ta({ body: e, rig: t, top: n }) {
   const o = new r.Group();
   o.rotation.order = e.rotation.order;
   const a = t.copy();
@@ -3353,11 +3353,11 @@ function Qo({ body: e, rig: t, top: n }) {
   }
   return { body: o, rig: a, top: n };
 }
-function ea(e, t, n) {
+function na(e, t, n) {
   const o = new r.Group();
   o.rotation.order = "YXZ";
-  const a = new St();
-  if (!ho({ body: o, main: t, accent: n, enemy: e, rig: a })) if (e.kind === "rat" || e.kind === "albino_rat" || e.kind === "fetid_rat") {
+  const a = new xt();
+  if (!uo({ body: o, main: t, accent: n, enemy: e, rig: a })) if (e.kind === "rat" || e.kind === "albino_rat" || e.kind === "fetid_rat") {
     const i = _(`rat_dark_${e.kind}`, () => new r.MeshStandardMaterial({
       color: new r.Color(e.color).multiplyScalar(0.76),
       roughness: 0.88
@@ -3494,14 +3494,14 @@ function ea(e, t, n) {
     c.position.set(0, 0.32, 0.12), o.add(i, c);
   }
   const s = new r.Box3().setFromObject(o).max.y;
-  return a.used && o.add(a.bones[0]), k0(o, [], a), Object.keys(o.userData).length === 0 && _t(r0(o), a.used ? (i, c) => a.skin(i, c) : void 0), { body: o, rig: a, top: s };
+  return a.used && o.add(a.bones[0]), k0(o, [], a), Object.keys(o.userData).length === 0 && bt(r0(o), a.used ? (i, c) => a.skin(i, c) : void 0), { body: o, rig: a, top: s };
 }
-function $a(e) {
+function qa(e) {
   const t = new r.Group(), n = ie(e.isBoss ? 1.55 : 0.85);
   t.add(n);
-  const o = e.kind === "brimstone_warden" ? $o() : void 0;
+  const o = e.kind === "brimstone_warden" ? Uo() : void 0;
   o && t.add(o);
-  const { body: a, rig: s, top: i } = In(e);
+  const { body: a, rig: s, top: i } = Sn(e);
   t.add(a), a.scale.setScalar(e.scale);
   const c = i * e.scale, l = e.isBoss ? 1.45 : Math.min(1.05, Math.max(0.55, (Number.isFinite(c) ? c : 1) + 0.18));
   t.userData.overheadY = l;
@@ -3514,7 +3514,7 @@ function $a(e) {
   w.position.set(0, l, 0);
   const f = new r.Mesh(
     new r.PlaneGeometry(0.58, 0.055),
-    new r.MeshBasicMaterial({ color: Xo(e).color, side: r.DoubleSide })
+    new r.MeshBasicMaterial({ color: Zo(e).color, side: r.DoubleSide })
   );
   if (f.position.set(0, 0, 4e-3), w.add(f), e.isBoss) {
     const W = new r.MeshBasicMaterial({ color: 16436245, side: r.DoubleSide }), R = new r.CircleGeometry(0.075, 4);
@@ -3536,7 +3536,7 @@ function $a(e) {
       const q = new r.Mesh(R, G), e0 = V % 2 * Math.PI + (V > 1 ? Math.PI / 2 : 0);
       q.position.set(Math.cos(e0) * 0.62 * e.scale, V > 1 ? 0.12 : 0, Math.sin(e0) * 0.62 * e.scale), q.scale.set(0.7, 1.7, 0.7), q.visible = !1, m.add(q);
     }
-    m.position.y = 0.72 * e.scale, t.add(m), y = Ln(e.kind, W.getHex(), e.scale), t.add(y), u = new r.Mesh(
+    m.position.y = 0.72 * e.scale, t.add(m), y = En(e.kind, W.getHex(), e.scale), t.add(y), u = new r.Mesh(
       new r.RingGeometry(2.15, 2.45, 32),
       new r.MeshBasicMaterial({
         color: 3800852,
@@ -3554,11 +3554,11 @@ function $a(e) {
   const S = Ee("status", 16347926, 0.4, 0.78);
   S.rotation.x = -Math.PI / 2, S.position.y = 0.62, S.visible = !1, t.add(S);
   const x = new r.Sprite(
-    new r.SpriteMaterial({ map: Eo(), transparent: !0, opacity: 0.88, depthTest: !1, toneMapped: !1 })
+    new r.SpriteMaterial({ map: Wo(), transparent: !0, opacity: 0.88, depthTest: !1, toneMapped: !1 })
   );
   x.position.set(0.22, e.isBoss ? 1.5 : l, 0), x.scale.set(0.38, 0.38, 1), x.visible = e.aiState === "sleeping", t.add(x);
   const C = new r.Sprite(
-    new r.SpriteMaterial({ map: Oo("alert"), transparent: !0, opacity: 0.95, depthTest: !1, toneMapped: !1 })
+    new r.SpriteMaterial({ map: Fo("alert"), transparent: !0, opacity: 0.95, depthTest: !1, toneMapped: !1 })
   );
   C.position.set(0, (e.isBoss ? 1.5 : l) + 0.56, 0), C.scale.set(0.42, 0.42, 1), C.visible = !1, t.add(C);
   const z = new r.Sprite(
@@ -3567,7 +3567,7 @@ function $a(e) {
   );
   z.position.set(0, (e.isBoss ? 1.5 : l) + 0.24, 0), z.scale.set(0.36, 0.36, 1), z.visible = !1, z.renderOrder = 12, t.add(z);
   const A = Math.max(Number.isFinite(c) ? c + 0.09 : l - 0.04, l - 0.06), T = new r.Mesh(
-    jo(),
+    No(),
     new r.MeshBasicMaterial({
       color: 16347926,
       transparent: !0,
@@ -3578,7 +3578,7 @@ function $a(e) {
     })
   );
   T.rotation.x = -Math.PI / 2, T.position.set(0, A, 0), T.renderOrder = 11, T.visible = !1, t.add(T);
-  const E = Ee("ally", vn, 0.52, 0.95);
+  const E = Ee("ally", Pn, 0.52, 0.95);
   return E.rotation.x = -Math.PI / 2, E.position.y = 0.052, E.visible = !!e.isAlly, t.add(E), r0(t), {
     root: t,
     body: a,
@@ -3607,14 +3607,14 @@ function $a(e) {
     kind: e.kind
   };
 }
-const yt = /* @__PURE__ */ new Set(["helm_diver", "hat_watchman", "circlet_rodwright", "artifact_plumb_bob", "artifact_still_head", "artifact_coilspring"]);
-function Na(e, t) {
+const vt = /* @__PURE__ */ new Set(["helm_diver", "hat_watchman", "circlet_rodwright", "artifact_plumb_bob", "artifact_still_head", "artifact_coilspring"]);
+function Ya(e, t) {
   const n = new r.Group(), o = new r.Color(t), a = e.templateId.startsWith("artifact_") || e.templateId === "amulet_of_yendor", s = a || e.level > 0 || e.category === "key", i = new r.MeshStandardMaterial({
     color: o,
     emissive: o,
     emissiveIntensity: a ? 0.45 : s ? 0.16 : 0.06,
     roughness: e.category === "potion" ? 0.22 : 0.42,
-    metalness: e.category === "weapon" || e.category === "gold" || e.category === "key" || e.category === "armor" || yt.has(e.templateId) ? 0.65 : 0.12
+    metalness: e.category === "weapon" || e.category === "gold" || e.category === "key" || e.category === "armor" || vt.has(e.templateId) ? 0.65 : 0.12
   });
   if (e.templateId === "amulet_of_yendor") {
     const h = new r.Mesh(new r.OctahedronGeometry(0.22, 0), new r.MeshStandardMaterial({
@@ -3628,7 +3628,7 @@ function Na(e, t) {
     const w = new r.Mesh(new P(0.26, 0.03, 8, 18), i);
     return w.position.y = 0.34, n.add(h, w), n;
   }
-  const c = Jn(e.templateId, e.category, i) ?? Kn(e.templateId, i) ?? Xn(e.templateId, i) ?? Yn(e.templateId, i) ?? (a ? Un(e.templateId, i) : null);
+  const c = eo(e.templateId, e.category, i) ?? Jn(e.templateId, i) ?? Zn(e.templateId, i) ?? Kn(e.templateId, i) ?? (a ? Yn(e.templateId, i) : null);
   if (c)
     n.add(c);
   else if (e.category === "potion") {
@@ -3682,7 +3682,7 @@ function Na(e, t) {
     });
     h.rotation.z = 0.58, h.position.y = 0.16, n.add(h);
   } else if (e.category === "armor")
-    n.add(Nn(e.tier ?? 1, i));
+    n.add(qn(e.tier ?? 1, i));
   else if (e.category === "fuel") {
     const h = _("fuel_clay", () => new r.MeshStandardMaterial({ color: 8145450, roughness: 0.85 })), w = _("fuel_oil", () => new r.MeshStandardMaterial({ color: 16096779, emissive: 11817737, emissiveIntensity: 0.6, roughness: 0.4 })), f = new r.Mesh(new p(0.11, 10, 8), h);
     f.scale.set(1, 0.9, 1), f.position.y = 0.1;
@@ -3724,9 +3724,9 @@ function Na(e, t) {
     const h = new r.Mesh(
       new I(0.05, 0.14, 1.65, 8, 1, !0),
       new r.MeshBasicMaterial({
-        color: Gt(e.templateId)?.color ?? 16707722,
+        color: Ct(e.templateId)?.color ?? 16707722,
         transparent: !0,
-        opacity: Gt(e.templateId) ? 0.14 : 0.22,
+        opacity: Ct(e.templateId) ? 0.14 : 0.22,
         side: r.DoubleSide,
         depthWrite: !1
       })
@@ -3736,15 +3736,15 @@ function Na(e, t) {
   return n;
 }
 let De = null;
-function Pn() {
+function _n() {
   if (De) return De;
   const e = document.createElement("canvas");
   e.width = 64, e.height = 64;
   const t = e.getContext("2d"), n = t.createRadialGradient(32, 32, 4, 32, 32, 30);
   return n.addColorStop(0, "rgba(132, 238, 72, 0.72)"), n.addColorStop(0.45, "rgba(74, 200, 62, 0.42)"), n.addColorStop(0.78, "rgba(34, 130, 48, 0.14)"), n.addColorStop(1, "rgba(20, 80, 30, 0)"), t.fillStyle = n, t.fillRect(0, 0, 64, 64), De = new r.CanvasTexture(e), De.needsUpdate = !0, De;
 }
-function Ua(e = 0, t = 3, n = !1) {
-  const o = new r.Group(), a = Pn();
+function Xa(e = 0, t = 3, n = !1) {
+  const o = new r.Group(), a = _n();
   for (let s = 0; s < 3; s++) {
     const i = e * 1.37 + s * 2.1, c = Math.sin(i) * 0.34, l = Math.cos(i * 1.3) * 0.34, h = 0.32 + s * 0.14 + Math.sin(i * 0.7) * 0.06, w = 1.05 + s % 2 * 0.28 + Math.abs(Math.cos(i)) * 0.18, f = new r.SpriteMaterial({
       map: a,
@@ -3757,8 +3757,8 @@ function Ua(e = 0, t = 3, n = !1) {
   }
   return o.userData.poisonSwirl = e, o;
 }
-function qa(e = 0, t = 3) {
-  const n = new r.Group(), o = Pn();
+function Ka(e = 0, t = 3) {
+  const n = new r.Group(), o = _n();
   for (let a = 0; a < 3; a++) {
     const s = e * 1.61 + a * 2.1, i = Math.sin(s) * 0.32, c = Math.cos(s * 1.2) * 0.32, l = 0.42 + a * 0.18 + Math.sin(s * 0.8) * 0.06, h = 1.15 + a % 2 * 0.25 + Math.abs(Math.cos(s)) * 0.15, w = new r.SpriteMaterial({
       map: o,
@@ -3771,9 +3771,9 @@ function qa(e = 0, t = 3) {
   }
   return n.userData.poisonSwirl = e, n;
 }
-const Kt = /* @__PURE__ */ new Map();
+const Jt = /* @__PURE__ */ new Map();
 let qe = null;
-function Ya(e = 0, t = !1) {
+function Za(e = 0, t = !1) {
   if (!qe) {
     const s = new r.BoxGeometry(1, 0.05, 1), i = [];
     for (let l = 0; l < 4; l++) {
@@ -3788,8 +3788,8 @@ function Ya(e = 0, t = !1) {
     c.setAttribute("position", new r.Float32BufferAttribute(i, 3)), c.computeVertexNormals(), s.userData.shared = c.userData.shared = !0, qe = { slab: s, cracks: c };
   }
   const n = (s, i) => {
-    let c = Kt.get(s);
-    return c || (c = i(), c.userData.shared = !0, Kt.set(s, c)), c;
+    let c = Jt.get(s);
+    return c || (c = i(), c.userData.shared = !0, Jt.set(s, c)), c;
   }, o = new r.Group(), a = new r.Mesh(qe.slab, n("slab", () => new r.MeshStandardMaterial({
     color: 9421800,
     emissive: 1787232,
@@ -3805,7 +3805,7 @@ function Ya(e = 0, t = !1) {
   }
   return o;
 }
-function Xa(e = 0, t = 10) {
+function Ja(e = 0, t = 10) {
   const n = new r.Group(), o = new r.MeshStandardMaterial({
     color: 1841431,
     emissive: 2696484,
@@ -3827,7 +3827,7 @@ function Xa(e = 0, t = 10) {
   }
   return n;
 }
-function Ka(e = 0, t = 8) {
+function Qa(e = 0, t = 8) {
   const n = new r.Group(), o = new r.Mesh(
     new r.CylinderGeometry(0.035, 0.045, 0.34, 6),
     new r.MeshStandardMaterial({ color: 6044193, roughness: 0.9 })
@@ -3839,14 +3839,14 @@ function Ka(e = 0, t = 8) {
   );
   return a.position.set(0.08, 0.14, 0), n.add(a), n;
 }
-function Za(e = !1) {
+function es(e = !1) {
   const t = new r.Group(), n = (a, s, i) => {
     const c = new r.Mesh(a, s);
     return c.position.y = i, t.add(c), c;
   }, o = e ? 0.1 : 0.22;
   return n(new r.CylinderGeometry(0.13, 0.1, 0.03, 18), new r.MeshStandardMaterial({ color: 9080726, roughness: 0.45, metalness: 0.7 }), 0.02), n(new r.CylinderGeometry(0.055, 0.068, o, 14), new r.MeshStandardMaterial({ color: 15984324, roughness: 0.6, emissive: 7031324, emissiveIntensity: 0.35 }), 0.03 + o / 2), n(new r.ConeGeometry(0.026, 0.1, 10), new r.MeshBasicMaterial({ color: 16767370 }), o + 0.1), t;
 }
-function Ja(e) {
+function ts(e) {
   const t = new r.Group(), n = new r.MeshBasicMaterial({ color: 12104959, transparent: !0, opacity: 0.75, depthWrite: !1, side: r.DoubleSide, fog: !1 }), o = (a, s = 0, i = 0, c = 0) => {
     const l = new r.Mesh(a, n);
     l.rotation.set(-Math.PI / 2, 0, c), l.position.set(s, 0, i), t.add(l);
@@ -3856,7 +3856,7 @@ function Ja(e) {
   return t;
 }
 let $0 = null;
-function Qa() {
+function ns() {
   if ($0) return $0;
   const e = 128, t = new Uint8Array(e * e * 4);
   for (let n = 0; n < e; n++) for (let o = 0; o < e; o++) {
@@ -3865,14 +3865,14 @@ function Qa() {
   }
   return $0 = new r.DataTexture(t, e, e, r.RGBAFormat), $0.colorSpace = r.SRGBColorSpace, $0.magFilter = $0.minFilter = r.LinearFilter, $0.userData.shared = !0, $0.needsUpdate = !0, $0;
 }
-const Zt = {
+const Qt = {
   sewers: { riser: 4937310, tread: 7108480, worn: 8884890, frame: 4147793, trim: 5079642, trimMetal: 0, rough: 0.8 },
   prison: { riser: 5133920, tread: 7173762, worn: 9147552, frame: 3949388, trim: 5923440, trimMetal: 0.55, rough: 0.86 },
   caves: { riser: 5064278, tread: 6972022, worn: 8748178, frame: 4011845, trim: 8150960, trimMetal: 0.1, rough: 0.9 },
   metropolis: { riser: 8022613, tread: 10259056, worn: 12035466, frame: 6115650, trim: 13214282, trimMetal: 0.6, rough: 0.7 },
   halls: { riser: 4862006, tread: 6768205, worn: 8413290, frame: 3810602, trim: 14208440, trimMetal: 0, rough: 0.88 }
 };
-function es(e) {
+function os(e) {
   e.traverse((t) => {
     const n = t.material;
     if (!n || !n.emissive || n.emissiveIntensity <= 0 || n.emissive.getHex() === 0) return;
@@ -3880,16 +3880,16 @@ function es(e) {
     o.userData.shared = !1, o.emissive = new r.Color(14427686), o.color = new r.Color(8330525), n.userData.shared || n.dispose(), t.material = o;
   });
 }
-const Sn = { inner: 0.44, steps: 6, run: 0.88 / 6, drop: 0.075, pit: -0.72 };
-function ts(e) {
-  const { inner: t, run: n, drop: o, steps: a } = Sn;
+const xn = { inner: 0.44, steps: 6, run: 0.88 / 6, drop: 0.075, pit: -0.72 };
+function as(e) {
+  const { inner: t, run: n, drop: o, steps: a } = xn;
   return e >= t ? 0 : -(Math.min(a - 1, Math.max(0, Math.floor((t - e) / n))) + 1) * o;
 }
-function ns(e, t = "sewers") {
-  return gn(`stairs:${t}:${e}`, () => ta(e, t));
+function ss(e, t = "sewers") {
+  return vn(`stairs:${t}:${e}`, () => oa(e, t));
 }
-function ta(e, t) {
-  const n = Zt[t] ?? Zt.sewers, o = new r.Group(), a = `stairs:${t}`, s = (R, G, L, V = 0) => _(`${a}:${R}`, () => new r.MeshStandardMaterial({ color: G, roughness: L, metalness: V })), i = s("riser", n.riser, n.rough), c = s("tread", n.tread, n.rough - 0.04), l = s("worn", n.worn, n.rough - 0.16), h = s("frame", n.frame, n.rough + 0.04), w = s("trim", n.trim, 0.5, n.trimMetal), f = _(`stairs:glow:${e}`, () => new r.MeshStandardMaterial({
+function oa(e, t) {
+  const n = Qt[t] ?? Qt.sewers, o = new r.Group(), a = `stairs:${t}`, s = (R, G, L, V = 0) => _(`${a}:${R}`, () => new r.MeshStandardMaterial({ color: G, roughness: L, metalness: V })), i = s("riser", n.riser, n.rough), c = s("tread", n.tread, n.rough - 0.04), l = s("worn", n.worn, n.rough - 0.16), h = s("frame", n.frame, n.rough + 0.04), w = s("trim", n.trim, 0.5, n.trimMetal), f = _(`stairs:glow:${e}`, () => new r.MeshStandardMaterial({
     color: e ? 3718648 : 16498468,
     emissive: e ? 165063 : 11817737,
     emissiveIntensity: 0.65,
@@ -3901,13 +3901,13 @@ function ta(e, t) {
     return Q.position.set(L, V, q), Q.castShadow = e0, Q.receiveShadow = !0, o.add(Q), Q;
   };
   if (e) {
-    const { inner: R, run: G, drop: L, steps: V, pit: q } = Sn, e0 = 0.5, Q = e0 - R, y0 = R * 2;
+    const { inner: R, run: G, drop: L, steps: V, pit: q } = xn, e0 = 0.5, Q = e0 - R, y0 = R * 2;
     for (const a0 of [-1, 1]) u(new g(Q, -q, 1), h, a0 * (e0 - Q / 2), q / 2, 0);
     for (const a0 of [-1, 1]) u(new g(y0, -q, Q), h, 0, q / 2, a0 * (e0 - Q / 2));
     for (let a0 = 0; a0 < V; a0++) {
       const w0 = -(a0 + 1) * L, Y0 = R - G * (a0 + 0.5);
       u(new g(y0, w0 - q, G), i, 0, (w0 + q) / 2, Y0), u(new g(y0 * 0.56, 0.02, G + 6e-3), l, 0, w0 - 8e-3, Y0 + 3e-3);
-      for (const Qe of [-1, 1]) u(new g(y0 * 0.22, 0.024, G + 6e-3), c, Qe * y0 * 0.39, w0 - 0.01, Y0 + 3e-3);
+      for (const et of [-1, 1]) u(new g(y0 * 0.22, 0.024, G + 6e-3), c, et * y0 * 0.39, w0 - 0.01, Y0 + 3e-3);
       const Te = u(new I(0.012, 0.012, y0 * 0.98, 8), c, 0, w0 - 0.012, Y0 + G / 2);
       Te.rotation.z = Math.PI / 2;
     }
@@ -3958,18 +3958,18 @@ function ta(e, t) {
     for (const R of [-1, 1]) u(new I(0.018, 0.022, 0.3, 6), w, R * (y / 2 + 0.05), 0.33, e ? 0.4 : 0.33, !0);
   return k0(o), o;
 }
-function os(e, t = !1) {
+function rs(e, t = !1) {
   const n = new r.Group();
   n.add(ie(1));
-  const o = e && t, { root: a, lid: s } = dn({ mouth: o });
-  return s.rotation.x = o ? rn : e ? Xe : 0, n.add(a), n.userData.chestLid = s, r0(n);
+  const o = e && t, { root: a, lid: s } = hn({ mouth: o });
+  return s.rotation.x = o ? dn : e ? Xe : 0, n.add(a), n.userData.chestLid = s, r0(n);
 }
-const na = { color: 2282478, emissive: 561586 };
-function as() {
+const aa = { color: 2282478, emissive: 561586 };
+function is() {
   const e = new r.Group();
   e.add(ie(1));
   const t = o0("prop_cast_iron", "metal", 2764600, { metalness: 0.62, roughness: 0.56 }), n = o0("prop_rim_iron", "metal", 4674921, { metalness: 0.72, roughness: 0.42 }), o = new r.MeshStandardMaterial({
-    ...na,
+    ...aa,
     emissiveIntensity: 0.78,
     roughness: 0.18
   }), a = new r.Mesh(new p(0.32, 12, 10), t);
@@ -3995,7 +3995,7 @@ function as() {
   const w = new r.Group();
   return w.name = "potLiquid", w.add(c, l, h), e.add(a, s, i, w), r0(e);
 }
-function ss() {
+function cs() {
   const e = new r.Group(), t = _("prop_wood_mid", () => new r.MeshStandardMaterial({ color: 8145444, roughness: 0.88 })), n = _("prop_wood_dark", () => new r.MeshStandardMaterial({ color: 5123349, roughness: 0.92 })), o = _("prop_rim_iron", () => new r.MeshStandardMaterial({ color: 4674921, metalness: 0.68, roughness: 0.4 }));
   for (const s of [-0.36, 0.36]) {
     const i = new r.Mesh(new g(0.11, 0.92, 0.11), n);
@@ -4013,7 +4013,7 @@ function ss() {
   }
   return e.add(a), r0(e);
 }
-function rs() {
+function ds() {
   const e = new r.Group(), t = o0("prop_wood_oak", "wood", 6044193, { roughness: 0.85 }), n = o0("prop_wood_trim_dark", "wood", 4335124, { roughness: 0.9 }), o = new r.Mesh(new g(0.84, 1.08, 0.08), n);
   o.position.set(0, 0.54, -0.16);
   const a = new r.Mesh(new g(0.92, 0.09, 0.44), n);
@@ -4044,7 +4044,7 @@ function rs() {
   }
   return r0(e);
 }
-function is() {
+function ls() {
   const e = new r.Group(), t = o0("prop_iron_bars", "metal", 5397870, { metalness: 0.8, roughness: 0.38 });
   for (let s = -1; s <= 1; s++) {
     const i = new r.Mesh(new I(0.036, 0.038, 1.16, 8), t);
@@ -4059,7 +4059,7 @@ function is() {
   const a = n.clone();
   return a.position.y = 0.06, e.add(n, o, a), r0(e);
 }
-function cs(e = !1) {
+function hs(e = !1) {
   const t = new r.Group(), n = _("prop_stone_dark", () => new r.MeshStandardMaterial({ color: 4674921, roughness: 0.88 })), o = new r.MeshStandardMaterial({
     color: e ? 12119295 : 3718648,
     emissive: e ? 5622015 : 165063,
@@ -4075,7 +4075,7 @@ function cs(e = !1) {
   const c = i.clone();
   return c.position.set(0.17, 0.24, -0.08), c.rotation.z = -0.34, t.add(a, s, i, c), r0(t);
 }
-function ds() {
+function ws() {
   const e = new r.Group();
   e.add(ie(1.15));
   const t = o0("prop_statue_stone", "stone", 9082275, { roughness: 0.86 }), n = o0("prop_stone_dark_warm", "stone", 5594989, { roughness: 0.92 }), o = new r.Mesh(new g(0.7, 0.12, 0.7), n);
@@ -4099,7 +4099,7 @@ function ds() {
   const u = new r.Mesh(new r.OctahedronGeometry(0.035, 0), t);
   return u.position.set(0, 0.89, 0.18), e.add(o, a, s, i, c, l, h, w, f, u), r0(e);
 }
-function ls(e) {
+function us(e) {
   const t = new r.Group(), n = new r.Mesh(
     new I(0.28, 0.34, 0.28, 8),
     new r.MeshStandardMaterial({ color: 3359061, metalness: 0.6, roughness: 0.4 })
@@ -4124,7 +4124,7 @@ function ls(e) {
   }
   return r0(t);
 }
-function hs(e = 16707722) {
+function fs(e = 16707722) {
   const t = new r.RingGeometry(0.24, 0.56, 14, 1, -Math.PI * 0.45, Math.PI * 0.9), n = new r.MeshBasicMaterial({
     color: e,
     side: r.DoubleSide,
@@ -4134,8 +4134,8 @@ function hs(e = 16707722) {
   }), o = new r.Mesh(t, n);
   return o.rotation.x = -Math.PI / 2, o;
 }
-function ws(e, t) {
-  if (e === "spring") return oa(t);
+function Ms(e, t) {
+  if (e === "spring") return sa(t);
   const n = new r.Group();
   n.add(ie(1.15));
   const o = _("prop_shrine_stone", () => new r.MeshStandardMaterial({ color: 6449267, roughness: 0.86 })), a = _("prop_shrine_dark", () => new r.MeshStandardMaterial({ color: 3488066, roughness: 0.9 })), s = new r.Mesh(new I(0.42, 0.46, 0.09, 8), a);
@@ -4174,7 +4174,7 @@ function ws(e, t) {
   }
   return r0(n);
 }
-function oa(e) {
+function sa(e) {
   const t = new r.Group();
   t.add(ie(1.1));
   const n = _("spring_stone", () => new r.MeshStandardMaterial({ color: 7041664, roughness: 0.85 })), o = _("spring_dark", () => new r.MeshStandardMaterial({ color: 4146256, roughness: 0.92 })), a = new r.Mesh(new I(0.44, 0.48, 0.1, 14), o);
@@ -4206,7 +4206,7 @@ function oa(e) {
   }
   return r0(t);
 }
-function us(e, t, n) {
+function ps(e, t, n) {
   const o = new r.Group(), a = _("sconce_iron", () => new r.MeshStandardMaterial({ color: 3093047, metalness: 0.7, roughness: 0.45 })), s = new r.Mesh(new g(0.16, 0.26, 0.04), a);
   s.position.set(0, 0.95, 0);
   const i = new r.Mesh(new I(0.018, 0.018, 0.2, 6), a);
@@ -4231,7 +4231,7 @@ function us(e, t, n) {
   const l = new r.Group();
   return l.add(o), r0(l);
 }
-function fs(e, t, n, o) {
+function ms(e, t, n, o) {
   const a = new r.Group(), s = e.form === "relief", i = s ? _("relief_limestone", () => new r.MeshStandardMaterial({ color: 13678735, roughness: 0.9 })) : _("plaque_bronze", () => new r.MeshStandardMaterial({ color: 12093772, roughness: 0.55, metalness: 0.35 })), c = _("inscription_patina", () => new r.MeshStandardMaterial({ color: 2573377, roughness: 0.85 })), l = t ? _("inscription_faded", () => new r.MeshStandardMaterial({ color: 14001510, emissive: 5125404 })) : _("inscription_gold", () => new r.MeshBasicMaterial({ color: 16768905 }));
   if (s) {
     a.add(d(new g(0.76, 0.53, 0.08), i, [0, 0.405, 0.04])), a.add(d(new I(0.38, 0.38, 0.078, 24), i, [0, 0.67, 0.04], [Math.PI / 2, 0, 0])), a.add(d(new I(0.3, 0.3, 0.025, 24), c, [0, 0.66, 0.08], [Math.PI / 2, 0, 0])), a.add(d(new g(0.6, 0.42, 0.022), c, [0, 0.45, 0.08])), a.add(d(new g(0.86, 0.094, 0.16), i, [0, 0.18, 0.064])), a.add(d(new g(0.13, 0.12, 0.08), i, [0, 0.993, 0.071]));
@@ -4285,7 +4285,7 @@ function fs(e, t, n, o) {
   }
   return h(-0.21, 0.36, 0.21, 0.36, 0.023), h(-0.13, 0.31, 0.13, 0.31, 0.018), k0(a), a.rotation.y = Math.atan2(n, o), a.position.set(n * 0.5, 0, o * 0.5), r0(new r.Group().add(a));
 }
-function Ms(e, t, n, o) {
+function gs(e, t, n, o) {
   const a = new r.Group(), s = _("way_stone", () => new r.MeshStandardMaterial({ color: 7037529, roughness: 0.92 })), i = _("way_dark", () => new r.MeshStandardMaterial({ color: 854794, roughness: 1 }));
   a.add(d(new g(0.62, 0.9, 0.06), s, [0, 0.62, 0.02])), a.add(d(new g(0.44, 0.62, 0.02), i, [0, 0.6, 0.055])), a.add(d(new I(0.22, 0.22, 0.06, 18, 1, !1, 0, Math.PI), s, [0, 0.92, 0.02], [Math.PI / 2, 0, Math.PI / 2]));
   const c = (h, w = 0.85) => new r.MeshBasicMaterial({ color: h, transparent: !0, opacity: t ? w * 0.2 : w, depthWrite: !1 });
@@ -4320,10 +4320,10 @@ function Ms(e, t, n, o) {
   const l = new r.Group();
   return l.add(a), r0(l);
 }
-function ps(e) {
-  return gn(`barrel:${e}`, () => aa(e));
+function ys(e) {
+  return vn(`barrel:${e}`, () => ra(e));
 }
-function aa(e) {
+function ra(e) {
   const t = new r.Group();
   t.add(ie(0.82));
   const n = _(`barrel_wood_a_${e}`, () => new r.MeshStandardMaterial({
@@ -4357,19 +4357,19 @@ function aa(e) {
   const w = new r.Mesh(new I(0.244, 0.244, 0.065, 14, 1, !0), s);
   return w.position.y = 0.26, t.add(w), r0(t);
 }
-function _n(e) {
+function bn(e) {
   const t = new r.Group(), n = _("sluice_brass", () => new r.MeshStandardMaterial({ color: 16760670, metalness: 0.48, roughness: 0.38, emissive: 7025162, emissiveIntensity: 0.45 })), o = _(e ? "sluice_spent" : "sluice_lit", () => new r.MeshStandardMaterial({ color: e ? 4286050 : 8388595, emissive: e ? 1059367 : 1231056, emissiveIntensity: 0.95 }));
   t.add(d(new P(0.28, 0.042, 8, 24), n));
   for (let a = 0; a < 3; a++) t.add(d(new g(0.55, 0.046, 0.045), n, [0, 0, 0], [0, 0, a * Math.PI / 3]));
   return t.add(d(new I(0.095, 0.095, 0.12, 6), o, [0, 0, 0], [Math.PI / 2, 0, 0])), t.add(d(new P(0.28, 0.016, 6, 24), o, [0, 0, 0.04])), k0(t), t;
 }
-function ms(e) {
+function vs(e) {
   const t = new r.Group(), n = _("sluice_iron", () => new r.MeshStandardMaterial({ color: 4546922, metalness: 0.6, roughness: 0.48 }));
   t.add(d(new I(0.24, 0.31, 0.12, 8), n, [0, 0.06, 0])), t.add(d(new I(0.1, 0.14, 0.22, 10), n, [0, 0.2, 0]));
-  const o = _n(e);
+  const o = bn(e);
   return o.position.y = e ? 0.32 : 0.46, o.rotation.set(-Math.PI / 2, 0, e ? Math.PI / 6 : 0), t.add(d(new I(0.05, 0.05, o.position.y - 0.26, 8), n, [0, (o.position.y + 0.26) / 2, 0])), t.add(o), k0(t), r0(t);
 }
-function gs(e) {
+function Is(e) {
   const t = new r.Group(), n = _("prop_stone_dark_smooth", () => new r.MeshStandardMaterial({ color: 4674921, roughness: 0.85 })), o = _("barrel_iron_light", () => new r.MeshStandardMaterial({ color: 6583435, metalness: 0.72, roughness: 0.38 })), a = new r.Mesh(new g(0.4, 0.1, 0.34), n);
   a.position.y = 0.05;
   const s = new r.Mesh(new g(0.22, 0.12, 0.16), o);
@@ -4387,7 +4387,7 @@ function gs(e) {
   );
   return c.position.set(e ? 0.19 : -0.19, 0.46, 0), t.add(a, s, i, c), r0(t);
 }
-function ys() {
+function Ps() {
   const e = new r.Group(), t = _("plate_frame", () => new r.MeshStandardMaterial({ color: 4146772, roughness: 0.85 })), n = _(
     "plate_brass",
     () => new r.MeshStandardMaterial({ color: 13934615, emissive: 8736014, emissiveIntensity: 0.24, roughness: 0.45, metalness: 0.58 })
@@ -4406,7 +4406,7 @@ function ys() {
   const i = new r.Mesh(new I(0.07, 0.08, 0.03, 16), a);
   return i.position.y = 0.07, e.add(i), k0(e), e;
 }
-function vs() {
+function Ss() {
   const e = new r.Group(), t = _("prop_push_stone", () => new r.MeshStandardMaterial({ color: 6583435, roughness: 0.82, metalness: 0.15 })), n = _("prop_push_trim", () => new r.MeshStandardMaterial({ color: 4674921, roughness: 0.88 })), o = _("barrel_iron_light", () => new r.MeshStandardMaterial({ color: 6583435, metalness: 0.72, roughness: 0.38 })), a = _("prop_push_scuff", () => new r.MeshBasicMaterial({ color: 0, transparent: !0, opacity: 0.28, depthWrite: !1 })), s = _(
     "prop_push_rune",
     () => new r.MeshStandardMaterial({ color: 3718648, emissive: 165063, emissiveIntensity: 0.6, roughness: 0.2 })
@@ -4431,7 +4431,7 @@ function vs() {
   const w = new r.Mesh(new r.OctahedronGeometry(0.14, 0), s);
   return w.scale.set(1.2, 0.35, 1.2), w.position.y = 0.75, e.add(w), k0(e), r0(e);
 }
-function Is() {
+function _s() {
   const e = new r.Group(), t = _("bridge_plank", () => new r.MeshStandardMaterial({ color: 9062940, roughness: 0.9 })), n = _("bridge_beam", () => new r.MeshStandardMaterial({ color: 4860434, roughness: 0.92 })), o = _("bridge_rope", () => new r.MeshStandardMaterial({ color: 11570519, roughness: 0.95 }));
   for (const a of [-1, 1]) {
     const s = new r.Mesh(new g(0.08, 0.07, 1.02), n);
@@ -4449,14 +4449,14 @@ function Is() {
   }
   return k0(e), e;
 }
-function Ps(e, t, n) {
+function xs(e, t, n) {
   return !!(e.puzzles?.some((o) => o.gateX === t && o.gateY === n) || e.treasuries?.some((o) => o.gateX === t && o.gateY === n));
 }
-const sa = 1.155;
-function Ss(e, t) {
-  e.scale.y = 1 - 0.82 * t, e.position.y = sa * (1 - e.scale.y);
+const ia = 1.155;
+function bs(e, t) {
+  e.scale.y = 1 - 0.82 * t, e.position.y = ia * (1 - e.scale.y);
 }
-function _s(e = !1) {
+function Ts(e = !1) {
   const t = new r.Group(), n = new r.MeshStandardMaterial({ color: 9741240, metalness: 0.8, roughness: 0.3 });
   for (let a = -2; a <= 2; a++) {
     const s = new r.Mesh(new I(0.035, 0.035, 1.15, 6), n);
@@ -4464,12 +4464,12 @@ function _s(e = !1) {
   }
   const o = new r.Mesh(new g(0.92, 0.1, 0.08), n);
   if (o.position.set(0, 0.6, 0), t.add(o), e) {
-    const a = _n(!1);
+    const a = bn(!1);
     a.position.y = 0.64, t.add(a);
   }
   return k0(t), r0(t);
 }
-function xs() {
+function ks() {
   const e = new r.Group(), t = new r.MeshStandardMaterial({ color: 3359061, metalness: 0.65, roughness: 0.45 }), n = new r.MeshStandardMaterial({
     color: 16639626,
     emissive: 16096779,
@@ -4504,104 +4504,119 @@ function xs() {
   const w = new r.Mesh(new g(0.76, 0.018, 0.02), n);
   return w.position.set(0, 0.58, 0), e.add(w), e;
 }
+const Je = /* @__PURE__ */ new Set(), It = /* @__PURE__ */ new Set(), ca = () => Je.size > 0;
+function Gs(e, t) {
+  if (t) Je.add(e);
+  else if (Je.delete(e) && !Je.size) {
+    const n = [...It];
+    It.clear();
+    for (const o of n) o();
+  }
+}
+function As(e) {
+  ca() ? It.add(e) : e();
+}
 export {
-  Oo as $,
-  ka as A,
+  Pa as $,
+  Ca as A,
   g as B,
-  Ra as C,
-  Ca as D,
-  qt as E,
-  xa as F,
-  Do as G,
-  Da as H,
-  Oa as I,
-  rn as J,
-  Sa as K,
-  ha as L,
-  wn as M,
-  wa as N,
-  ua as O,
-  fa as P,
-  la as Q,
-  Ga as R,
+  La as C,
+  za as D,
+  Xt as E,
+  ka as F,
+  Oo as G,
+  Wa as H,
+  Ha as I,
+  dn as J,
+  ba as K,
+  fa as L,
+  fn as M,
+  Ma as N,
+  pa as O,
+  ma as P,
+  ua as Q,
+  Ra as R,
   I as S,
-  pa as T,
-  Ma as U,
-  za as V,
-  Ha as W,
-  ga as X,
+  ya as T,
+  ga as U,
+  Ea as V,
+  $a as W,
+  Ia as X,
   Ee as Y,
-  Wa as Z,
-  ya as _,
+  Gs as Z,
+  Va as _,
   o0 as a,
-  ma as a0,
-  hs as a1,
-  ts as a2,
-  Ps as a3,
-  _s as a4,
-  Ss as a5,
-  ns as a6,
-  es as a7,
-  as as a8,
-  ss as a9,
-  Xo as aA,
-  ba as aB,
-  Ea as aC,
-  $a as aD,
-  Va as aE,
-  ja as aF,
-  na as aG,
-  Ia as aH,
-  va as aI,
-  rs as aa,
-  is as ab,
-  cs as ac,
-  ls as ad,
-  ms as ae,
-  gs as af,
-  ys as ag,
-  vs as ah,
-  xs as ai,
-  Is as aj,
-  Ua as ak,
-  qa as al,
-  Ya as am,
-  Xa as an,
-  Za as ao,
-  Ka as ap,
-  Ja as aq,
-  os as ar,
-  Pa as as,
-  ws as at,
-  _t as au,
-  Na as av,
-  us as aw,
-  fs as ax,
-  Ms as ay,
-  Fa as az,
-  ds as b,
-  ps as c,
+  Fo as a0,
+  va as a1,
+  fs as a2,
+  as as a3,
+  xs as a4,
+  Ts as a5,
+  bs as a6,
+  ss as a7,
+  os as a8,
+  is as a9,
+  ja as aA,
+  Zo as aB,
+  Ga as aC,
+  Fa as aD,
+  qa as aE,
+  Na as aF,
+  Ua as aG,
+  aa as aH,
+  _a as aI,
+  Sa as aJ,
+  ca as aK,
+  As as aL,
+  cs as aa,
+  ds as ab,
+  ls as ac,
+  hs as ad,
+  us as ae,
+  vs as af,
+  Is as ag,
+  Ps as ah,
+  Ss as ai,
+  ks as aj,
+  _s as ak,
+  Xa as al,
+  Ka as am,
+  Za as an,
+  Ja as ao,
+  es as ap,
+  Qa as aq,
+  ts as ar,
+  rs as as,
+  xa as at,
+  Ms as au,
+  bt as av,
+  Ya as aw,
+  ps as ax,
+  ms as ay,
+  gs as az,
+  ws as b,
+  ys as c,
   p as d,
   k0 as e,
   r0 as f,
-  gn as g,
+  vn as g,
   P as h,
   b as i,
   Re as j,
   Me as k,
   j as l,
-  It as m,
+  St as m,
   ie as n,
   k as o,
   d as p,
-  Qa as q,
+  ns as q,
   _e as r,
   _ as s,
-  Ba as t,
-  bo as u,
-  Io as v,
-  La as w,
-  Aa as x,
-  _a as y,
-  Ta as z
+  Da as t,
+  ko as u,
+  So as v,
+  Oa as w,
+  Ba as x,
+  Ta as y,
+  Aa as z
 };
