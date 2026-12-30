@@ -1,5 +1,6 @@
 /** The guard post: foes who are awake, and can be gone round in the dark (guardPost.ts, roadmap TW-923). */
 import { describe, expect, it } from 'vitest';
+import { CoopEngine } from '../src/core/coopEngine';
 import { generateFloor } from '../src/core/dungeon';
 import { GameEngine } from '../src/core/engine';
 import { POST_BEAT, POST_DARK_SIGHT, postGuards, postReach, postWay } from '../src/core/guardPost';
@@ -96,6 +97,39 @@ describe('the guard post', () => {
     const some = posts.slice(0, 30);
     const dark = some.map((o) => walkIn(o, true)), bright = some.map((o) => walkIn(o, false));
     console.log(`dark: ${dark.filter((r) => r.there && !r.seen).length} in and out unseen, bright: ${bright.filter((r) => r.seen).length} noticed, of ${some.length}`);
+    expect(dark.filter((r) => r.there && !r.seen).length).toBeGreaterThanOrEqual(some.length - 1);
+    expect(bright.filter((r) => r.seen).length).toBeGreaterThanOrEqual(some.length * 0.85);
+  });
+
+  /** The same way walked by one of a party of two, in the server's engine; the friend stands at the start of it with the same flame. */
+  function partyWalkIn(o: (typeof placed)[number], dark: boolean): { seen: boolean; there: boolean } {
+    const seat = (playerId: string, slot: number) => ({ playerId, playerName: playerId.toUpperCase(), heroClass: 'warrior' as const, isReady: true, isConnected: true, isHost: slot === 0, isBot: false, slot });
+    const eng = new CoopEngine(`POST-${o.seed}`, { seed: `POST-${o.seed}`, difficulty: 'normal', maxPlayers: 4, maxDepth: 25, hardcore: false, lootMode: 'free_for_all', turnTimerSec: 0, isPublic: false, roomName: 'x' }, [seat('a', 0), seat('b', 1)] as never);
+    const f = structuredClone(o.f), post = f.guardPost!, { a, b } = eng.state.heroes;
+    f.enemies = postGuards(f);
+    eng.state.floors[eng.state.currentDepth] = f;
+    for (const h of [a, b]) Object.assign(h, { hp: 9999, maxHp: 9999, torchStance: dark ? 'doused' : 'bright' });
+    for (const e of f.enemies) (eng as unknown as { scheduler: { add(id: string, at: number): void } }).scheduler.add(e.id, eng.state.time + 0.5);
+    const quiet = postReach(f);
+    const way = findPath(f, f.entrance.x, f.entrance.y, post.x, post.y, { occupied: new Set(f.tiles.flatMap((_, i) => (quiet.has(i) ? [] : [i]))) }).slice(-14);
+    Object.assign(b, way[0]);
+    Object.assign(a, way[1]);
+    let there = false;
+    const seen = () => f.enemies.some((e) => e.aiState !== 'wandering');
+    for (const p of [...way.slice(2), ...way.slice(1, -1).reverse()]) {
+      for (let i = 0; i < 6 && !seen() && (a.x !== p.x || a.y !== p.y); i++) {
+        eng.handlePlayerCommand('a', { type: 'move', dx: p.x - a.x, dy: p.y - a.y }, { confirm: true });
+        eng.handlePlayerCommand('b', { type: 'wait' }, { confirm: true });
+      }
+      there ||= a.x === post.x && a.y === post.y;
+    }
+    return { seen: seen(), there };
+  }
+
+  it('does the same for one of a party of two', () => {
+    const some = posts.slice(0, 16);
+    const dark = some.map((o) => partyWalkIn(o, true)), bright = some.map((o) => partyWalkIn(o, false));
+    console.log(`party, dark: ${dark.filter((r) => r.there && !r.seen).length} in and out unseen, bright: ${bright.filter((r) => r.seen).length} noticed, of ${some.length}`);
     expect(dark.filter((r) => r.there && !r.seen).length).toBeGreaterThanOrEqual(some.length - 1);
     expect(bright.filter((r) => r.seen).length).toBeGreaterThanOrEqual(some.length * 0.85);
   });
