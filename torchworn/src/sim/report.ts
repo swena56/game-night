@@ -185,6 +185,16 @@ export function buildReport(rows: readonly RunRow[]) {
     finalGear: Object.fromEntries(Object.entries(groupBy(rows, (r) => r.metrics.gear.weapon ?? 'none')).map(([k, v]) => [k, groupRow(v)]).sort((a, b) => (b[1] as GroupRow).runs - (a[1] as GroupRow).runs)),
     size: { medianSaveKb: quantile(rows.flatMap((r) => (r.saveKb ? [r.saveKb] : [])), 0.5), maxSaveKb: Math.max(0, ...rows.map((r) => r.saveKb ?? 0)) },
     endings: tally(rows.filter((r) => r.won).map((r) => ({ [r.metrics.ending ?? 'none']: 1 }))),
+    /** What finished runs had added up to, by test player: which end giving the Crown back would have had. Metrics version 6 on. */
+    leanings: Object.fromEntries(Object.entries(groupBy(rows.filter((r) => r.won && r.metrics.lean), (r) => r.agent)).map(([agent, rs]) => {
+      const mean = (k: 'flame' | 'dark' | 'rest') => r1(sum(rs, (r) => r.metrics.lean![k]) / rs.length);
+      return [agent, { wins: rs.length, flame: mean('flame'), dark: mean('dark'), rest: mean('rest'), to: tally(rs.map((r) => ({ [r.metrics.lean!.to ?? 'none']: 1 }))) }];
+    })),
+    /** How much each deed was done in a finished run. */
+    deedsPerWin: (() => {
+      const rs = rows.filter((r) => r.won && r.metrics.lean);
+      return Object.fromEntries(Object.entries(tally(rs.map((r) => r.metrics.lean!.deeds))).map(([k, v]) => [k, +((v as number) / Math.max(1, rs.length)).toFixed(2)]));
+    })(),
     finds: { discoveriesPerRun: r1(sum(rows, (r) => r.metrics.finds.discoveries) / n), chestsPerRun: r1(sum(rows, (r) => r.metrics.finds.chests) / n), trapsPerRun: r1(sum(rows, (r) => r.metrics.finds.traps) / n) },
     /** Fights (metrics version 4 on; older rows counted something else, so they are left out). */
     fights: (() => {

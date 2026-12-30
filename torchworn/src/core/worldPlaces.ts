@@ -8,6 +8,7 @@
  * through the same reachability guard as the rest of the generator; scene props never change a tile and are walked
  * over like rubble.
  */
+import { freshFirst } from './recentRooms';
 import { createItemFromTemplate } from './content';
 import { isPassable } from './fov';
 import { hashSeed, SeededRNG } from './rng';
@@ -534,7 +535,7 @@ function placeScenes(floor: DungeonFloor, scenes: readonly StoryDef[], chances: 
  * The regional rooms and the smaller scenes that go with them (a document from a set, a rival's camp, the artisan).
  * Their own stream, so the ordinary scenes of a seed stay where they were. At most one of each kind to a floor.
  */
-export function placeRegionalScenes(floor: DungeonFloor, floorSeed: number, allocId: () => string): PlacedStory[] {
+export function placeRegionalScenes(floor: DungeonFloor, floorSeed: number, allocId: () => string, recent?: readonly string[]): PlacedStory[] {
   const rng = new SeededRNG((floorSeed ^ 0x51d3b7a9) >>> 0);
   const out: PlacedStory[] = [];
   if (floor.rooms.some((r) => r.kind === 'boss')) return out;
@@ -556,7 +557,7 @@ export function placeRegionalScenes(floor: DungeonFloor, floorSeed: number, allo
     return null;
   };
   if (rng.chance(ROOM_CHANCE)) {
-    for (const def of rng.shuffle(REGIONAL_ROOMS.filter((d) => d.regions.includes(floor.region) && floor.depth >= (d.minDepth ?? 1)))) {
+    for (const def of freshFirst(rng.shuffle(REGIONAL_ROOMS.filter((d) => d.regions.includes(floor.region) && floor.depth >= (d.minDepth ?? 1))), recent, floorSeed)) {
       const s = place(def, 4);
       if (!s) continue;
       s.room = newRoomState(def, rng);

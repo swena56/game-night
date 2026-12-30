@@ -11,9 +11,9 @@ import { placeSealedWay } from './sealedWays';
 import { placeVeiled } from './veiled';
 import { placeLateScene } from './worldPlaces';
 
-export function placeDiscoveries(floor: DungeonFloor, floorSeed: number, allocId: () => string, valid: (f: DungeonFloor) => boolean): void {
+export function placeDiscoveries(floor: DungeonFloor, floorSeed: number, allocId: () => string, valid: (f: DungeonFloor) => boolean, recent?: readonly string[]): void {
   placeVeiled(floor, floorSeed, allocId);
-  placeStrangeRoom(floor, floorSeed, allocId);
+  placeStrangeRoom(floor, floorSeed, allocId, recent);
   const s = floor.strange;
   if (s && !valid(floor)) {
     floor.tiles[s.y * floor.width + s.x].type = TileType.Floor;

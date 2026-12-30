@@ -24,7 +24,7 @@ const read = (raw: string) => {
 };
 
 /** Raise the number in versions.ts, then put the new print here. (Only the balance bot changed? Then the second print moves alone.) */
-const PRINTS = { gen: { [GENERATION]: '17abbc8c' }, rules: { [RULESET]: '3cb65ec9' } };
+const PRINTS = { gen: { [GENERATION]: '17abbc8c' }, rules: { [RULESET]: '425127bd' } };
 
 describe('versions', () => {
   it('the floors a seed builds have not moved without GENERATION', () => {

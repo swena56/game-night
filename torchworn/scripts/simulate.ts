@@ -300,6 +300,7 @@ const t = report.total;
 console.log(`\n${game}: ${t.runs} runs in ${seconds} s on ${workers} worker${workers === 1 ? '' : 's'} (${report.speed.turnsPerSecond} turns/s each)`);
 console.log(`won ${t.won} (${pct(t.winRate)}, 95% ${pct(t.ci[0])}-${pct(t.ci[1])}), median floor ${t.medianDeepest}, ${t.capped} at the turn limit`);
 for (const [k, g] of Object.entries(Object.keys(report.byAgent).length > 1 ? report.byAgent : report.byClass)) console.log(`  ${k.padEnd(12)} ${String(g.won).padStart(4)}/${String(g.runs).padEnd(4)} ${pct(g.winRate).padStart(4)} (${pct(g.ci[0])}-${pct(g.ci[1])})  median floor ${g.medianDeepest}`);
+for (const [k, l] of Object.entries(report.leanings)) console.log(`  ${k.padEnd(12)} finished ${String(l.wins).padStart(3)}: flame ${l.flame}, dark ${l.dark}, rest ${l.rest}  →  ${Object.entries(l.to).map(([a, n]) => `${a} ${n}`).join(', ')}`);
 console.log('deaths:', Object.entries(report.causes).slice(0, 8).map(([k, v]) => `${k} ${v}`).join(', ') || 'none');
 console.log(`turn ${report.speed.turnP50} ms median, ${report.speed.turnP95} p95, ${report.speed.turnP99} p99, ${report.speed.worstTurn} worst`);
 if (Object.keys(report.problems).length) console.log('problems:', JSON.stringify(report.problems));

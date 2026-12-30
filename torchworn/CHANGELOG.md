@@ -4,6 +4,18 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 ## Unreleased
 
+## 2.3.0: choices and variety
+
+Gold, guardians, endings and rooms that still ask something on a third run. **The design went by test players and has not been played by hand yet.**
+
+The dungeons and rules changed (`GENERATION` 8, `RULESET` 11): a run code from an older version builds other floors, and says so. Saved runs from 2.2.0 open, and keep the floors they already had.
+
+- **Prepare for the floor ahead** (TW-931). Merchants now offer real preparation for the next floor alongside their news: charting its dangers grants a protective ward and marks hidden traps on arrival, charting its prizes marks hidden doors and chests, and charting the way down marks the stair and tops up your lamp. Armorer and Alchemist offer it too, and excess floor and chest gold is trimmed so coin matters through the end of a run.
+- **Guardians have a second answer** (TW-932). Sovereign Auric (Gilded Verdict, and shorter pauses between marked attacks), Vaelor (Cinder Ring, and full-strength blows), and the Ironclad Colossus (Aftershock) now follow up with marked attacks that punish standing still after the first dodge.
+- **Endings follow from play** (TW-933). Flame, Dark and Rest deeds now share the same scale so a hero who keeps company with both light and dark earns The Tenth Watch rather than defaulting to The Lamps Relit.
+- **The Runecaster** (TW-934). Starts with a Wand of Rune Bolts and a Potion of Healing, +8 bonus health, and a sturdier Rune Rod (3–12 damage, 5 charges).
+- **Rooms seen lately come up less** (TW-935). Set rooms walked into on the last two solo runs wait behind the others on the next run, travelling inside the run code so shared seeds still build the same floors. Daily, weekly, seeded and party runs leave the list empty.
+
 ## 2.2.0: the dark and the room
 
 The torch and the room as things to plan with. **The design went by test players and has not been played by hand yet.**

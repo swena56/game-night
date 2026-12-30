@@ -5,6 +5,7 @@ The stages after 2.0.0 are in [roadmap-after-2.0.md](roadmap-after-2.0.md). Its 
 
 **Since then:** 2.0.1 mended two faults, and 2.1.0 (29 December) brought smoother fights, a start that doesn't freeze, and talents that lead somewhere, which was not in the roadmap. It raised `RULESET` to 9.
 2.2.0 adds guard posts and set-ups that can be used at once (`RULESET` 10, `GENERATION` 7).
+2.3.0 adds next-floor merchant preparations and tighter gold, second marked answers for late guardians, balanced ending weights, a stronger Runecaster, and less-repeated recent rooms (`RULESET` 11, `GENERATION` 8).
 The figures below are still those of 2.0.0.
 
 ## In short

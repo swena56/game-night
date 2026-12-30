@@ -273,20 +273,25 @@ const LIST: BossAttack[] = [
     id: 'overdrive_slam', name: 'Overdrive Slam', icon: '💥', pose: 'slam', counter: 'Walk out of the ring, or stand behind a pillar.',
     shape: { k: 'ring', r: [2, 2, 3] }, warn: 2, range: [1, 3], breakAt: 0.12, open: { miss: 1, always: 1 }, wrecks: true,
     effects: [
-      { k: 'burst', color: '#f59e0b', r: 3 }, { k: 'strike', mult: 1.15 }, { k: 'push' }, { k: 'wreck' },
+      { k: 'burst', color: '#f59e0b', r: 3 }, { k: 'strike', mult: 1.3 }, { k: 'push' }, { k: 'wreck' },
       { k: 'do', run: (c) => { tally(c.enemy, 'heat', 1); overloadPylons(c); } },
     ],
   },
   {
     id: 'piston_line', name: 'Piston Drive', icon: '🔩', pose: 'charge', counter: "It can't stop: put a pillar at the end of the line.",
     shape: { k: 'lane', len: [5, 6, 7] }, warn: 1, range: [1, 7], wrecks: true,
-    effects: [{ k: 'charge', stun: 3 }, { k: 'strike', mult: 0.85 }, { k: 'push' }, { k: 'do', run: (c) => { tally(c.enemy, 'heat', 1); overloadPylons(c); } }],
+    effects: [{ k: 'charge', stun: 3 }, { k: 'strike', mult: 1.1 }, { k: 'push' }, { k: 'do', run: (c) => { tally(c.enemy, 'heat', 1); overloadPylons(c); } }],
     missed: 'The Colossus thunders past.',
   },
   {
     id: 'steam_vent', name: 'Steam Vent', icon: '♨️', pose: 'vent', counter: 'Stand on a diagonal: the jets only run straight.',
     shape: { k: 'cross', at: 'self', r: 4 }, warn: 1, range: [1, 4], rest: 4,
-    effects: [{ k: 'gas', r: 1, density: 1.2 }, { k: 'strike', mult: 0.7 }, { k: 'do', run: (c) => { tally(c.enemy, 'heat', 1); } }],
+    effects: [{ k: 'gas', r: 1, density: 1.2 }, { k: 'strike', mult: 0.9 }, { k: 'do', run: (c) => { tally(c.enemy, 'heat', 1); } }],
+  },
+  {
+    id: 'aftershock', name: 'Aftershock', icon: '💢', pose: 'slam', counter: 'One diagonal step off the cross.',
+    shape: { k: 'cross', at: 'hero', r: 2 }, warn: 1, range: [1, 7], rest: 3,
+    effects: [{ k: 'burst', color: '#f59e0b', at: 'tiles' }, { k: 'strike', mult: 1.15, label: 'aftershock' }, { k: 'status', kind: 'slow', turns: 2, power: 1 }],
   },
   {
     id: 'cool_down', name: 'Core Vent', icon: '🌡️', pose: 'vent', counter: 'Its plates are open. Hit it with everything.', warn: 0, blind: true,
@@ -305,12 +310,17 @@ const LIST: BossAttack[] = [
   // --- Sovereign Auric
   {
     id: 'bone_lance', name: 'Bone Lance', icon: '🦴', pose: 'aim', counter: 'Step off the line, or keep a statue between you.',
-    shape: { k: 'ray', len: 7 }, warn: 1, range: [1, 7], effects: [{ k: 'beam', color: '#fde68a', style: 'arcane' }, { k: 'strike', mult: 0.8 }], missed: 'The bone lance shatters on the far wall.',
+    shape: { k: 'ray', len: 7 }, warn: 1, range: [1, 7], effects: [{ k: 'beam', color: '#fde68a', style: 'arcane' }, { k: 'strike', mult: 0.85 }], missed: 'The bone lance shatters on the far wall.',
   },
   {
     id: 'necrotic_nova', name: 'Necrotic Nova', icon: '💀', pose: 'swell', counter: 'Two steps back, or break it.',
     shape: { k: 'ring', r: 2 }, warn: 2, range: [1, 2], open: { miss: 2 },
-    effects: [{ k: 'burst', color: '#a855f7' }, { k: 'strike', mult: 1 }, { k: 'status', kind: 'weakness', turns: 4, power: 1 }],
+    effects: [{ k: 'burst', color: '#a855f7' }, { k: 'strike', mult: 1.05 }, { k: 'status', kind: 'weakness', turns: 4, power: 1 }],
+  },
+  {
+    id: 'gilded_verdict', name: 'Gilded Verdict', icon: '⚖️', pose: 'cast', counter: 'One diagonal step off the cross.',
+    shape: { k: 'cross', at: 'hero', r: 2 }, warn: 2, range: [1, 8], rest: 4,
+    effects: [{ k: 'burst', color: '#fde68a', at: 'tiles' }, { k: 'strike', mult: 0.85, label: 'verdict' }, { k: 'status', kind: 'bleeding', turns: 3, power: 1 }],
   },
   {
     id: 'raise_court', name: 'Raise the Court', icon: '👑', pose: 'command', counter: 'Stand on a grave to keep it shut.',
@@ -334,7 +344,7 @@ const LIST: BossAttack[] = [
   {
     id: 'cosmic_beam', name: 'Cosmic Beam', icon: '⚡', pose: 'aim', counter: 'Off the line, or behind stone. It brings pillars down.',
     shape: { k: 'ray', len: 10 }, warn: 1, range: [1, 9], wrecks: true,
-    effects: [{ k: 'beam', color: '#f43f5e', style: 'lightning' }, { k: 'strike', mult: 1 }, { k: 'wreck' }], missed: 'The cosmic beam scorches the stone where you stood.',
+    effects: [{ k: 'beam', color: '#f43f5e', style: 'lightning' }, { k: 'strike', mult: 1.1 }, { k: 'wreck' }], missed: 'The cosmic beam scorches the stone where you stood.',
   },
   {
     id: 'rift_cross', name: 'Rift Cross', icon: '✚', pose: 'cast', counter: 'One diagonal step.',
@@ -343,7 +353,12 @@ const LIST: BossAttack[] = [
   },
   {
     id: 'rift_rain', name: 'Rift Rain', icon: '☄️', pose: 'throw', counter: 'Leave the square. The middle of it burns after.',
-    shape: { k: 'square', r: 1 }, warn: 1, range: [1, 8], effects: [{ k: 'ignite', where: 'middle' }, { k: 'strike', mult: 0.75 }],
+    shape: { k: 'square', r: 1 }, warn: 1, range: [1, 8], effects: [{ k: 'ignite', where: 'middle' }, { k: 'strike', mult: 0.85 }],
+  },
+  {
+    id: 'cinder_ring', name: 'Cinder Ring', icon: '🔥', pose: 'cast', counter: 'Step clear of the marked ring before it closes.',
+    shape: { k: 'ring', r: [2, 2, 3] }, warn: 2, range: [1, 4], rest: 4,
+    effects: [{ k: 'burst', color: '#f43f5e' }, { k: 'strike', mult: 1.1, label: 'cinder ring' }, { k: 'status', kind: 'burning', turns: 3, power: 1 }],
   },
   {
     id: 'open_gaze', name: 'The Open Eye', icon: '👁️', pose: 'gaze', counter: 'Break its line of sight with a pillar, or strike the eye while it stares.',
@@ -476,16 +491,16 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     everyTurn: standDown,
   },
   ironclad_colossus: {
-    attacks: ['overdrive_slam', 'piston_line', 'steam_vent', 'cool_down'],
+    attacks: ['overdrive_slam', 'piston_line', 'steam_vent', 'aftershock', 'cool_down'],
     reach: 'piston_line',
-    rotation: [['cool_down', 'overdrive_slam', 'piston_line'], ['cool_down', 'piston_line', 'overdrive_slam', 'steam_vent'], ['cool_down', 'overdrive_slam', 'steam_vent', 'piston_line']],
+    rotation: [['cool_down', 'overdrive_slam', 'piston_line'], ['cool_down', 'piston_line', 'aftershock', 'overdrive_slam', 'steam_vent'], ['cool_down', 'overdrive_slam', 'aftershock', 'steam_vent', 'piston_line']],
     cooldown: [1, 1, 0],
     presses: 2,
-    basic: [1.1, 1.2, 1.3],
+    basic: [1.15, 1.25, 1.35],
     weight: 1.6,
     pairs: {
-      overdrive_slam: [{ with: 'steam_vent', counter: 'Out of the ring, and not straight out: on a diagonal.' }],
-      piston_line: [{ with: 'steam_vent', counter: 'Off its line, and off the other three jets.' }],
+      overdrive_slam: [{ with: 'aftershock', counter: 'Out of the ring, and one diagonal step off the cross.' }, { with: 'steam_vent', counter: 'Out of the ring, and not straight out: on a diagonal.' }],
+      piston_line: [{ with: 'aftershock', counter: 'Off its line, and one diagonal step off the cross.' }, { with: 'steam_vent', counter: 'Off its line, and off the other three jets.' }],
       steam_vent: [{ with: 'piston_line', counter: 'Onto a diagonal, off its line.' }],
     },
     conditions: [
@@ -506,16 +521,17 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     },
   },
   sovereign_auric: {
-    attacks: ['bone_lance', 'necrotic_nova', 'raise_court', 'royal_decree', 'tithe', 'royal_summons'],
+    attacks: ['bone_lance', 'necrotic_nova', 'gilded_verdict', 'raise_court', 'royal_decree', 'tithe', 'royal_summons'],
     reach: 'royal_summons',
-    rotation: [['bone_lance', 'necrotic_nova', 'raise_court'], ['royal_decree', 'necrotic_nova', 'raise_court', 'bone_lance'], ['tithe', 'royal_decree', 'necrotic_nova', 'bone_lance', 'raise_court']],
-    cooldown: [3, 5, 6],
+    rotation: [['bone_lance', 'necrotic_nova', 'raise_court'], ['royal_decree', 'gilded_verdict', 'necrotic_nova', 'raise_court', 'bone_lance'], ['tithe', 'royal_decree', 'gilded_verdict', 'necrotic_nova', 'bone_lance', 'raise_court']],
+    cooldown: [3, 5, 4],
     presses: 3,
     basic: [1.05, 1.15, 1.25],
     pairs: {
       royal_decree: [{ with: 'bone_lance', counter: 'Out of his sight and off the line.' }],
-      necrotic_nova: [{ with: 'bone_lance', counter: 'Two steps back, and off the line.' }],
+      necrotic_nova: [{ with: 'gilded_verdict', counter: 'Two steps back, and off the cross.' }, { with: 'bone_lance', counter: 'Two steps back, and off the line.' }],
       raise_court: [{ with: 'bone_lance', counter: 'Off the line. A grave you stand on stays shut.' }],
+      bone_lance: [{ with: 'gilded_verdict', counter: 'Off the line and one diagonal step off the cross.' }],
     },
     weight: 2,
     conditions: [
@@ -537,19 +553,19 @@ export const BOSS_SCRIPTS: Record<BossKind, Encounter> = {
     },
   },
   vaelor: {
-    attacks: ['cosmic_beam', 'rift_cross', 'rift_rain', 'open_gaze', 'pale_echoes', 'devour_light', 'dark_tide', 'the_pull'],
+    attacks: ['cosmic_beam', 'rift_cross', 'rift_rain', 'cinder_ring', 'open_gaze', 'pale_echoes', 'devour_light', 'dark_tide', 'the_pull'],
     reach: 'the_pull',
     rotation: [
       ['cosmic_beam', 'open_gaze', 'rift_cross'],
-      ['rift_cross', 'pale_echoes', 'cosmic_beam', 'rift_rain', 'open_gaze'],
-      ['dark_tide', 'cosmic_beam', 'devour_light', 'open_gaze', 'rift_cross', 'pale_echoes'],
+      ['rift_cross', 'cinder_ring', 'pale_echoes', 'cosmic_beam', 'rift_rain', 'open_gaze'],
+      ['dark_tide', 'cosmic_beam', 'devour_light', 'open_gaze', 'cinder_ring', 'rift_cross', 'pale_echoes'],
     ],
     cooldown: [2, 2, 1],
     presses: 3,
-    basic: [0.7, 0.85, 1],
+    basic: [0.75, 0.9, 1],
     pairs: {
       dark_tide: [{ with: 'rift_cross', counter: 'Into the light, and off the cross.' }],
-      cosmic_beam: [{ with: 'rift_rain', counter: 'Off the line and out of the square.' }],
+      cosmic_beam: [{ with: 'cinder_ring', counter: 'Off the line and out of the ring.' }, { with: 'rift_rain', counter: 'Off the line and out of the square.' }],
       open_gaze: [{ with: 'rift_rain', counter: 'Behind stone, and out of the square.' }],
       rift_cross: [{ with: 'devour_light', counter: 'Off the cross. Hurt it and it lets the flame go.', late: true }, { with: 'rift_rain', counter: 'Two steps, clear of the square and the cross.' }],
     },

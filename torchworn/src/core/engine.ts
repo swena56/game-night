@@ -31,7 +31,7 @@ import { infuse, infuses } from './actions/infuse';
 import { saveLoadout, swapLoadout, type LoadoutSlot } from './loadouts';
 import { grantSalvageMaterials, reinforceWithScrap, rerollAffixesWithDust } from './crafting';
 import { openBox, type GambleTier } from './gambling';
-import { performService, serviceOffers, type ServiceCtx, type ServiceOffer, type ServiceRequest } from './merchantServices';
+import { applyFloorPrep, performService, serviceOffers, type ServiceCtx, type ServiceOffer, type ServiceRequest } from './merchantServices';
 import { evaluateItem, type EvalContext, type ItemEvaluation } from './itemEval';
 import { awakenItems, awakeningCap, bossGearTemplate, hasRarity, itemRarity, rarityName, rarityRank, rollLoot, sealPact } from './itemRarity';
 import { eatFood, pourOil } from './actions/food';
@@ -405,7 +405,7 @@ export class GameEngine {
     }
     const startDepth = config.abyssalStart ? 26 : 1;
     const floor1Seed = (hashSeed(config.seed) ^ hashSeed(`floor-${startDepth}`)) >>> 0;
-    const floor1 = generateFloor(startDepth, floor1Seed, config.difficulty, allocId, config.maxDepth, false, 1, config.unlockedEncounters ?? [], { cast: config.seed, lessons: !config.knowsGenre });
+    const floor1 = generateFloor(startDepth, floor1Seed, config.difficulty, allocId, config.maxDepth, false, 1, config.unlockedEncounters ?? [], { cast: config.seed, lessons: !config.knowsGenre, recent: config.recentRooms });
     hero.x = floor1.entrance.x;
     hero.y = floor1.entrance.y;
     hero.deepestFloor = startDepth;
@@ -2191,7 +2191,7 @@ export class GameEngine {
     const firstVisit = !this.state.floors[nextDepth];
     if (firstVisit) {
       const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${nextDepth}`)) >>> 0;
-      const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed, lessons: !this.state.config.knowsGenre });
+      const generated = generateFloor(nextDepth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed, lessons: !this.state.config.knowsGenre, recent: this.state.config.recentRooms });
       this.applyChallengesToFloor(generated);
       this.applyPityToFloor(generated);
       this.settleMeeting(generated);
@@ -2578,7 +2578,7 @@ export class GameEngine {
 
   private generateNext(depth: number, perilous: boolean): DungeonFloor {
     const cfg = this.state.config;
-    return generateFloor(depth, this.floorSeed(depth), cfg.difficulty, () => this.allocId(), cfg.maxDepth, perilous, 1, cfg.unlockedEncounters ?? [], { cast: cfg.seed, lessons: !cfg.knowsGenre });
+    return generateFloor(depth, this.floorSeed(depth), cfg.difficulty, () => this.allocId(), cfg.maxDepth, perilous, 1, cfg.unlockedEncounters ?? [], { cast: cfg.seed, lessons: !cfg.knowsGenre, recent: cfg.recentRooms });
   }
 
   /** The floor below, made before the stairs are taken (prepareNextFloor), and the entity number after it. */
@@ -2587,7 +2587,7 @@ export class GameEngine {
   /** Everything a floor is made from. The same key makes the same floor, down to the ids of what lies on it. */
   private aheadKey(depth: number, perilous: boolean, firstId: number): string {
     const cfg = this.state.config;
-    return JSON.stringify([depth, perilous, firstId, cfg.seed, cfg.difficulty, cfg.maxDepth, cfg.unlockedEncounters, cfg.knowsGenre]);
+    return JSON.stringify([depth, perilous, firstId, cfg.seed, cfg.difficulty, cfg.maxDepth, cfg.unlockedEncounters, cfg.knowsGenre, cfg.recentRooms]);
   }
 
   private takeAheadFloor(depth: number, perilous: boolean): DungeonFloor | null {
@@ -2739,6 +2739,7 @@ export class GameEngine {
       const nextRegion = getRegionForDepth(nextDepth);
       const rMeta = REGION_META[nextRegion];
       this.addLog(`You descend to ${nextDepth > 25 ? `Abyssal ${rMeta.name}` : rMeta.name} — Floor ${nextDepth}.`, nextDepth % 5 === 0 ? 'boss' : 'system');
+      applyFloorPrep(hero, nextFloor, (t, tone) => this.addLog(t, tone));
       if (routeLine) {
         this.addLog(routeLine, 'info');
       } else if (perilous && nextFloor.perilous) {
@@ -2807,7 +2808,7 @@ export class GameEngine {
       const prevDepth = floor.depth - 1;
       if (!this.state.floors[prevDepth]) {
         const prevSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${prevDepth}`)) >>> 0;
-        this.state.floors[prevDepth] = generateFloor(prevDepth, prevSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed, lessons: !this.state.config.knowsGenre });
+        this.state.floors[prevDepth] = generateFloor(prevDepth, prevSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed, lessons: !this.state.config.knowsGenre, recent: this.state.config.recentRooms });
       }
       this.setCurrentDepth(prevDepth);
       const prevFloor = this.state.floors[prevDepth];
@@ -3273,7 +3274,7 @@ export class GameEngine {
     if (this.state.floors[depth]) return this.state.floors[depth];
     let n = 0;
     const seed = (hashSeed(cfg.seed) ^ hashSeed(`floor-${depth}`)) >>> 0;
-    return generateFloor(depth, seed, cfg.difficulty, () => `peek_${n++}`, cfg.maxDepth, false, 1, cfg.unlockedEncounters ?? [], { cast: cfg.seed, lessons: !cfg.knowsGenre });
+    return generateFloor(depth, seed, cfg.difficulty, () => `peek_${n++}`, cfg.maxDepth, false, 1, cfg.unlockedEncounters ?? [], { cast: cfg.seed, lessons: !cfg.knowsGenre, recent: cfg.recentRooms });
   }
 
   /** What the merchant here will do for gold, with prices (empty away from a shop). */
@@ -4859,7 +4860,7 @@ export class GameEngine {
     const clamped = Math.max(1, Math.min(this.state.config.maxDepth, depth));
     if (!this.state.floors[clamped]) {
       const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${clamped}`)) >>> 0;
-      const generated = generateFloor(clamped, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed, lessons: !this.state.config.knowsGenre });
+      const generated = generateFloor(clamped, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed, lessons: !this.state.config.knowsGenre, recent: this.state.config.recentRooms });
       this.applyChallengesToFloor(generated);
       this.applyPityToFloor(generated);
       this.settleMeeting(generated);
@@ -4943,7 +4944,7 @@ export class GameEngine {
     const hero = this.state.hero;
     const depth = GameEngine.rushDepth(stage);
     const seedN = (hashSeed(this.state.config.seed) ^ hashSeed(`rush-${depth}`)) >>> 0;
-    const f = generateFloor(depth, seedN, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed, lessons: !this.state.config.knowsGenre });
+    const f = generateFloor(depth, seedN, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed, lessons: !this.state.config.knowsGenre, recent: this.state.config.recentRooms });
     this.applyChallengesToFloor(f);
     this.state.floors[depth] = f;
     this.setCurrentDepth(depth);
@@ -4969,7 +4970,7 @@ export class GameEngine {
     const depth = 26;
     if (!this.state.floors[depth]) {
       const nextSeed = (hashSeed(this.state.config.seed) ^ hashSeed(`floor-${depth}`)) >>> 0;
-      const generated = generateFloor(depth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed, lessons: !this.state.config.knowsGenre });
+      const generated = generateFloor(depth, nextSeed, this.state.config.difficulty, () => this.allocId(), this.state.config.maxDepth, false, 1, this.state.config.unlockedEncounters ?? [], { cast: this.state.config.seed, lessons: !this.state.config.knowsGenre, recent: this.state.config.recentRooms });
       this.applyChallengesToFloor(generated);
       this.state.floors[depth] = generated;
     }

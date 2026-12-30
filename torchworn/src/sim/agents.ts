@@ -19,6 +19,7 @@ import { botRelicPick } from '../core/relics';
 import { kegShot, missileFor } from '../core/actions/barrels';
 import { doorCraft } from '../core/doors';
 import { postGuards, postReach } from '../core/guardPost';
+import { pointAt, regionalRoomDef } from '../core/actions/regional';
 import { quietReach } from '../core/sleepers';
 import { kickPays, kickSetup, marksOnHero, pickWeaponArtMomentTarget } from '../core/combatTactics';
 import { willSurpriseAttack } from '../core/combat';
@@ -60,6 +61,8 @@ export interface Agent {
   play(ctx: AgentContext): Generator<void, void, void>;
 }
 
+type Way = 'flame' | 'dark' | 'rest';
+
 /** The dials of the shared brain. */
 interface Persona {
   /** Keeps the Crown even when the game offers another end. */
@@ -91,6 +94,8 @@ interface Persona {
   /** Keeps the torch at: */
   torch: 'bright' | 'low' | 'stalk';
   shop: ShopPlan;
+  /** Plays for an ending: goes out of its way for what speaks for this way (endings.ts), when it has seen one. */
+  seeks?: readonly Way[];
   /** Looks for kicks & braces up close. */
   kicks?: boolean;
   /** Shuts a door between itself and a beast when hurt. */
@@ -112,10 +117,13 @@ const PERSONAS: Record<string, { label: string; what: string; p: Partial<Persona
   strategist: { label: 'Strategist', what: 'arts, range, full rests, and doors shut on beasts', p: { healAt: 0.4, fleeAt: 0.25, restTo: 1, arts: true, kicks: true, shutsDoors: true } },
   speedrunner: { label: 'Speedrunner', what: 'takes the stairs as soon as it finds them', p: { floorTurns: 0, restTo: 0.6, picksFights: false, shop: 'supplies', takesCrown: true } },
   hoarder: { label: 'Hoarder', what: 'keeps gold and consumables to the end', p: { hoards: true, tries: false, takesCrown: true, ranged: false, healAt: 0.2, shop: 'hoard' } },
-  darkness: { label: 'Darkness specialist', what: 'douses the torch to stalk and to creep past Sleepers and guard posts, keeps it low otherwise', p: { torch: 'stalk', arts: true, kicks: true, healAt: 0.45, restTo: 0.95 } },
+  darkness: { label: 'Darkness specialist', what: 'douses the torch to stalk and to creep past Sleepers and guard posts, keeps it low otherwise', p: { torch: 'stalk', arts: true, kicks: true, healAt: 0.45, restTo: 0.95, seeks: ['dark'] } },
   gambler: { label: 'Risk-taker', what: 'opens every seal, uses every altar, wears cursed gear and takes the perilous stairs', p: { gambles: true, healAt: 0.3, fleeAt: 0, restTo: 0.8, arts: true, shop: 'forge' } },
   optimizer: { label: 'Equipment optimizer', what: 'judges gear by all its properties, tempers and reworks it', p: { tunesGear: true, restTo: 0.95, shop: 'forge' } },
   brawler: { label: 'Brawler', what: 'stays at arm’s length: fights up close with arts, kicks and braces', p: { ranged: false, arts: true, kicks: true, healAt: 0.4, fleeAt: 0.15, restTo: 0.95, shop: 'forge' } },
+  lamplighter: { label: 'Lamplighter', what: 'plays to give the light back: relights every lamp it passes and tends every shrine and hearth', p: { seeks: ['flame'], arts: true, kicks: true, healAt: 0.45, restTo: 0.95 } },
+  mourner: { label: 'Mourner', what: 'plays to lay the deep to rest: finishes what old rooms began and sits in every circle', p: { seeks: ['rest'], arts: true, kicks: true, healAt: 0.45, restTo: 0.95 } },
+  watcher: { label: 'Watcher', what: 'plays for the balance: lights lamps and keeps company with the dark, both', p: { seeks: ['flame', 'dark'], torch: 'stalk', arts: true, kicks: true, healAt: 0.45, restTo: 0.95 } },
   kiter: { label: 'Kiter', what: 'stays away: opens with wands, bow and throws and steps back when safe', p: { ranged: true, arts: false, kites: true, healAt: 0.45, fleeAt: 0.3, restTo: 0.95, shop: 'wares' } },
 };
 
@@ -159,6 +167,9 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
   const letLie = new Set<string>();
   /** Doors shut on beasts on this floor: a door that has not helped three times won't. */
   let shut = 0;
+  /** Decisions left on this floor for going out of its way, and what has been asked of already, with how often. */
+  let detours = 0;
+  const visited = new Map<string, number>();
   if (eng.state.boonOffer?.length) act('chooseStartBoon', eng.state.boonOffer[0]);
 
   while (eng.state.status === 'playing') {
@@ -182,6 +193,8 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
       lock = -1;
       lockSteps = 0;
       creeps = 150;
+      detours = 260;
+      visited.clear();
       letLie.clear();
       shut = 0;
     }
@@ -389,6 +402,21 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
       dare = null;
       if (next && goTo(next)) { dare = { x: next.x, y: next.y }; continue; }
     }
+    if (p.seeks && detours > 0 && hp > 0.6 && !overdue) {
+      const next = errand(eng, p.seeks, visited);
+      if (next) {
+        detours--;
+        if (next.bump && dist(next) <= 1 && (hero.x === next.fx && hero.y === next.fy)) {
+          visited.set(next.key, (visited.get(next.key) ?? 0) + 1);
+          if (step(next.x, next.y)) continue;
+        } else if (next.fx === hero.x && next.fy === hero.y) visited.set(next.key, (visited.get(next.key) ?? 0) + 1);
+        else {
+          const path = eng.planPathTo(next.fx, next.fy);
+          if (path.length && step(path[0].x, path[0].y)) continue;
+          visited.set(next.key, 9);
+        }
+      }
+    }
     const leave = stairs && s.turn - arrived >= p.floorTurns;
     // auto-explore stops while any foe is in sight, asleep or fleeing ones too; a player walks on by hand.
     // after coming back to one spot too often it keeps to its own search, as the two can point opposite ways at a sleeper's edge of sight
@@ -425,6 +453,59 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
       if (++idle > 400) return;
     } else idle = 0;
   }
+}
+
+interface Errand { key: string; x: number; y: number; /** Where to stand for it. */ fx: number; fy: number; /** Walk into it, rather than onto it. */ bump: boolean }
+
+const STRANGE_WAY: Partial<Record<string, Way>> = { wick_shrine: 'flame', black_hearth: 'flame', singing_stone: 'dark', choir_circle: 'rest', eternal_flame: 'rest' };
+
+/** The nearest thing it has seen that speaks for one of the ways it plays for, and is not yet done. Only what a player can see, and only offers it can take. */
+function errand(eng: GameEngine, ways: readonly Way[], visited: ReadonlyMap<string, number>): Errand | null {
+  const floor = eng.getFloor();
+  const hero = eng.state.hero;
+  const seen = (x: number, y: number) => Boolean(getTile(floor, x, y)?.explored);
+  const out: Errand[] = [];
+  const beside = (key: string, x: number, y: number) => {
+    // a thing in a room has floor all round it: from the nearest side
+    const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ fx: x + dx, fy: y + dy }))
+      .filter(({ fx, fy }) => { const t = getTile(floor, fx, fy); return t?.explored && isPassable(t.type, false); })
+      .sort((a, b) => chebyshev(hero.x, hero.y, a.fx, a.fy) - chebyshev(hero.x, hero.y, b.fx, b.fy) || a.fy - b.fy || a.fx - b.fx);
+    const stand = sides.find((q) => q.fx === hero.x && q.fy === hero.y) ?? sides[0];
+    if (stand) out.push({ key, x, y, ...stand, bump: true });
+  };
+  const s = floor.strange;
+  const way = s && STRANGE_WAY[s.id];
+  if (s && way && ways.includes(way) && !s.done && seen(s.x, s.y)) beside('strange', s.x, s.y);
+  if (ways.includes('flame')) for (const c of floor.sconces ?? []) {
+    if (!c.lit && seen(c.fx, c.fy)) out.push({ key: `lamp:${c.id}`, x: c.x, y: c.y, fx: c.fx, fy: c.fy, bump: true });
+  }
+  if (ways.includes('dark')) {
+    const v = floor.veiled, e = floor.wayside;
+    if (v?.seen && !v.used) out.push({ key: 'veiled', x: v.x, y: v.y, fx: v.fx, fy: v.fy, bump: true });
+    if (e && !e.used && (e.kind === 'whisper_crack' || e.kind === 'blood_niche') && seen(e.x, e.y)) beside('wayside', e.x, e.y);
+  }
+  if (ways.includes('rest')) for (const st of floor.stories ?? []) {
+    const def = st.room && regionalRoomDef(st.id);
+    if (!st.room || !def || st.room.done) continue;
+    const at = (i: number) => ({ x: Math.round(st.props[def.points[i].p].x), y: Math.round(st.props[def.points[i].p].y) });
+    if (!def.points.every((_, i) => seen(at(i).x, at(i).y))) continue;
+    const { read, answer, turned, away } = st.room;
+    const does = (i: number) => def.points[i].does ?? 'read';
+    // reads first (the clue is among them), then does what the clue said
+    let i = def.points.findIndex((_, k) => (does(k) === 'read' || does(k) === 'clue') && !read.includes(k));
+    if (i < 0 && away && !away.got) {
+      if (seen(away.x, away.y)) out.push({ key: `away:${st.id}`, ...away, fx: away.x, fy: away.y, bump: false });
+      continue;
+    }
+    if (i < 0) i = def.points.findIndex((_, k) => does(k) === 'give');
+    if (i < 0) i = answer[turned] ?? -1;
+    if (i < 0) continue;
+    const { x, y } = at(i);
+    // standing on it already: a step off and on again would be needed, and exploring on does the first half
+    if (pointAt(st, hero.x, hero.y) !== i) out.push({ key: `room:${st.id}:${i}`, x, y, fx: x, fy: y, bump: false });
+  }
+  const far = (q: Errand) => chebyshev(hero.x, hero.y, q.fx, q.fy);
+  return out.filter((q) => (visited.get(q.key) ?? 0) < 3).sort((a, b) => far(a) - far(b) || a.key.localeCompare(b.key))[0] ?? null;
 }
 
 function isPerilous(eng: GameEngine, at: { x: number; y: number }): boolean {

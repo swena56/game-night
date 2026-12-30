@@ -551,8 +551,8 @@ export const ShopModal: React.FC<Props> = ({ engine, onCoopCommand, onClose, onR
                         ? <span key={k} className="spd-mk-report">{m.scouted[k]}</span>
                         : (
                           <button key={k} className={`spd-btn ${gold >= price ? 'spd-btn-accent' : ''}`} disabled={gold < price}
-                            onClick={() => act({ type: 'shop_service', service: 'scout', enchant: k, price }, () => engine.useShopService({ service: 'scout', enchant: k, price }), 'Report bought.')}>
-                            {{ danger: 'Its dangers', prize: 'Its prizes', way: 'The way through' }[k]} · {price}g
+                            onClick={() => act({ type: 'shop_service', service: 'scout', enchant: k, price }, () => engine.useShopService({ service: 'scout', enchant: k, price }), 'Preparation bought for the next floor.')}>
+                            {{ danger: 'Dangers (ward + traps)', prize: 'Prizes (vaults + secrets)', way: 'Way down (stairs + oil)' }[k]} · {price}g
                           </button>
                         ))}
                     </div>

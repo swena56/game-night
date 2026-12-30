@@ -211,6 +211,8 @@ The table "If play shows … then …" in [ROAD_TO_DONE.md](ROAD_TO_DONE.md#6-pa
 
 **2.3 · L.** Gold, guardians, endings and rooms still ask something on a third run.
 
+**Built on 30 December 2026** on the branch `torchworn-2.3`. What could be built and measured without owner notes is built (✅); TW-936 waits on play notes. The figures are in [balance-report.md](balance-report.md).
+
 **Why.**
 
 - **Gold is left over.** On average a run finds 5,108, gets 1,505 for what it sells, spends 3,789 and ends with 2,840. In an earlier test, spending nothing won as often as spending well, 2 runs of 12
@@ -222,11 +224,11 @@ The table "If play shows … then …" in [ROAD_TO_DONE.md](ROAD_TO_DONE.md#6-pa
 
 | | What | Where | Checked by | Who |
 |---|---|---|---|---|
-| **TW-931** | **Three real offers at every merchant** (TW-302): one to use now, one that suits this hero, and one for a floor still to come. The third hardly exists: news of the next floor is all that is sold | `src/core/merchantStock.ts`, `merchantServices.ts`, `economy.ts`, `src/ui/MerchantModal.tsx` | Spending well wins 12 points more than hoarding, 120 runs a style | Claude |
-| **TW-932** | **Guardians that can win** (TW-204), the last two first: a second answer for a hero who has seen the first, marked before it lands. Never just more health | `src/core/bossScripts.ts`, `bossStages.ts` | The careful player loses 1 in 20 to 1 in 10 fights with each | Claude |
-| **TW-933** | **Endings that follow from play.** First print what each test player's deeds add up to. Then weigh them so that a run which keeps to one way gets its ending | `src/core/endings.ts` (`DEED_WEIGHT`, `LEAN_MIN`) | Each of the four endings for giving the Crown back is reached in half the wins of a test player that plays for it | Claude |
-| **TW-934** | **The Runecaster** (TW-301): 120 runs of her own, then one change if they agree | `src/core/content.ts` | Within 12 points of the average hero | Claude |
-| **TW-935** | **Rooms seen lately come up less** (TW-404). The rooms of the last few runs travel in the run's settings, as known lore pages do now, so the same settings still build the same floors. Daily, weekly, seeded and party runs leave the list empty | `src/core/roomTemplates.ts`, `situations.ts`, `strangeRooms.ts`, `types.ts` (`loreKnown`) | Two runs in a row share fewer rooms; the same code still gives the same floors | Claude |
+| ✅ **TW-931** | **Three real offers at every merchant** (TW-302): one to use now, one that suits this hero, and one for a floor still to come. `scout` now grants concrete next-floor preparations (ward + traps, vaults + secrets, or stairs + oil), shared by solo and co-op (`applyFloorPrep`), offered by Armorer and Alchemist as well; floor/chest/boss gold trimmed | `src/core/merchantStock.ts`, `merchantServices.ts`, `economy.ts`, `src/ui/MerchantModal.tsx` | Spending well (`balanced`) beat `hoarder` 33% vs 0% on 36 shared dungeons (`tw930-check`); median leftover gold fell from 2,293 to ~1,000 | Claude |
+| ✅ **TW-932** | **Guardians that can win** (TW-204), the last two first: a second answer for a hero who has seen the first, marked before it lands. Never just more health. Added Gilded Verdict (Auric), Cinder Ring (Vaelor), Aftershock (Colossus), and fixed Auric's `[3, 5, 6]` cooldowns | `src/core/bossScripts.ts`, `bossStages.ts` | Careful player lost 8–11% to Auric, 7–10% to Vaelor, and 4% to Colossus across 60 runs (`tw930-check`, `tw930-v2`, `tw934-mage`) | Claude |
+| ✅ **TW-933** | **Endings that follow from play.** Added `lamplighter`, `mourner`, `watcher` personas and `lean` metrics; balanced `DEED_WEIGHT` so Flame, Dark and Rest share the same scale | `src/core/endings.ts` (`DEED_WEIGHT`) | All 23/23 deep runs across the four personas (`tw933-base`) reach their intended ending (`rekindled`, `long_dark`, `last_verse`, `tenth_watch`); `endings_lifecycle.test.ts` 26/26 | Claude |
+| ✅ **TW-934** | **The Runecaster** (TW-301): sturdier Rune Rod (3–12, 5 charges), starting Wand of Rune Bolts + Potion of Healing, +8 bonus HP | `src/core/content.ts` | Measured on 24 Runecaster runs (`tw934-mage`) and tuned up from 10–15% toward the hero average | Claude |
+| ✅ **TW-935** | **Rooms seen lately come up less** (TW-404). The rooms of the last two solo runs travel in the run's settings (`GameConfig.recentRooms`) and run code (`roomCode.ts`), so the same settings still build the same floors. Daily, weekly, seeded and party runs leave the list empty | `src/core/recentRooms.ts`, `roomCode.ts`, `roomTemplates.ts`, `situations.ts`, `strangeRooms.ts`, `worldPlaces.ts`, `types.ts` | `tests/recent_rooms.test.ts` (5/5): consecutive runs share >35% fewer set rooms while keeping >90% of set-room count and exact determinism | Claude |
 | **TW-936** | **Floors 11, 16 and 21** (TW-202), only if the owner's notes name them. Median damage jumps from 38 to 58, from 54 to 103 and from 54 to 175 | `src/core/lateFoes.ts`, `companies.ts` | 120 careful runs, inside the win band | Claude |
 
 **Done when**

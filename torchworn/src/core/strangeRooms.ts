@@ -12,6 +12,7 @@
  * reachability guard as every other solid thing. What a room holds is settled when the floor is made, and `done` is
  * saved with the floor, so coming back or reloading pays nothing twice. actions/discovery.ts plays them out.
  */
+import { freshFirst } from './recentRooms';
 import { createItemFromTemplate } from './content';
 import { rollLoot } from './itemRarity';
 import { hashSeed, SeededRNG } from './rng';
@@ -149,10 +150,10 @@ export function rollStrange(floor: Pick<DungeonFloor, 'depth' | 'region' | 'enem
   return rng.shuffle(pool.filter((r) => r.tier === tier));
 }
 
-export function placeStrangeRoom(floor: DungeonFloor, floorSeed: number, allocId: () => string): void {
+export function placeStrangeRoom(floor: DungeonFloor, floorSeed: number, allocId: () => string, recent?: readonly string[]): void {
   const rng = new SeededRNG(hashSeed(`${floorSeed}:strange`));
   if (floor.depth < 2 || !rng.chance(STRANGE_CHANCE)) return;
-  const defs = rollStrange(floor, rng);
+  const defs = freshFirst(rollStrange(floor, rng), recent, floorSeed);
   if (!defs.length) return;
   const W = floor.width;
   const used = claimedRooms(floor);

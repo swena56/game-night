@@ -13,6 +13,7 @@
  * What the other rooms already do (collapsing bridges, sealed and cursed vaults, ambushes, ritual altars, regional
  * templates) stays where it is; see docs/reactive-dungeon.md for the whole list.
  */
+import { freshFirst } from './recentRooms';
 import { hashSeed, SeededRNG } from './rng';
 import { createItemFromTemplate } from './content';
 import { tryBlock } from './variety';
@@ -198,10 +199,10 @@ export function bypassable(floor: DungeonFloor, r: RoomRect): boolean {
 }
 
 /** Set up at most one situation on a finished floor. The caller checks the floor and takes it back if it broke a rule. */
-export function placeSituation(floor: DungeonFloor, floorSeed: number, allocId: () => string): void {
+export function placeSituation(floor: DungeonFloor, floorSeed: number, allocId: () => string, recent?: readonly string[]): void {
   const rng = new SeededRNG(hashSeed(`${floorSeed}:situation`));
   if (!rng.chance(SITUATION_CHANCE)) return;
-  const defs = rng.shuffle(SITUATIONS.filter((d) => floor.depth >= d.minDepth && d.regions.includes(floor.region)));
+  const defs = freshFirst(rng.shuffle(SITUATIONS.filter((d) => floor.depth >= d.minDepth && d.regions.includes(floor.region))), recent, floorSeed);
   if (!defs.length) return;
   const used = claimedRooms(floor);
   // a scene with something to do in it stays; a purely decorative one can give up its room (as strangeRooms.ts does)

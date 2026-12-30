@@ -1076,6 +1076,12 @@ function shop(eng: GameEngine, used: Record<string, number>, plan: ShopPlan = 'b
       bump(used, 'service:charge');
       continue;
     }
+    // prepare for the next floor: a ward and traps marked before deep or boss floors (TW-931)
+    const scout = offers.find((o) => o.id === 'scout');
+    if (scout?.from && !eng.getFloor().merchant?.scouted?.danger && eng.getFloor().depth >= 6 && scout.from <= hero.gold - RESERVE && eng.useShopService({ service: 'scout', enchant: 'danger', price: scout.from })) {
+      bump(used, 'service:scout');
+      continue;
+    }
     // rich, and nothing here worth having: pay for a look at the rest of the cart
     const fresh = offers.find((o) => o.id === 'restock');
     if (fresh?.from && fresh.from * 8 <= hero.gold && eng.getFloor().merchant!.restocks < 2 && eng.useShopService({ service: 'restock', price: fresh.from })) {
