@@ -1215,7 +1215,7 @@ UI.pond = (() => {
     };
   }
 
-  const turnText = (s) => (s.phase === 'playing' && s.pond ? '🎣 Frozen Pond · everyone fishing' : null);
+  const turnText = (s) => (s.phase === 'playing' && s.pond ? '🎣 Everyone fishing' : null);
   const myMove = (s) => s.phase === 'playing' && !!s.pond?.me && ['bite', 'fight'].includes(s.pond.anglers[s.pond.me]?.line?.st);
   // the pond shows its own clock: the room's deadline here is only the next bite or lunge
   const ownTimer = () => true;

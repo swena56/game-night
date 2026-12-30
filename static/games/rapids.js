@@ -1142,7 +1142,7 @@ UI.rapids = (() => {
     return { draw, resize, dispose() { canvas.remove(); }, splash };
   }
 
-  const turnText = (s) => (s.phase === 'playing' ? (s.rapids.races > 1 ? `🚣 Race ${s.rapids.race} of ${s.rapids.races}` : '🚣 River race — first to the finish') : null);
+  const turnText = (s) => (s.phase === 'playing' ? (s.rapids.races > 1 ? `🚣 Race ${s.rapids.race} of ${s.rapids.races}` : '🚣 First to finish') : null);
   const myMove = (s) => s.phase === 'playing' && s.rapids.st === 'race' && s.rapids.me != null;
 
   return { mount, render, unmount, fast, turnText, myMove, focus: true, buildCourse, riverPreview };

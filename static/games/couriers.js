@@ -61,5 +61,5 @@ UI.couriers = (() => {
     snap.players.forEach((p,i)=>{g.globalAlpha=.35;rect(-6.5,p[4]-.4,.8,.8,color(i));g.globalAlpha=1;});const dot=(p,i,alpha)=>{g.globalAlpha=alpha;g.fillStyle=color(i);g.beginPath();g.arc(x(p[0]),y(p[1]),.36*sc,0,Math.PI*2);g.fill();g.globalAlpha=1;};snap.echoes.forEach(e=>dot([e[1],e[2]],e[0],.35));snap.players.forEach((p,i)=>{if(p[5]){if(p[8]){g.strokeStyle='#ffffff';g.lineWidth=3;g.beginPath();g.arc(x(p[0]),y(p[1]),.5*sc,0,Math.PI*2);g.stroke();}dot(p,i,1);if(p[2])rect(p[0]-.15,p[1]-.15,.3,.3,'#f7c86b');}});}
   function loop(){draw3d();drawFlat();raf=requestAnimationFrame(loop);}
   function unmount(){clearInterval(timer);clearTimeout(noticeTimer);cancelAnimationFrame(raf);ro?.disconnect();removeEventListener('keydown',down);removeEventListener('keyup',up);removeEventListener('blur',blur);if(playing()){stick=[0,0];send();}dispose3d();flat?.remove();flat=null;stage=null;S=null;}
-  return {mount,render,fast,unmount,turnText:s=>s.phase==='playing'?`📦 Time-Loop Couriers — loop ${s.couriers.loop} of 3`:null,myMove:s=>s.phase==='playing'&&s.couriers.me!=null,focus:true};
+  return {mount,render,fast,unmount,turnText:s=>s.phase==='playing'?`📦 Loop ${s.couriers.loop} of 3`:null,myMove:s=>s.phase==='playing'&&s.couriers.me!=null,focus:true};
 })();
