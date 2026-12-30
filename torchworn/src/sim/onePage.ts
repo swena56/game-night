@@ -66,6 +66,18 @@ export function onePage({ head, report: r }: ReportFile, before?: ReportFile): s
       `Kills by source: ${shares(r.fights.killShare, was?.fights?.killShare)}.`,
       `Mates still near when a company was first fought: ${(['sleeping', 'wandering'] as const).map((k) => `${k} ${old(pct(r.fights!.companies[k].nearRate), was?.fights ? pct(was.fights.companies[k].nearRate) : undefined)} of ${r.fights!.companies[k].met}`).join(', ')}.`,
       '',
+      ...(r.fights.room ? [
+        'What the place offered, share of fights. A set-up is a keg or a drop. Ready: a throw, a kick or a shut door would do it now, or after one step.',
+        '',
+        ...table(['Region', 'Fights', 'Set-up near', 'ready', 'used', 'Keg near', 'ready', 'used', 'Drop near', 'ready', 'used', 'Door ready', 'used'], Object.entries(r.fights.room).map(([k, a]) => {
+          const w = was?.fights?.room?.[k];
+          const cell = (how: 'near' | 'ready' | 'used', what: 'setup' | 'keg' | 'drop' | 'door') => old(pct(a[how][what]), w && pct(w[how][what]));
+          return [k === 'all' ? 'All' : REGION_META[k as keyof typeof REGION_META]?.name ?? k, a.fights, ...(['setup', 'keg', 'drop'] as const).flatMap((what) => [cell('near', what), cell('ready', what), cell('used', what)]), cell('ready', 'door'), cell('used', 'door')];
+        })),
+        '',
+        `Heroes who died of their own keg, fire or gas: ${old(r.fights.ownFireDeaths, was?.fights?.ownFireDeaths)}.`,
+        '',
+      ] : []),
       ...table(['Weapon art', 'Turns it could be used', 'Moment open', 'Used', 'Used on its Moment'], Object.entries(r.fights.arts).map(([k, a]) => {
         const w = was?.fights?.arts[k];
         return [k, a.chances, old(pct(a.openRate), w ? pct(w.openRate) : undefined), a.used, old(pct(a.onMomentRate), w ? pct(w.onMomentRate) : undefined)];

@@ -216,6 +216,20 @@ export function buildReport(rows: readonly RunRow[]) {
           const c = tally(rs.map((x) => x.companies[k] as unknown as Record<string, number>));
           return [k, { met: c.met ?? 0, nearRate: share(c.near ?? 0, c.mates ?? 0) }];
         })),
+        /** What the place offered, share of fights by region (TW-924). Null in reports from before version 5 of the metrics. */
+        room: (() => {
+          const by = rs.flatMap((x) => (x.room ? [x.room] : []));
+          if (!by.length) return null;
+          const rowOf = (regions: readonly string[]) => {
+            const v = by.flatMap((x) => regions.flatMap((r) => (x[r] ? [x[r]] : [])));
+            const fights = v.reduce((a, x) => a + x.fights, 0);
+            const part = (how: 'near' | 'ready' | 'used') => Object.fromEntries((['setup', 'keg', 'drop', 'door'] as const).map((k) => [k, share(v.reduce((a, x) => a + x[how][k], 0), fights)])) as Record<'setup' | 'keg' | 'drop' | 'door', number>;
+            return { fights, near: part('near'), ready: part('ready'), used: part('used') };
+          };
+          const regions = [...new Set(by.flatMap((x) => Object.keys(x)))];
+          return { all: rowOf(regions), ...Object.fromEntries(regions.map((r) => [r, rowOf([r])])) } as Record<string, ReturnType<typeof rowOf>>;
+        })(),
+        ownFireDeaths: rs.reduce((a, x) => a + (x.ownFire ?? 0), 0),
         arts: Object.fromEntries([...new Set(rs.flatMap((x) => Object.keys(x.arts)))].sort().map((fam) => {
           const c = tally(rs.flatMap((x) => (x.arts[fam] ? [x.arts[fam] as unknown as Record<string, number>] : [])));
           return [fam, { chances: c.chances ?? 0, openRate: share(c.open ?? 0, c.chances ?? 0), used: c.used ?? 0, onMomentRate: share(c.onMoment ?? 0, c.used ?? 0) }];

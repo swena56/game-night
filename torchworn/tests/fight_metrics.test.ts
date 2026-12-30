@@ -74,4 +74,36 @@ describe('fight metrics', () => {
     book.beginCommand('waitTurn', []); s.eng.waitTurn(); book.endCommand('waitTurn', [], 1); book.tick(); book.tick();
     expect(book.finish().fightStats!.companies.wandering).toEqual({ met: 1, mates: 2, near: 1 });
   });
+
+  it('a keg by a foe and an edge behind it are chances the place gave, and a kick over the edge takes one', () => {
+    const s = stage();
+    const e = s.foe(20), at = (x: number, y: number) => s.f.tiles[y * s.f.width + x];
+    s.act('waitTurn');
+    at(e.x + 1, e.y).type = TileType.Chasm;
+    s.f.barrels = [{ id: 'b', x: e.x + 1, y: e.y + 1, kind: 'explosive', intact: true }];
+    s.act('waitTurn');
+    const h = s.eng.state.hero;
+    Object.assign(e, { x: h.x + 1, y: h.y });
+    const t = s.eng.state.turn;
+    s.book.beginCommand('kickAt', [e.x, e.y]);
+    s.eng.kickAt(e.x, e.y);
+    s.book.endCommand('kickAt', [e.x, e.y], s.eng.state.turn - t);
+    s.book.tick();
+    const { room, ownFire } = s.fights();
+    const row = Object.values(room!)[0];
+    expect(row).toMatchObject({ fights: 1, near: { keg: 1, drop: 1, setup: 1 }, ready: { drop: 1, keg: 0, setup: 1 }, used: { drop: 1, keg: 0, setup: 1 } });
+    expect(ownFire).toBe(0);
+  });
+
+  it('a keg is ready only from a safe distance', () => {
+    for (const [away, ready] of [[1, 0], [4, 1]]) {
+      const s = stage();
+      const h = s.eng.state.hero, e = s.foe(20, { x: h.x + away, y: h.y, statuses: [{ kind: 'rooted', duration: 99, power: 1 }] });
+      s.f.barrels = [{ id: 'b', x: e.x, y: e.y + 1, kind: 'explosive', intact: true }];
+      s.act('waitTurn');
+      const row = Object.values(s.fights().room!)[0];
+      expect(row.near.keg).toBe(1);
+      expect(row.ready.keg).toBe(ready);
+    }
+  });
 });
