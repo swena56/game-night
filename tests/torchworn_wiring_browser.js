@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require('playwright-core');
-const { passTitle } = require('./torchworn_title');
+const { passTitle, lit } = require('./torchworn_title');
 
 const OUT = process.argv[2] || path.join(process.env.TMPDIR || '/tmp', 'torchworn-wiring');
 fs.mkdirSync(OUT, { recursive: true });
@@ -34,6 +34,7 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     await passTitle(page);
     await page.waitForFunction((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t); b?.click(); return Boolean(b); }, 'Skip introduction', { timeout: 60000 }); // pressed in the page: a slow machine never holds still for a real click
     await page.waitForFunction((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t); b?.click(); return Boolean(b); }, 'Descend without an offering', { timeout: 60000 }); // pressed in the page: a slow machine never holds still for a real click
+    await lit(page);
     await page.waitForTimeout(400);
     const skip = page.locator('.descent-skip');
     if (await skip.count()) await skip.click().catch(() => {});
@@ -166,6 +167,7 @@ const BASE = process.env.SPD_URL || 'http://localhost:5173/';
     await passTitle(page);
     await page.waitForFunction((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t); b?.click(); return Boolean(b); }, 'Skip introduction', { timeout: 60000 }); // pressed in the page: a slow machine never holds still for a real click
     await page.waitForFunction((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t); b?.click(); return Boolean(b); }, 'Descend without an offering', { timeout: 60000 }); // pressed in the page: a slow machine never holds still for a real click
+    await lit(page);
     await page.waitForTimeout(400);
     if (await skip.count()) await skip.click().catch(() => {});
     await page.waitForTimeout(400);

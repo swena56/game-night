@@ -1,8 +1,8 @@
 import { j as s } from "./torchworn-chunk-react-XGxoARbO.js";
-import { U as f, dV as F, dW as d, dX as N, dY as v, dZ as B, af as _ } from "./torchworn-chunk-gameNightEntry-Bp-N2E7L.js";
-import { i as g } from "./torchworn-chunk-IconText-CIIFFw1A.js";
-import { objectiveLine as k, allyBearing as D, botIdentity as M, botOrderTag as E } from "./torchworn-chunk-PartyCommand-DbGcCOjM.js";
-function H(a) {
+import { U as f, d_ as A, d$ as d, e0 as _, e1 as N, e2 as v, e3 as B, af as D } from "./torchworn-chunk-gameNightEntry-DmOnE1OR.js";
+import { i as b } from "./torchworn-chunk-IconText-Da-yWd2m.js";
+import { objectiveLine as k, allyBearing as E, botIdentity as M, botOrderTag as H } from "./torchworn-chunk-PartyCommand-OFFWOA2f.js";
+function C(a) {
   switch (a) {
     case "combat":
       return "Fighting";
@@ -32,23 +32,23 @@ function H(a) {
       return "Active";
   }
 }
-const Y = ({
+const P = ({
   coopState: a,
   exitPos: p,
   mySeatId: t,
-  myCoopId: i,
+  myCoopId: l,
   myCoopHero: c,
   spectating: w,
-  partyInspectId: b,
+  partyInspectId: g,
   onToggleInspect: R,
   onShowMap: T,
   onOpenTrade: $,
   onLeadHero: y,
   isMate: L
 }) => {
-  const o = a.heroOrder.map((n) => a.heroes[n]).filter((n) => n && !n.dead), u = p ? o.filter((n) => Math.max(Math.abs(n.x - p.x), Math.abs(n.y - p.y)) <= 2).length : 0, O = a.settings.lootMode === "round_robin" ? "Round-Robin" : a.settings.lootMode === "shared_pool" ? "Free-for-All · shared resources" : "Free-for-All", x = a.heroOrder.map((n) => a.heroes[n]).filter((n) => n && !n.dead && !n.downed), j = a.settings.lootMode === "round_robin" && x.length ? x[a.lootRoundRobinIdx % x.length] : null;
+  const o = a.heroOrder.map((n) => a.heroes[n]).filter((n) => n && !n.dead), u = p ? o.filter((n) => Math.max(Math.abs(n.x - p.x), Math.abs(n.y - p.y)) <= 2).length : 0, F = a.settings.lootMode === "round_robin" ? "Round-Robin" : a.settings.lootMode === "shared_pool" ? "Free-for-All · shared resources" : "Free-for-All", x = a.heroOrder.map((n) => a.heroes[n]).filter((n) => n && !n.dead && !n.downed), j = a.settings.lootMode === "round_robin" && x.length ? x[a.lootRoundRobinIdx % x.length] : null;
   return /* @__PURE__ */ s.jsxs("div", { className: "spd-card spd-party-list", children: [
-    i !== t && /* @__PURE__ */ s.jsxs("div", { className: "spd-pilot", "data-testid": "pilot-banner", role: "status", children: [
+    l !== t && /* @__PURE__ */ s.jsxs("div", { className: "spd-pilot", "data-testid": "pilot-banner", role: "status", children: [
       /* @__PURE__ */ s.jsxs("span", { children: [
         "Leading ",
         /* @__PURE__ */ s.jsx("b", { children: c?.playerName })
@@ -59,14 +59,14 @@ const Y = ({
     /* @__PURE__ */ s.jsxs("div", { className: "spd-party-meta", children: [
       /* @__PURE__ */ s.jsxs("span", { children: [
         "Loot: ",
-        /* @__PURE__ */ s.jsx("b", { style: { color: "#e8d5a8" }, children: O })
+        /* @__PURE__ */ s.jsx("b", { style: { color: "#e8d5a8" }, children: F })
       ] }),
       j && /* @__PURE__ */ s.jsxs("span", { title: "The next eligible member with room receives the item.", children: [
         "Next: ",
         j.playerName,
         " (if space)"
       ] }),
-      k(a) && /* @__PURE__ */ s.jsx("span", { style: { color: "#67e8f9", fontWeight: 700 }, "data-testid": "party-objective", children: g(k(a) ?? "", 13) }),
+      k(a) && /* @__PURE__ */ s.jsx("span", { style: { color: "#67e8f9", fontWeight: 700 }, "data-testid": "party-objective", children: b(k(a) ?? "", 13) }),
       u > 0 && u < o.length && /* @__PURE__ */ s.jsxs("span", { style: { color: "#2dd4bf", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 3 }, children: [
         /* @__PURE__ */ s.jsx(f, { name: "stairsDown", size: 12 }),
         " Gathering at Stairs (",
@@ -77,10 +77,10 @@ const Y = ({
       ] }),
       o.some((n) => n.readyForStairs) && /* @__PURE__ */ s.jsx("span", { style: { color: "var(--frost-hi)", fontWeight: 700 }, children: "Descent pending" })
     ] }),
-    a.heroOrder.filter((n) => n !== i && L(a, i, n)).map((n) => {
-      const e = a.heroes[n], l = a.intents[n];
+    a.heroOrder.filter((n) => n !== l && L(a, l, n)).map((n) => {
+      const e = a.heroes[n], i = a.intents[n];
       if (!e) return null;
-      const A = Math.max(0, Math.min(100, e.hp / Math.max(1, e.maxHp) * 100)), m = F(e), h = e.statuses.filter((r) => r.duration > 0 && !d[r.kind]?.positive);
+      const O = Math.max(0, Math.min(100, e.hp / Math.max(1, e.maxHp) * 100)), m = A(e), h = e.statuses.filter((r) => r.duration > 0 && !d[r.kind]?.positive);
       return /* @__PURE__ */ s.jsxs("div", { className: "spd-party-card", "data-ally-id": n, children: [
         /* @__PURE__ */ s.jsx("span", { className: "spd-party-dot", style: { background: e.color } }),
         /* @__PURE__ */ s.jsxs("div", { className: "spd-party-info", children: [
@@ -89,7 +89,7 @@ const Y = ({
               "button",
               {
                 className: "spd-party-inspect",
-                "aria-expanded": b === n,
+                "aria-expanded": g === n,
                 "aria-label": `Inspect ${e.playerName}`,
                 onClick: () => R(n),
                 children: e.playerName
@@ -100,19 +100,19 @@ const Y = ({
               "/",
               e.maxHp
             ] }),
-            !e.dead && a.heroes[i] && /* @__PURE__ */ s.jsx("span", { className: "spd-party-bearing", title: "Distance and direction", children: D(a.heroes[i], e) }),
+            !e.dead && a.heroes[l] && /* @__PURE__ */ s.jsx("span", { className: "spd-party-bearing", title: "Distance and direction", children: E(a.heroes[l], e) }),
             e.downed ? /* @__PURE__ */ s.jsxs("span", { className: "spd-party-tag danger", children: [
               "Downed ",
               e.bleedoutTurns,
               "t"
             ] }) : e.dead ? /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", children: "Slain" }) : e.isBot ? /* @__PURE__ */ s.jsxs("span", { className: "spd-party-tag", title: `${M(e).title}
 ${e.botState?.lastDecisionReason ?? ""}`, children: [
-              g(M(e).icon, 12),
+              b(M(e).icon, 12),
               " ",
-              g(E(a, e) ?? H(e.botState?.mode), 12)
-            ] }) : e.connected ? e.readyForStairs ? /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", style: { color: "var(--frost-hi)" }, children: "At Stairs" }) : a.turnMode === "combat" && !l ? /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", children: a.eligibleHeroIds?.includes(n) ? "Choosing" : "Recovering" }) : null : /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", children: e.pilotedBy ? `Led by ${a.heroes[e.pilotedBy]?.playerName ?? "a friend"}` : "Offline (AI)" })
+              b(H(a, e) ?? C(e.botState?.mode), 12)
+            ] }) : e.connected ? e.readyForStairs ? /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", style: { color: "var(--frost-hi)" }, children: "At Stairs" }) : a.turnMode === "combat" && !i ? /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", children: a.eligibleHeroIds?.includes(n) ? "Choosing" : "Recovering" }) : null : /* @__PURE__ */ s.jsx("span", { className: "spd-party-tag", children: e.pilotedBy ? `Led by ${a.heroes[e.pilotedBy]?.playerName ?? "a friend"}` : "Offline (AI)" })
           ] }),
-          /* @__PURE__ */ s.jsx("div", { className: "spd-party-hp-track", children: /* @__PURE__ */ s.jsx("div", { className: "spd-party-hp-fill", style: { width: `${A}%` } }) }),
+          /* @__PURE__ */ s.jsx("div", { className: "spd-party-hp-track", children: /* @__PURE__ */ s.jsx("div", { className: "spd-party-hp-fill", style: _(O, 100) }) }),
           !e.dead && /* @__PURE__ */ s.jsxs("div", { className: "spd-party-conditions", children: [
             /* @__PURE__ */ s.jsxs(
               "span",
@@ -139,12 +139,12 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
               h.length - 2
             ] })
           ] }),
-          b === n && /* @__PURE__ */ s.jsxs("div", { className: "spd-party-details", children: [
+          g === n && /* @__PURE__ */ s.jsxs("div", { className: "spd-party-details", children: [
             /* @__PURE__ */ s.jsxs("span", { children: [
               "Level ",
               e.level,
               " ",
-              _[e.heroClass].name,
+              D[e.heroClass].name,
               " · Floor ",
               a.currentDepth,
               " · ",
@@ -171,7 +171,7 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
                   children: "Trade"
                 }
               ),
-              !a.match && a.heroes[t] && !e.isBot && !e.connected && !e.dead && (!e.pilotedBy || e.pilotedBy === t) && i === t && /* @__PURE__ */ s.jsxs(
+              !a.match && a.heroes[t] && !e.isBot && !e.connected && !e.dead && (!e.pilotedBy || e.pilotedBy === t) && l === t && /* @__PURE__ */ s.jsxs(
                 "button",
                 {
                   className: "spd-btn",
@@ -187,16 +187,16 @@ ${e.botState?.lastDecisionReason ?? ""}`, children: [
             ] })
           ] })
         ] }),
-        l && /* @__PURE__ */ s.jsxs("span", { className: `spd-party-intent ${l.confirmed ? "ready" : ""}`, children: [
-          /* @__PURE__ */ s.jsx(f, { name: l.confirmed ? "check" : "wait", size: 11 }),
+        i && /* @__PURE__ */ s.jsxs("span", { className: `spd-party-intent ${i.confirmed ? "ready" : ""}`, children: [
+          /* @__PURE__ */ s.jsx(f, { name: i.confirmed ? "check" : "wait", size: 11 }),
           " ",
-          l.label
+          i.label
         ] })
       ] }, n);
     })
   ] });
 };
 export {
-  Y as CoopPartyPanel,
-  H as botModeLabel
+  P as CoopPartyPanel,
+  C as botModeLabel
 };

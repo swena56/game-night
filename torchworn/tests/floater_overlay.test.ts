@@ -5,7 +5,7 @@ import { discoverySignature } from '../src/core/codexDiscoveries';
 import { GameEngine } from '../src/core/engine';
 import { createItemFromTemplate } from '../src/core/content';
 import type { ProjectedFloater } from '../src/render/scene';
-import { createFloaterBus, FloaterOverlay } from '../src/ui/FloaterOverlay';
+import { createFloaterBus, FloaterOverlay, floaterTransform } from '../src/ui/FloaterOverlay';
 
 const hit = { id: 'f1', text: '-12', x: 40, y: 60, color: '#fff', opacity: 1, scale: 1.5, kind: 'hurt' } as unknown as ProjectedFloater;
 
@@ -33,6 +33,26 @@ describe('floating numbers outside the main interface', () => {
     expect(html).toContain('spd-floater spd-floater-number spd-floater-big spd-floater-hurt');
     expect(html).toContain('scale(1.50)');
     expect(html).toContain('-12');
+  });
+
+  it('is moved by transform alone, and React hears only of numbers that come or go', () => {
+    const bus = createFloaterBus();
+    bus.emit([hit]);
+    const cast = bus.getCast();
+    bus.emit([{ ...hit, x: 41, y: 52, opacity: 0.8, scale: 1 }]);
+    expect(bus.getCast()).toBe(cast);
+    expect(bus.getSnapshot()[0].y).toBe(52);
+    bus.emit([{ ...hit, id: 2 }, { ...hit, y: 50 }]);
+    expect(bus.getCast()).toHaveLength(2);
+    expect(floaterTransform(hit)).toBe('translate(40.0px, 60.0px) translate(-50%, -50%) scale(1.50)');
+    const html = renderToStaticMarkup(createElement(FloaterOverlay, { bus }));
+    expect(html).not.toMatch(/left:|top:/);
+  });
+
+  it('keeps the look of a big number for its whole life, not for the pop of a small one', () => {
+    const bus = createFloaterBus();
+    bus.emit([{ ...hit, scale: 1.55, big: false }]);
+    expect(renderToStaticMarkup(createElement(FloaterOverlay, { bus }))).not.toContain('spd-floater-big');
   });
 });
 

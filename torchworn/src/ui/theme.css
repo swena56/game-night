@@ -221,12 +221,16 @@
   background: #050405; border: 1px solid #000; outline: 1px solid var(--iron);
   overflow: hidden;
 }
-.tw-gauge-fill, .tw-gauge-ghost, .tw-gauge-over { position: absolute; inset: 0 auto 0 0; }
-.tw-gauge-fill { background: linear-gradient(180deg, var(--g-lit), var(--g) 55%); transition: width 150ms var(--ease); }
+.tw-gauge-fill, .tw-gauge-ghost { position: absolute; inset: 0; transform-origin: 0 50%; }
+.tw-gauge-fill { background: linear-gradient(180deg, var(--g-lit), var(--g) 55%); transition: transform 150ms var(--ease); }
 /* what was just lost stays a moment, pale, then follows */
-.tw-gauge-ghost { background: rgba(236, 227, 210, 0.75); transition: width 420ms 180ms var(--ease); }
+.tw-gauge-ghost { background: rgba(236, 227, 210, 0.75); transition: transform 420ms 180ms var(--ease); }
+/* On Low a bar steps instead of gliding: the page is put together anew for every picture of a glide, a fifth of all the
+   graphics work in a fight (docs/render-profile.md). What was lost still lingers, then drops. */
+.spd-gfx-low :is(.tw-gauge-fill, .spd-enemy-hp-fill, .spd-boss-bar-fill, .spd-party-hp-fill) { transition: none; }
+.spd-gfx-low .tw-gauge-ghost { transition: transform 0s 320ms; }
 .tw-gauge-tick { position: absolute; inset: 0 auto 0 0; width: 2px; margin-left: -1px; background: var(--bone); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.75); }
-.tw-gauge-over { top: auto; height: 3px; background: var(--frost-hi); }
+.tw-gauge-over { position: absolute; inset: 0 auto 0 0; top: auto; height: 3px; background: var(--frost-hi); }
 .tw-gauge-cells { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--cells, 10) - 1px), rgba(0, 0, 0, 0.72) calc(100% / var(--cells, 10) - 1px) calc(100% / var(--cells, 10))); }
 .tw-gauge-num { flex: 0 0 auto; font-size: var(--spd-fs-md); font-weight: 700; color: var(--bone); }
 .tw-hp { --g: #a52f27; --g-lit: #d4574a; }

@@ -1,6 +1,13 @@
 import React from 'react';
 
 /**
+ * How full a bar is, for one that spans its whole track. By transform and not by width: a bar that glides to its new
+ * width has the page laid out and painted again for every picture of the dungeon meanwhile.
+ */
+export const barFill = (value: number, max: number): React.CSSProperties =>
+  ({ transform: `scaleX(${Math.max(0, Math.min(1, value / Math.max(1, max))).toFixed(4)})` });
+
+/**
  * One segmented gauge: icon, cells, exact number. The cells are countable, the number is always printed, and what was
  * just lost lingers pale behind the fill for a moment (theme.css .tw-gauge).
  */
@@ -25,8 +32,8 @@ export const Gauge: React.FC<{
     <span className={`tw-gauge tw-${kind} ${tone} ${className}`}>
       {icon}
       <span className="tw-gauge-track" aria-hidden="true">
-        <span className="tw-gauge-ghost" style={{ width: pct(value) }} />
-        <span className="tw-gauge-fill" style={{ width: pct(value) }} />
+        <span className="tw-gauge-ghost" style={barFill(value, max)} />
+        <span className="tw-gauge-fill" style={barFill(value, max)} />
         {over > 0 && <span className="tw-gauge-over" style={{ width: pct(over) }} />}
         {cells > 1 && <span className="tw-gauge-cells" style={{ ['--cells' as string]: cells }} />}
         {tick !== undefined && tick < max && <span className="tw-gauge-tick" style={{ left: pct(tick) }} />}

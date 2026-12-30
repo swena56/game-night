@@ -11,8 +11,12 @@ async function passTitle(page, timeout = 15000) {
   if (first === 'neither' || !(await begin.count())) return first;
   await begin.click();
   await begin.waitFor({ state: 'detached', timeout });
+  await lit(page);
   return 'title';
 }
+
+// No turn is taken while the dungeon's first picture is still being made; in software that takes a while.
+const lit = (page) => page.locator('[data-testid="unlit"]').waitFor({ state: 'detached', timeout: 60000 });
 
 // The offering altar in front of a party's run: leave it without an offering, and see that it is gone. A page that is still
 // busy with its 3D view may say "Try again shortly": then press again, as a person would. It has to let go in the end: a slow
@@ -23,8 +27,8 @@ async function passAltar(page) {
   await page.getByText('Skip introduction', { exact: true }).click();
   for (let presses = 1; presses <= 3; presses++) {
     await page.getByText('Descend without an offering', { exact: true }).click();
-    if (await altar.waitFor({ state: 'detached', timeout: 10000 }).then(() => true, () => false)) return;
+    if (await altar.waitFor({ state: 'detached', timeout: 10000 }).then(() => true, () => false)) return lit(page);
   }
   throw new Error(`the offering altar stayed after three presses, saying: ${(await page.locator('.spd-toast').allTextContents()).join(' | ') || 'nothing'}`);
 }
-module.exports = { passTitle, passAltar };
+module.exports = { passTitle, passAltar, lit };

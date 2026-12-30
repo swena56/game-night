@@ -183,7 +183,8 @@
 .spd-boss-bar-fill {
   height: 100%;
   background: linear-gradient(90deg, var(--blood), var(--blood-hi), var(--ember));
-  transition: width 180ms ease;
+  transform-origin: 0 50%;
+  transition: transform 180ms ease;
 }
 
 .spd-boss-bar-fill.shielded {
@@ -236,8 +237,7 @@
 /* Rich Run Summary Screen */
 
 .spd-floater {
-  position: absolute;
-  transform: translate(-50%, -50%);
+  position: absolute; left: 0; top: 0; /* placed by transform alone: FloaterOverlay.tsx */
   font-weight: 800;
   font-size: var(--spd-fs-xl);
   text-shadow: -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000, 1px 1px 1px #000, 0 2px 4px #000;
@@ -972,7 +972,8 @@ body.spd-pad-active .spd-modal :focus {
 .spd-party-hp-fill {
   height: 100%;
   background: linear-gradient(90deg, var(--blood), var(--blood));
-  transition: width 160ms ease;
+  transform-origin: 0 50%;
+  transition: transform 160ms ease;
 }
 
 .spd-party-conditions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px; color: var(--gold-hi); font-size: var(--spd-fs-xs); }
@@ -1095,6 +1096,7 @@ body.spd-pad-active .spd-modal :focus {
    to reach Drink / Equip (#2764); the panel scrolls on its own when it is tall. */
 
 /* Crits and big hits: heavier stroke so the number reads at a glance */
+/* not opacity as well: that gave every number a surface of its own to be blended from, a fifth of a picture on Low */
 .spd-floater { will-change: transform; transform-origin: 50% 50%; }
 .spd-floater-big {
   font-weight: 900;
@@ -1385,6 +1387,8 @@ body.spd-pad-active .spd-modal :focus {
   background: var(--ob-0);
   pointer-events: all;
 }
+/* the same over the view and its panels, but under every window: an offering can be chosen meanwhile */
+.spd-unlit { position: absolute; inset: 0; z-index: 21; display: flex; align-items: center; justify-content: center; background: var(--ob-0); }
 .spd-resume-veil-text {
   color: var(--gold-hi);
   font-size: 15px;

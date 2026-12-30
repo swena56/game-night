@@ -97,6 +97,8 @@ import { drawInOnePass } from './singlePass';
 import { merchantSpot } from '../core/merchantSpot';
 import { ProgramKeeper, programKeepers } from './programKeeper';
 import { beginDeath, poseDeath, type Fallen } from './deaths';
+import { FirstPicture } from './firstPicture';
+import { setOpening } from './opening';
 import { ShaderWarmup } from './shaderWarmup';
 import { ShaderRehearsal } from './shaderRehearsal';
 import { FloorSplats } from './floorSplats';
@@ -147,6 +149,8 @@ export interface ProjectedFloater {
   y: number;
   opacity: number;
   scale: number;
+  /** Big for as long as it lives, not only in the pop of its arrival. */
+  big?: boolean;
   kind?: FloaterKind;
 }
 
@@ -220,6 +224,8 @@ export interface RendererCallbacks {
   onTapNowhere?: () => void;
   onTileHover: (x: number, y: number) => void;
   onFloatersUpdate?: (floaters: ProjectedFloater[]) => void;
+  /** The dungeon waits for its first picture (true), or has it, or never will (false). Until then nobody should play: there is nothing to see. */
+  onOpening?: (waiting: boolean) => void;
   /** A quiet moment: get something outside the scene ready for later (the floor below, the backpack). True if it did. */
   onQuiet?: () => boolean;
   /** Auto graphics changed the preset (only while setAutoQuality(true)); direction says which way. */
@@ -527,6 +533,10 @@ export class DungeonRenderer {
   /** Holds the last material of each compiled shader so floor rebuilds reuse programs instead of relinking them. */
   private programKeeper: ProgramKeeper;
   private shaderWarmup: ShaderWarmup;
+  private readonly firstPicture: FirstPicture;
+  /** The first picture has been handed to the graphics chip; and the chip has finished it. */
+  private openingSent = false;
+  private openingDrawn = false;
   private renderPass: RenderPass | null = null;
   private litSpanTick = 0;
   /** level-up flare of the hero's light, 1 → 0 over 1.6 s */
@@ -642,10 +652,15 @@ export class DungeonRenderer {
     this.lightOcclusion = new PointLightOcclusion(this.renderer, this.scene, (material) => this.metalReflections.apply(material));
     this.programKeeper = new ProgramKeeper(this.renderer);
     programKeepers.add(this.programKeeper);
-    this.shaderWarmup = new ShaderWarmup(this.renderer, (material) => {
+    const prepareMaterial = (material: THREE.Material): void => {
       this.metalReflections.apply(material);
       patchPointLightMaterial(material, this.renderer, this.scene);
-    }, [
+    };
+    this.firstPicture = new FirstPicture(this.renderer, prepareMaterial, () => (this.postEnabled ? [this.bloomPass.materialHighPassFilter, ...this.bloomPass.separableBlurMaterials, this.bloomPass.compositeMaterial, this.bloomPass.blendMaterial, this.lastPass()] : []));
+    // three.js asks these once and remembers the answers. Asked with the first texture, they waited for all the shaders and the picture before them: 4 s on High
+    this.renderer.capabilities.getMaxAnisotropy();
+    for (const name of ['WEBGL_multisampled_render_to_texture', 'OES_texture_float_linear', 'EXT_color_buffer_float']) this.renderer.extensions.has(name);
+    this.shaderWarmup = new ShaderWarmup(this.renderer, prepareMaterial, [
       () => createWaterMaterial(this.waterUniforms, this.tileLightUniforms, this.wallOcclusionUniforms),
       (pixel) => { // a floor without water beside it
         const stone = new THREE.MeshStandardMaterial({ map: pixel, normalMap: pixel, roughnessMap: pixel });
@@ -852,6 +867,9 @@ export class DungeonRenderer {
     this.pacer.syncDrawTime(this.lastTime);
     // Defer the first rendered frame to rAF so callers (App) apply saved graphics quality (e.g. Low/Medium)
     // before compiling WebGL shaders, avoiding a throwaway High+bloom+shadows compile pass on Frame 0.
+    setOpening(this, true);
+    this.pacer.firstOwed = true;
+    this.callbacks.onOpening?.(true);
     this.rafId = requestAnimationFrame(this.loop);
   }
 
@@ -1208,6 +1226,7 @@ export class DungeonRenderer {
       this.programKeeper.clear();
       this.shaderWarmup.reset();
     }
+    if (!this.firstPicture.done) this.firstPicture.restart();
     if (this.mistInst) this.mistInst.visible = settings.atmosphere;
     this.glowMat.uniforms.uStrength.value = settings.postProcessing ? 0.50 : 0.72;
     this.poke();
@@ -1313,6 +1332,13 @@ export class DungeonRenderer {
     ctx.textBaseline = 'top';
     ctx.fillText(caption, pad * 2, out.height - fontPx - pad * 2);
     return out.toDataURL('image/png');
+  }
+
+  /** The pass to the screen, with the switches it would only set itself as it draws. */
+  private lastPass(): THREE.Material {
+    const { material } = this.outputPass;
+    material.defines = { SRGB_TRANSFER: '', ACES_FILMIC_TONE_MAPPING: '' };
+    return material;
   }
 
   /**
@@ -6954,9 +6980,10 @@ export class DungeonRenderer {
 
   /** Get something ready for later, if nothing has happened for a moment and nothing is waiting to be shown. */
   private prepareAhead(now: number): void {
-    if (now - this.lastEventAt < 200 || now - this.lastPreparedAt < 90 || this.propsLate || this.contextLost) return;
-    if (!this.sculptAhead() && !this.callbacks.onQuiet?.() && !this.shaderWarmup.done) {
-      this.shaderWarmup.step(this.scene, this.rig.view, this.postEnabled ? this.composerTarget : null);
+    if (!this.openingDrawn || now - this.lastEventAt < 200 || now - this.lastPreparedAt < 90 || this.propsLate || this.contextLost) return;
+    const target = this.postEnabled ? this.composerTarget : null;
+    if (!this.firstPicture.askBeside(this.scene, this.rig.view, target) && !this.sculptAhead() && !this.callbacks.onQuiet?.() && !this.shaderWarmup.done) {
+      this.shaderWarmup.step(this.scene, this.rig.view, target);
     }
     this.lastPreparedAt = performance.now();
   }
@@ -7234,6 +7261,7 @@ export class DungeonRenderer {
     this.dropRehearsal();
     this.programKeeper.clear();
     this.shaderWarmup.reset();
+    this.firstPicture.restart();
     this.gpuTimer?.dispose();
     this.gpuTimer = null;
     this.recoveryBanner.show('Restoring dungeon view…');
@@ -7548,6 +7576,8 @@ export class DungeonRenderer {
   private giveUp(err: unknown): void {
     if (this.crashed) return;
     this.crashed = true;
+    setOpening(this, false); // nobody need wait for a view that is gone
+    this.callbacks.onOpening?.(false);
     console.error('[torchworn] renderer gave up; host will rebuild it', err);
     this.callbacks.onRenderCrash?.(err);
   }
@@ -7573,6 +7603,10 @@ export class DungeonRenderer {
       this.contextLost = true;
       this.armContextWatch();
     }
+    if (this.openingSent && !this.openingDrawn && this.firstPicture.arrived(now)) {
+      this.openingDrawn = true;
+      setOpening(this, false);
+    }
     const hidden = typeof document !== 'undefined' && document.hidden;
     const busy = !hidden && !this.contextLost && !this.pacer.isModalPaused() && this.isBusy(now);
     const decision = this.pacer.shouldDraw(now, {
@@ -7595,6 +7629,14 @@ export class DungeonRenderer {
     const cpuStart = performance.now();
     this.catchUp();
     this.flushStaggered(cpuStart);
+    if (!this.firstPicture.done) {
+      drawInOnePass(this.scene); // decides which shader a see-through surface gets
+      if (!this.firstPicture.step(now, this.scene, this.rig.view, this.postEnabled ? this.composerTarget : null)) {
+        this.pacer.notYet();
+        return;
+      }
+      this.openingDrawn = this.openingSent = false;
+    }
     const { frameSec, rawDt } = this.pacer.consumeFrameDelta(now);
     this.lastFrameSec = frameSec;
     this.lastTime = now;
@@ -8367,6 +8409,10 @@ export class DungeonRenderer {
       this.lastSceneCounts[2] = this.actorsGroup.children.length;
       this.lastSceneCounts[3] = this.worldGroup.children.length;
     }
+    if (!this.openingDrawn && !this.firstPicture.settled(this.scene, this.rig.view)) {
+      this.pacer.notYet();
+      return;
+    }
     const drawStart = performance.now();
     this.renderer.info.reset();
     this.gpuTimer?.begin(now);
@@ -8388,6 +8434,12 @@ export class DungeonRenderer {
     // frame rate and CPU time per drawn frame, averaged each second (#2588 item 10)
     const drawEnd = performance.now();
     this.pacer.recordDrawnFrame(now, drawEnd - cpuStart, busy, drawEnd - drawStart);
+    if (!this.openingDrawn && !this.openingSent) {
+      this.openingSent = true;
+      this.pacer.firstOwed = false;
+      this.callbacks.onOpening?.(false);
+      this.firstPicture.sent(now);
+    }
     this.prepareAhead(now);
     // layout telemetry for the screen-size checks (#2587): share of the canvas width the visible floor spans
     if (this.litSpanTick++ % 30 === 1) {
@@ -8431,6 +8483,7 @@ export class DungeonRenderer {
           y: (-v.y * 0.5 + 0.5) * h + fl.lift,
           opacity: k < 0.66 ? 1 : Math.max(0, (1 - k) / 0.34),
           scale: fl.scale * pop,
+          big: fl.scale >= 1.4,
           kind: fl.kind,
         });
       }
@@ -8444,6 +8497,8 @@ export class DungeonRenderer {
 
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
+    setOpening(this, false);
+    if (!this.openingSent) this.callbacks.onOpening?.(false);
     programKeepers.delete(this.programKeeper);
     this.programKeeper.dispose();
     this.shaderWarmup.dispose();

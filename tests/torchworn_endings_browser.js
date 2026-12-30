@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require('playwright-core');
+const { lit } = require('./torchworn_title');
 
 const OUT = process.argv[2] || path.join(process.env.TMPDIR || '/tmp', 'torchworn-endings');
 const FORM = process.argv[3] || 'phone';
@@ -50,6 +51,7 @@ const run = async (part) => {
       if (await id('title-begin').count()) await id('title-begin').click();
       await page.getByText('Skip introduction', { exact: true }).click().catch(() => {});
       await page.getByText('Descend without an offering', { exact: true }).click();
+      await lit(page);
       await page.waitForTimeout(300);
       const skip = page.locator('.descent-skip');
       if (await skip.count()) await skip.click().catch(() => {});

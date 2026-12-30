@@ -295,3 +295,52 @@ profile, started again. One run of each, so these show the size of it and don't 
 - **2.0.1 didn't make it slower.** On High, 2.0.0 and 2.0.1 were each held for 19.5 s in one piece.
 - **What it did.** No key, message or timer gets through while it lasts. The answer to a join was read after its limit of 8 seconds, and that locked a player out of their own seat in a party (REL-26, mended in 2.0.1).
 - **Owed.** Let the driver build those shaders while the title or the altar is up (`compileAsync` in three.js), and count how many kinds the first picture needs (TW-912).
+
+## Where a picture goes, and a start without a freeze, 2.1 (2026-12-29)
+
+Intel HD 620, Chromium 130 from Playwright's image drawing on the chip (`gl-egl`), Low unless it says otherwise, 1280x800. Other programs were open all the time (load 2 to 7, 60 to 70 °C); nobody has measured the laptop idle yet.
+
+**How to compare on this laptop.** One and the same build drew a fight at 17.5 and then at 25.9 pictures a second, so runs one after the other prove nothing. `tests/torchworn_situations.js` can now put two builds
+(`SPD_AGAINST`) or one build in several dresses (`SPD_CSS`) into one browser, by turns of a second, and count the processor time the browser itself used. Two builds have to be compared both ways round: the first page
+opened has about a tenth in its favour.
+
+**The three parts of a picture** (roadmap TW-911), a fight of nine:
+
+- **The browser's graphics process is the bottleneck.** It was busy 97% of the time. The chip itself needed 13 to 17 ms a picture, and the game's own thread 19 to 31.
+- **Half of what it does is the interface, not the dungeon.** With everything but the dungeon hidden, a picture took 36% less time and the graphics process 52% less work.
+- **On the page's thread** sending the parts is a sixth, and about a third is the browser itself: styles, layout, painting, putting the page together.
+
+| What was tried, on Low in a fight | Work of the graphics process | Kept |
+|---|---|---|
+| Numbers over heads moved by `transform`, no longer laid out and painted for every picture | 7 to 12% less | yes |
+| Bars that step instead of gliding (Low only; what was lost still lingers) | 21 to 22% less | yes |
+| `will-change: opacity` on the numbers as well | 6% more, and pictures 23% later | taken back |
+| No `will-change` on them at all | 57% more | no |
+| The region's colour filter, the vignettes, the bottom bar, the map, the low-health glow | no difference that could be measured | left alone |
+
+**Together, against 2.0.1:** a picture of a fight comes 14 to 16% sooner, both ways round, with 9 to 15% less work for the graphics process. A walk shows no clear difference (ahead in 8 rounds of 16): few numbers and bars move there.
+
+**The stage's own goal,** two runs of the last build with the laptop fairly quiet (load 4 to 6): a fight of nine at 40.6 and 41.4 pictures a second, a walk at 43.3 and 45.6. The slowest hundredth took 50 to 83 ms, so under 1% were over
+100 ms. The quieter laptop is part of that: 2.0.1 drew the same fight at 27 beside heavier work. Hot, and for longer than half a minute, is not measured.
+
+**The start.** The first picture needs 23 shaders on Low and 36 on High, and three.js waits for each as it is first used. Now they are asked for ahead and the page stays awake (`src/render/firstPicture.ts`). First visit, builds
+by turns:
+
+| | Longest single hold of the page | Held in all | First picture after |
+|---|---|---|---|
+| High, 2.0.1 | 13.7 and 15.7 s | 14.8 and 18.6 s | 14.5 and 16.2 s |
+| High, 2.1 | 3.7 and 3.5 s | 4.4 and 4.5 s | 14.1 and 15.6 s |
+| Low, 2.0.1 | 4.7, 4.8 and 4.3 s | 6.6, 6.5 and 5.3 s | 5.2, 5.3 and 4.7 s |
+| Low, 2.1 | 1.6, 2.1 and 1.7 s | 3.8, 4.2 and 2.9 s | 6.6, 7.5 and 5.5 s |
+
+The last build once more, alone: High 3.1 s, 7.1 s and 11.0 s; Low 1.4 s, 3.0 s and 5.7 s. On a second visit, Low, three turns each: longest hold 0.8 s (2.0.1: 0.9 to 1.0), first picture after 1.9 s (1.5 to 1.6).
+
+- **The picture comes 1 to 2 s later on Low.** The title is up meanwhile and answers. What is left of the hold is mostly the start of the browser's graphics and the building of the first floor.
+- **Whoever is quicker than the picture sees "Lighting the dungeon…".** The page answers now, so somebody can press through the title and the altar before there is anything to see. No turn is taken until there is
+  (`onOpening`). Browser scripts wait for it with `lit` in `tests/torchworn_title.js`.
+- **One question can hold the page for seconds.** Whatever the browser has to ask the graphics driver is answered only after everything already in the queue: a shader's list of inputs, how much texture filtering there is, a second
+  context. So no shader is opened before all are ready, three.js's one-off questions are asked first, and the item pictures, whose own context held the page for 3 to 5 s, wait until the chip has finished the
+  first picture (`opening.ts`).
+- **"Ready" is not the end.** On High the driver works for up to 6 s more when the shaders are first used. The page no longer waits for that either.
+
+**Parts can't creep up** (TW-913). `docs/part-limits.json` holds the parts drawn on six fixed scenes; the nightly counts them, all six in one go. With a part planted (`SPD_PLANT=1`) every scene is one over and the job is red; without it, green.

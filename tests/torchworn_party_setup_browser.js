@@ -7,6 +7,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
+const { lit } = require('./torchworn_title');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = process.argv[2] || path.join(os.tmpdir(), 'torchworn-party-setup');
@@ -45,6 +46,7 @@ async function descend(page) {
   if (!(await draft.waitFor({ timeout: 60000 }).then(() => true, () => false))) return;
   await page.getByText('Skip introduction', { exact: true }).click();
   await page.getByText('Descend without an offering', { exact: true }).click();
+  await lit(page);
   await page.evaluate(() => document.querySelector('.descent-skip')?.click());
 }
 

@@ -66,6 +66,8 @@ export class FramePacer {
   private lastBusy = false;
   private span = FramePacer.emptySpan();
   private wakePending = false;
+  /** Nothing has been shown yet, so no window may stop the work on it: opening one drops a pending wake. */
+  public firstOwed = false;
   private lastActivityAt = 0;
   private lastCamSig = '';
   private lastDrawTime = 0;
@@ -187,6 +189,7 @@ export class FramePacer {
     if (opts.hidden || opts.contextLost) {
       return { draw: false, reason: 'hidden' };
     }
+    if (this.modalPaused && this.firstOwed) this.wakePending = true;
     if (this.modalPaused && !this.wakePending) {
       this.frameStats.idle = true;
       this.frameStats.skipped++;
@@ -211,6 +214,13 @@ export class FramePacer {
     }
     this.frameStats.drawn++;
     return { draw: true, reason: 'draw' };
+  }
+
+  /** The picture just granted can't be drawn yet: it doesn't count, and the next tick asks again, even behind a window. */
+  public notYet(): void {
+    this.frameStats.drawn--;
+    this.frameStats.skipped++;
+    this.wakePending = true;
   }
 
   /** Advance draw timestamp and return both wall frame interval and clamped simulation dt. */

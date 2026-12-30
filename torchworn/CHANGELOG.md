@@ -4,6 +4,14 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 ## Unreleased
 
+### Smoother
+- **The page answers while the dungeon is being prepared.** On a first visit an older laptop stood still for about 15 seconds on High and 5 on Low, with no key or tap getting through. The longest pause is now under 4 and about 2.
+  On Low the first picture itself comes a second or two later. Whoever is through the title before it sees "Lighting the dungeon…", and no turn passes meanwhile.
+- **Fights cost about a seventh less for each picture on Low.** The numbers over heads and the health bars were laid out and painted anew every time.
+- **On Low, health bars step instead of gliding.** What was just lost still shows for a moment.
+- **Small damage numbers keep one look.** For the instant they pop up they wore the style of the big ones.
+
+### Rules and talents
 - A Vanguard with Wallbreaker builds Rage as a Bloodrager or Combo as a Pit Fighter when a kick slams and staggers a foe.
 - Talent cards show what they open. Pin an eligible follow-up from the character sheet to see it in your next ordinary draft.
 - A Nightblade who advances both Gloomwalker and Knifework can learn Decoy Throw and use a thrown knife to distract a foe.

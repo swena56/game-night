@@ -2,7 +2,7 @@
 // Use a varied full inventory: a pile of copies of one item misses item-specific rendering errors.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
-const { passTitle } = require('./torchworn_title');
+const { passTitle, lit } = require('./torchworn_title');
 
 (async () => {
   const browser = await chromium.launch({
@@ -34,6 +34,7 @@ const { passTitle } = require('./torchworn_title');
     await passTitle(page);
     await page.waitForFunction((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t); b?.click(); return Boolean(b); }, 'Skip introduction', { timeout: 60000 }); // pressed in the page: a slow machine never holds still for a real click
     await page.waitForFunction((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t); b?.click(); return Boolean(b); }, 'Descend without an offering', { timeout: 60000 }); // pressed in the page: a slow machine never holds still for a real click
+    await lit(page);
     await page.evaluate(() => document.querySelector('.descent-skip')?.click());
     await page.waitForSelector('.descent', { state: 'detached', timeout: 60000 });
     const spawned = await page.evaluate(async () => {

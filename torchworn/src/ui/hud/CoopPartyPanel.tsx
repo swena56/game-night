@@ -6,6 +6,7 @@ import { STATUS_META } from '../../core/status';
 import { iconize } from '../IconText';
 import { allyBearing, botIdentity, botOrderTag, objectiveLine } from '../PartyCommand';
 import { UiIcon } from '../UiIcon';
+import { barFill } from './Gauge';
 
 export function botModeLabel(mode?: BotMode): string {
   switch (mode) {
@@ -165,7 +166,7 @@ export const CoopPartyPanel: React.FC<CoopPartyPanelProps> = ({
                   ) : null}
                 </div>
                 <div className="spd-party-hp-track">
-                  <div className="spd-party-hp-fill" style={{ width: `${allyHpPct}%` }} />
+                  <div className="spd-party-hp-fill" style={barFill(allyHpPct, 100)} />
                 </div>
                 {!ally.dead && (
                   <div className="spd-party-conditions">
