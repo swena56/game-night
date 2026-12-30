@@ -134,7 +134,7 @@ describe('a torch that is out', () => {
 
 describe('somebody in the only passage', () => {
   it('is a way on when nothing else is left, and no wall to search for ever', () => {
-    const eng = new GameEngine({ seed: 'PASSAGE-1', heroClass: 'warrior', difficulty: 'normal' });
+    const eng = new GameEngine({ seed: 'PASSAGE-1', heroClass: 'warrior', difficulty: 'normal', maxDepth: 25 });
     const f = eng.getFloor();
     const at = (x: number, y: number) => f.tiles[y * f.width + x];
     const foe = f.enemies[0];

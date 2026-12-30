@@ -170,6 +170,8 @@ what needs the owner (TW-907 to TW-909).
 
 **2.2 · L.** The torch and the room are things a player plans with, not things that happen.
 
+**Built on 29 and 30 December 2026** on the branch `torchworn-2.2`. What Claude could build alone is built (✅). Open: the owner's run (TW-922). The figures are in [balance-report.md](balance-report.md).
+
 **Why.**
 
 - **Nobody knows how often people go dark,** because the figure is wrong (section 2). The game counts it in every run (`doused` in `src/core/chronicle.ts`), and no report reads it.
@@ -180,12 +182,12 @@ what needs the owner (TW-907 to TW-909).
 
 | | What | Where | Checked by | Who |
 |---|---|---|---|---|
-| **TW-921** | **Test players that can do what a person can:** open a locked door with its key, go round the Sleepers in the dark, shut a door on a beast. The report counts a torch put out on purpose apart from one that ran dry | `src/sim/agents.ts`, `balanceBot.ts`, `metrics.ts`, `report.ts` | Over half of the locked doors met are opened. 120 careful runs before and after go into [balance-report.md](balance-report.md) as the new starting point | Claude |
+| ✅ **TW-921** | **Test players that can do what a person can:** open a locked door with its key, go round the Sleepers in the dark, shut a door on a beast. The report counts a torch put out on purpose apart from one that ran dry | `src/sim/agents.ts`, `balanceBot.ts`, `metrics.ts`, `report.ts` | Over half of the locked doors met are opened. 120 careful runs before and after go into [balance-report.md](balance-report.md) as the new starting point. *87% opened, where it was 8%; the win rate stayed at 41%* | Claude |
 | **TW-922** | **The owner plays,** with **Keep play notes** on: one full run, the four sittings of [hand-play-1.5.md](hand-play-1.5.md), then music (TW-503) and figures (TW-501, 502) | [hand-play-1.5.md](hand-play-1.5.md) | Every question on the page has an answer | Owner |
-| **TW-923** | **A second reason to creep** (TW-401): a guard post that can be passed in the dark, made from the posts and patrols already there. With the Sleepers, on 60% of floors or more | `src/core/encounters.ts`, `sleepers.ts`, `floorHeart.ts` | The floor checker proves a quiet way past each one | Claude |
-| **TW-924** | **Count the chances the room gave.** In each fight: was a keg beside a foe, a drop or lava one shove away, a door to shut? Was it used? | `src/sim/metrics.ts`, as it does for weapon arts | A table by region in the nightly's report | Claude |
-| **TW-925** | **Set-ups that are ready, not only near** (TW-403): from 3% of fights to 10%, by moving what already stands there. No new props | `src/core/encounters.ts`, `src/core/actions/barrels.ts` | The room makes 10% of kills, and under 1 death in 20 is by one's own fire | Claude |
-| **TW-926** | **One tip, once:** a shut door holds a beast. Shown when one is chasing and a door is beside the hero | `src/ui/contextTips.ts` | It comes up once, and not with tips switched off | Claude |
+| ✅ **TW-923** | **A second reason to creep** (TW-401): a guard post that can be passed in the dark, made from the posts and patrols already there. With the Sleepers, on 60% of floors or more | `src/core/encounters.ts`, `sleepers.ts`, `floorHeart.ts` | The floor checker proves a quiet way past each one. *62 to 63% of floors, rule `guard_post_reach`* | Claude |
+| ✅ **TW-924** | **Count the chances the room gave.** In each fight: was a keg beside a foe, a drop or lava one shove away, a door to shut? Was it used? | `src/sim/metrics.ts`, as it does for weapon arts | A table by region in the nightly's report | Claude |
+| ✅ **TW-925**, short of its aim | **Set-ups that are ready, not only near** (TW-403): from 3% of fights to 10%, by moving what already stands there. No new props | `src/core/encounters.ts`, `src/core/actions/barrels.ts` | The room makes 10% of kills, and under 1 death in 20 is by one's own fire. *Ready in 12.7% of fights; 5 of 240 runs ended by own fire; **the room makes 4.5% of kills, not 10%*** | Claude |
+| ✅ **TW-926** | **One tip, once:** a shut door holds a beast. Shown when one is chasing and a door is beside the hero | `src/ui/contextTips.ts` | It comes up once, and not with tips switched off | Claude |
 
 The table "If play shows … then …" in [ROAD_TO_DONE.md](ROAD_TO_DONE.md#6-part-c-answer-what-was-found) still says how to answer the notes from TW-922.
 
@@ -197,7 +199,7 @@ The table "If play shows … then …" in [ROAD_TO_DONE.md](ROAD_TO_DONE.md#6-pa
 
 **Main risk:** creeping becomes the one right answer. If the creeping test player wins 8 points *more* than the others, the new places pay too much.
 
-**Expect this:** once it opens locked rooms, the careful test player will probably win more than 35%, and the nightly's win band turns red. That is news about the test player, not about the game: see decision 3.
+**It went otherwise than expected.** The doors changed nothing in the win rate; it had been above 35% before, and the band moved to 31–51% (decision 3).
 
 **If it stalls:** keep TW-921 and TW-924, which stage 4 needs, and drop TW-923 after two rounds.
 

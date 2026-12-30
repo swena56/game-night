@@ -21,6 +21,24 @@ The same 240 dungeons each time (`T921A-<hero>-0` to `-19`, then `T921B-…`):
   run it again on other seeds, not to change the game.
 - **The band says where the game is, not where it ought to be.** If the owner's own run feels easy, the game gets harder and the band goes down with it.
 
+## 2026-12-30: the dark and the room (2.2.0)
+
+Guard posts, and kegs and foes that stand where the room can be used. The careful player, on the 240 dungeons of the table above (`T921A`, `T921B`):
+
+| | Before | After | Aim |
+|---|---:|---:|---|
+| Won | 99, 41% | 103, **43%** | in the band |
+| Fights with a keg, a drop or lava ready | 9.0% | **12.7%** | 10% |
+| Fights where one was used | 2.7% | 4.5% | |
+| Kills made by the room | 3.8% | **4.5%** | 10%, **missed** |
+| Runs ended by the hero's own fire | 6 | 5 | under 1 in 20 |
+
+- **The share of kills stops short, and moving more kegs won't mend it.** Test players use a third of what is ready. Had they used all of it, the room would have made about 7% by the same reckoning. What is left is how hard
+  a keg hits; that waits for the owner's own run. (The 3% "ready" of 24 December was counted another way and can't be compared.)
+- **Fresh dungeons** (`balanceBand.ts --prefix T926C`): 47 of 120, 39%. The Runecaster won 2 of 20, as before the change.
+- **Creeping is not the one right answer.** On the same 120 dungeons (`T923`) the darkness specialist won 40%, the strategist 45% and the survivalist 19%.
+- **Floors 1 to 8 cost what they did.** Median damage to the careful player, seeds `TUNE`: 5, 9, 13, 21, 9, 32, 39, 46, where 1.10.0 had 4, 8, 14, 20, 10, 30, 41, 37. Nobody died on floors 1 to 3.
+
 ## 2026-12-28: early floors that cost something (1.10.0)
 
 The owner played floors 1 to 7 and found the fights too easy or alike, and the prison a jump. Chosen: floors 2 to 5 cost something and rarely kill.
