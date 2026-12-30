@@ -1023,7 +1023,7 @@ UI.tide = (() => {
       stg.dispose(); for (const t of disposables) t.dispose?.();
       // #1378 every geometry, material and texture in the scene (shared ones too), instanced meshes included
       const seen = new Set();
-      scene.traverse((m) => { for (const x of [m.geometry, ...[].concat(m.material || [])]) { if (!x || seen.has(x)) continue; seen.add(x); x.map?.dispose?.(); x.dispose?.(); } m.dispose?.(); });
+      scene.traverse((m) => { for (const x of [m.geometry, ...[].concat(m.material || [])]) { if (!x || seen.has(x)) continue; seen.add(x); x.map?.dispose?.(); x.dispose?.(); } if (m.isInstancedMesh) m.dispose(); });
       renderer.dispose(); renderer.domElement.remove();
     }
     resize();

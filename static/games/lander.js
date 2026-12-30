@@ -1475,7 +1475,7 @@ UI.lander = (() => {
     };
   }
 
-  const turnText = (s) => (s.phase === 'playing' ? `🚀 Moon Lander — round ${s.lander.round} of ${s.lander.rounds}` : null);
+  const turnText = (s) => (s.phase === 'playing' ? `🚀 Round ${s.lander.round} of ${s.lander.rounds}` : null);
   const myMove = (s) => s.phase === 'playing' && s.lander.stage === 'fly' && s.lander.me != null && !s.lander.fliers[s.lander.me]?.res;
 
   return { mount, render, unmount, fast, turnText, myMove, focus: true, replay, peek: () => ({ fl, V }) };   // (peek: for test drivers)

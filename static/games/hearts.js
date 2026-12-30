@@ -228,7 +228,7 @@ UI.hearts = (() => {
       ctx.el('p', 'hint', h.moon.best === 'others' ? '★ The others taking 26 helps you more here.' : '★ Taking 26 off your own score helps you more here.'));
   }
 
-  const turnText = (s) => (s.phase === 'playing' && s.hearts.moon ? '🌙 Choose where the 26 go' : s.phase === 'playing' && s.hearts.stage === 'pass' ? (s.hearts.myPass ? '🔁 Waiting for the others to pass…' : '🔁 Pick 3 cards to pass') : null);
+  const turnText = (s) => (s.phase === 'playing' && s.hearts.moon ? '🌙 Choose where the 26 go' : s.phase === 'playing' && s.hearts.stage === 'pass' ? (s.hearts.myPass ? '🔁 Waiting for others…' : '🔁 Pick 3 cards to pass') : null);
   const myMove = (s) => s.phase === 'playing' && s.hearts.stage === 'pass' && !s.hearts.myPass && s.hearts.me != null;
 
   return { mount, render, turnText, myMove, ownSounds: true };

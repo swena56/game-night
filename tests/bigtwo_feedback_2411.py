@@ -13,6 +13,11 @@ for rules in ('tienlen', 'bigtwo'):
     room.settings['rules'] = rules
     room.start()
     game = room.game
+    try:
+        game.act(room.players[room.turn], {'type': 'play', 'cards': []})
+        raise AssertionError('an empty play was accepted')
+    except server.GameError:
+        pass
     player = room.players[room.turn]
     seat = game.seat(player)
     note = game.table(player, seat)['note']

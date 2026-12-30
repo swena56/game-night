@@ -908,9 +908,9 @@ body.calm .xp-lines li, body.calm .xp-up { opacity: 1; transform: none; }
 .ya-dice { display: flex; justify-content: center; gap: clamp(6px, 2vw, 12px); margin: 8px 0 12px; }
 /* padding is sized from the die itself: a % would be measured against the whole dice row and squeeze the pips to nothing (#44) */
 .ya-die { --die: clamp(50px, 15vw, 70px); width: var(--die); height: var(--die); padding: calc(var(--die) * .14); border-radius: 18%; background: linear-gradient(145deg, #fff, #e6e0f0);
-  border: 0; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 6%;
+  border: 0; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: calc(var(--die) * .043);
   box-shadow: 0 4px 0 #b9b0cc, 0 8px 16px #0008; transition: transform .15s, box-shadow .15s; }
-.ya-die span { border-radius: 50%; min-width: 0; min-height: 0; }
+.ya-die span { border-radius: 50%; min-width: 0; min-height: 0; aspect-ratio: 1; }  /* the ratio: older Chromium gives a button's grid rows no height */
 .ya-die span.on { background: radial-gradient(circle at 35% 35%, #555, #111); }
 .ya-die:disabled { opacity: 1; cursor: default; }
 .ya-die.blank span.on { opacity: .25; }
@@ -1648,9 +1648,16 @@ body.focus .wf { --wfw: min(100%, 680px, max(260px, calc(var(--room) - 190px)));
 @media (max-width: 400px) { .topbar .gc-code { display: none; } .topbar .gc-icon { font-size: 20px; } }
 /* the header's icon buttons (help, pause, full screen, menu) close up on a small phone so the turn text keeps its room */
 @media (max-width: 400px) { .topbar { gap: 4px; } .topbar > .icon-btn { min-width: 34px; padding-inline: 2px; } }
+/* a long turn message takes a second line instead of losing its end; the game's name gives way to it */
+@media (max-width: 520px) {
+  .topbar .turn { font-size: 14px; line-height: 1.12; padding-inline: 8px; white-space: normal; text-wrap: balance;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+}
+@media (max-width: 400px) { .topbar .turn { font-size: 12.5px; padding-inline: 5px; } }
 /* the game's name sits under the room code (#92) */
 #gameCode { display: flex; flex-direction: column; line-height: 1.05; max-width: 30vw; min-width: 0; flex-shrink: 1; }
 #gameCode .gc-top { white-space: nowrap; }
+@media (max-width: 520px) { #gameCode { max-width: 22vw; } }
 #gameCode .gc-name { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); -webkit-text-fill-color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0; }
 
 @media (min-width: 861px) { /* large screens: the game spans the whole window and the side panel is a slim column at the right edge, so the

@@ -950,7 +950,7 @@ UI.tops = (() => {
     return { draw, resize, dispose() { canvas.remove(); }, sparks, pop, bumped, shake };
   }
 
-  const turnText = (s) => (s.phase === 'playing' ? `🌀 Spin Tops — round ${s.tops.rd} of ${s.tops.rounds}` : null);
+  const turnText = (s) => (s.phase === 'playing' ? `🌀 Round ${s.tops.rd} of ${s.tops.rounds}` : null);
   const myMove = (s) => s.phase === 'playing' && s.tops.me != null && (s.tops.st === 'spin' || (s.tops.st === 'launch' && s.tops.t?.[s.tops.me]?.[7] < 0));
 
   return { mount, render, unmount, fast, turnText, myMove, focus: true };
