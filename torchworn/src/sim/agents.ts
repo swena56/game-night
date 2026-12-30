@@ -407,9 +407,11 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => getTile(floor, hero.x + dx, hero.y + dy)?.type === TileType.Chasm);
     if (edge && !hasBridgeEscape(floor, hero.x, hero.y) && act('fallIntoChasm').ok) continue;
     // somebody standing in the only passage is no wall: through them, before any wall is searched (T923-23)
-    const past = frontier(eng, stood, -1, true);
+    // and in the end lava is none either, when it cuts the hero off from ground not yet seen (T923-61)
+    const dry = frontier(eng, stood, -1, true);
+    const past = dry ?? (overdue ? frontier(eng, stood, -1, true, true) : null);
     if (past) {
-      const path = findPath(floor, hero.x, hero.y, past.x, past.y, { avoidHazards: false, allowGoalOccupied: true, occupied: burning(floor) });
+      const path = findPath(floor, hero.x, hero.y, past.x, past.y, { avoidHazards: false, allowGoalOccupied: true, ...(dry && { occupied: burning(floor) }) });
       if (path.length && step(path[0].x, path[0].y)) continue;
     }
     const spot = nextSearchSpot(eng, searched);
@@ -533,7 +535,7 @@ function stepAway(eng: GameEngine, from: readonly Enemy[]): { x: number; y: numb
 }
 
 /** The nearest explored tile with the unknown beside it, over safe explored ground, keeping clear of sleepers; or `bound`, while that is one. */
-export function frontier(eng: GameEngine, stood: ReadonlySet<number>, bound: number, throughFoes = false): { x: number; y: number } | null {
+export function frontier(eng: GameEngine, stood: ReadonlySet<number>, bound: number, throughFoes = false, overLava = false): { x: number; y: number } | null {
   const floor = eng.getFloor();
   const { x: hx, y: hy } = eng.state.hero;
   const w = floor.width;
@@ -549,7 +551,7 @@ export function frontier(eng: GameEngine, stood: ReadonlySet<number>, bound: num
       if (!t) continue;
       if (!t.explored) { if (t.type !== TileType.Wall && t.type !== TileType.Void) edge = true; continue; }
       const j = (y + dy) * w + x + dx;
-      if (seen[j] || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm || (!throughFoes && eng.getEnemyAt(x + dx, y + dy))) continue;
+      if (seen[j] || !isPassable(t.type, false) || (!overLava && t.type === TileType.Lava) || t.type === TileType.Chasm || (!throughFoes && eng.getEnemyAt(x + dx, y + dy))) continue;
       seen[j] = 1;
       q.push(j);
     }

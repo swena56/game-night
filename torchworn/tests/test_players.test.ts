@@ -147,5 +147,8 @@ describe('somebody in the only passage', () => {
     Object.assign(foe, { x: 8, y: 5, hp: 10 });
     expect(frontier(eng, new Set(), -1)).toBeNull();
     expect(frontier(eng, new Set(), -1, true)).toEqual({ x: 11, y: 5 });
+    at(9, 5).type = TileType.Lava;
+    expect(frontier(eng, new Set(), -1, true)).toBeNull();
+    expect(frontier(eng, new Set(), -1, true, true)).toEqual({ x: 11, y: 5 });
   });
 });
