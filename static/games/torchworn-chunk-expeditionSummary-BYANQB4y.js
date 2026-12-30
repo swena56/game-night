@@ -1,5 +1,5 @@
-import { e7 as p, w as b, e8 as y, e9 as $, co as w, ea as S, eb as v, ec as x, cH as j, aa as C, af as E } from "./torchworn-chunk-gameNightEntry-DmOnE1OR.js";
-import { c as B } from "./torchworn-chunk-IconText-Da-yWd2m.js";
+import { e7 as p, w as b, e8 as y, e9 as $, co as w, ea as S, eb as v, ec as x, cH as j, aa as C, af as E } from "./torchworn-chunk-gameNightEntry-BAXMuOJ2.js";
+import { c as B } from "./torchworn-chunk-IconText-Dr6YKTP8.js";
 function T(s) {
   const t = [
     s.relicsCollected.length > 0 ? `The ${s.heroClass} comes up into daylight carrying ${s.relicsCollected.join(", ")}. People stand back to let the light through.` : `The ${s.heroClass} comes up into daylight with empty hands and a great many scars, and nobody asks to see anything else.`

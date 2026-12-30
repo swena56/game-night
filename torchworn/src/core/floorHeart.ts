@@ -13,7 +13,7 @@ import { hashSeed } from './rng';
 import type { SituationId } from './situations';
 import type { DungeonFloor } from './types';
 
-export type HeartKind = 'situation' | 'sleepers' | 'way' | 'strange' | 'meeting' | 'treasury' | 'altar' | 'ritual' | 'cursed_chest' | 'elite';
+export type HeartKind = 'situation' | 'sleepers' | 'guard_post' | 'way' | 'strange' | 'meeting' | 'treasury' | 'altar' | 'ritual' | 'cursed_chest' | 'elite';
 
 export interface FloorHeart {
   kind: HeartKind;
@@ -33,6 +33,7 @@ const SITUATION_SAYS: Record<SituationId, string> = {
 };
 const SAYS: Record<Exclude<HeartKind, 'situation'>, string> = {
   sleepers: '😴 Slow breathing, more than one of them, from % where no light shows.',
+  guard_post: '🏮 Mail shifts to %, where the lamps have been let go out. Somebody is standing very still.',
   way: '🧱 Air whistles through a wall to %. Whatever closed it did not use a key.',
   strange: '🔔 One sound to % does not belong with the rest of this floor.',
   meeting: '🗣️ Somebody is humming to %, and not to themselves.',
@@ -49,6 +50,7 @@ export function heartsOf(floor: DungeonFloor): FloorHeart[] {
   const add = (kind: HeartKind, at: { x: number; y: number } | undefined) => { if (at) out.push({ kind, x: at.x, y: at.y }); };
   add('situation', floor.situation);
   add('sleepers', floor.sleepers);
+  add('guard_post', floor.guardPost);
   const way = floor.ways?.find((w) => !w.open);
   add('way', way && { x: way.fx, y: way.fy });
   add('strange', floor.strange?.done ? undefined : floor.strange);

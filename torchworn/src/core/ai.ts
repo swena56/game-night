@@ -1253,7 +1253,7 @@ function enemyTurn(
       if (shy?.has(ny * floor.width + nx)) continue;
       if (lead && chebyshev(nx, ny, lead.x, lead.y) > Math.max(KEEP_WITHIN, chebyshev(enemy.x, enemy.y, lead.x, lead.y))) continue;
       // guardians never wander more than 3 tiles from their post
-      if (enemy.guardX !== undefined && enemy.guardY !== undefined && chebyshev(nx, ny, enemy.guardX, enemy.guardY) > 3) continue;
+      if (enemy.guardX !== undefined && enemy.guardY !== undefined && chebyshev(nx, ny, enemy.guardX, enemy.guardY) > (enemy.guardBeat ?? 3)) continue;
       return stepEnemy(enemy, nx, ny, floor, hero, rng, events, cb);
     }
   }
@@ -1903,7 +1903,7 @@ function wanderGoal(enemy: Enemy): { x: number; y: number } | null {
     }
     return enemy.patrol[i];
   }
-  if (enemy.guardX !== undefined && enemy.guardY !== undefined && chebyshev(enemy.x, enemy.y, enemy.guardX, enemy.guardY) > 3) {
+  if (enemy.guardX !== undefined && enemy.guardY !== undefined && chebyshev(enemy.x, enemy.y, enemy.guardX, enemy.guardY) > (enemy.guardBeat ?? 3)) {
     return { x: enemy.guardX, y: enemy.guardY };
   }
   return null;

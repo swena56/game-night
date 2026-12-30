@@ -7,6 +7,10 @@
  * Times are divided by a fixed piece of arithmetic timed on the same machine, so a slow computer is not mistaken for slow
  * code. A budget is twice the baseline for the median and three times it for the high percentiles: this catches a rule that
  * has become several times slower, not a few percent. It says nothing about drawing: see docs/render-profile.md.
+ *
+ * A 99th percentile is the second to fourth slowest of a few hundred samples, so one pause of the garbage collector or of
+ * the machine can put it over. Whatever is over is therefore measured again, up to three times in all, and only a row that
+ * is over every time counts: a slow rule is slow each time, and a pause lands somewhere else.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -127,35 +131,56 @@ function measure(): Record<string, Sample> {
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, sample(v)]));
 }
 
-const quietBefore = yardstick();
-const got = measure();
-const quietAfter = yardstick();
-const unit = quietBefore.ms;
-/** Something else was using the machine: the slowest turns are then its doing, and only the medians are judged. */
-if (args.includes('--why')) console.log(JSON.stringify({ quietBefore, quietAfter }));
-const busy = Math.max(quietBefore.wobble, quietAfter.wobble) > 1.5 || quietAfter.ms > quietBefore.ms * 1.3 || quietBefore.ms > quietAfter.ms * 1.3;
-if (busy && args.includes('--baseline')) { console.error('the machine is busy: no baseline is written from this'); process.exit(2); }
-const rows = Object.fromEntries(Object.entries(got).map(([k, s]) => [k, { ms: { p50: +s.p50.toFixed(3), p95: +s.p95.toFixed(3), p99: +s.p99.toFixed(3) }, units: { p50: +(s.p50 / unit).toFixed(4), p95: +(s.p95 / unit).toFixed(4), p99: +(s.p99 / unit).toFixed(4) }, n: s.n }]));
-global.gc?.();
-const heapMb = Math.round(process.memoryUsage().heapUsed / 1e6);
-const report = { made: new Date().toISOString().slice(0, 10), yardstickMs: +unit.toFixed(2), heapMb, busy, rows };
-if (args.includes('--json')) writeFileSync(args[args.indexOf('--json') + 1], JSON.stringify(report, null, 1));
+type Quantile = 'p50' | 'p95' | 'p99';
+const QS: Quantile[] = ['p50', 'p95', 'p99'];
+type Row = { ms: Record<Quantile, number>; units: Record<Quantile, number>; n: number };
+const each = (f: (q: Quantile) => number) => ({ p50: f('p50'), p95: f('p95'), p99: f('p99') });
+
+function round() {
+  const quietBefore = yardstick();
+  const got = measure();
+  const quietAfter = yardstick();
+  const unit = quietBefore.ms;
+  /** Something else was using the machine: the slowest turns are then its doing, and only the medians are judged. */
+  if (args.includes('--why')) console.log(JSON.stringify({ quietBefore, quietAfter }));
+  const busy = Math.max(quietBefore.wobble, quietAfter.wobble) > 1.5 || quietAfter.ms > quietBefore.ms * 1.3 || quietBefore.ms > quietAfter.ms * 1.3;
+  const rows: Record<string, Row> = Object.fromEntries(Object.entries(got).map(([k, s]) => [k, { ms: each((q) => +s[q].toFixed(3)), units: each((q) => +(s[q] / unit).toFixed(4)), n: s.n }]));
+  global.gc?.();
+  return { made: new Date().toISOString().slice(0, 10), yardstickMs: +unit.toFixed(2), heapMb: Math.round(process.memoryUsage().heapUsed / 1e6), busy, rows };
+}
+
+let report = round();
 if (args.includes('--baseline')) {
+  if (report.busy) { console.error('the machine is busy: no baseline is written from this'); process.exit(2); }
   writeFileSync(FILE, JSON.stringify(report, null, 1) + '\n');
   console.log(`wrote ${FILE}`);
 }
 const base = JSON.parse(readFileSync(FILE, 'utf8')) as Omit<typeof report, 'busy'>;
-let over = 0;
-console.log(`yardstick ${unit.toFixed(1)} ms (baseline machine ${base.yardstickMs} ms), heap ${heapMb} MB\n${''.padEnd(30)}${['median', '95th', '99th'].map((h) => h.padStart(10)).join('')}   ms, and the share of its budget used`);
-for (const [k, r] of Object.entries(rows)) {
-  const b = base.rows[k];
-  const cells = (['p50', 'p95', 'p99'] as const).map((q) => {
-    const share = b ? r.units[q] / Math.max(0.002, b.units[q] * (q === 'p50' ? 2 : 3)) : 0;
-    if (share > 1 && (q === 'p50' || !busy)) over++;
-    return `${r.ms[q].toFixed(2)} ${share > 1 ? '✗' : ''}${Math.round(share * 100)}%`.padStart(14);
-  });
-  console.log(`${k.padEnd(30)}${cells.join('')}   n ${r.n}`);
+
+/** Prints one round, and returns what was over its budget in it. */
+function judge(r: typeof report): Set<string> {
+  const over = new Set<string>();
+  console.log(`yardstick ${r.yardstickMs.toFixed(1)} ms (baseline machine ${base.yardstickMs} ms), heap ${r.heapMb} MB\n${''.padEnd(30)}${['median', '95th', '99th'].map((h) => h.padStart(10)).join('')}   ms, and the share of its budget used`);
+  for (const [k, row] of Object.entries(r.rows)) {
+    const b = base.rows[k];
+    const cells = QS.map((q) => {
+      const share = b ? row.units[q] / Math.max(0.002, b.units[q] * (q === 'p50' ? 2 : 3)) : 0;
+      if (share > 1 && (q === 'p50' || !r.busy)) over.add(`${k}, ${q}`);
+      return `${row.ms[q].toFixed(2)} ${share > 1 ? '✗' : ''}${Math.round(share * 100)}%`.padStart(14);
+    });
+    console.log(`${k.padEnd(30)}${cells.join('')}   n ${row.n}`);
+  }
+  if (r.busy) console.log('the machine was busy while this ran: medians are judged, the slow tails are only shown');
+  return over;
 }
-if (busy) console.log('the machine was busy while this ran: medians are judged, the slow tails are only shown');
-console.log(over ? `${over} over budget` : 'within budget');
-process.exitCode = over ? 1 : 0;
+
+let over = judge(report);
+for (let n = 2; n <= 3 && over.size; n++) {
+  console.log(`\nover budget: ${[...over].join('; ')}. Measured again, round ${n} of 3`);
+  report = round();
+  const again = judge(report);
+  over = new Set([...over].filter((x) => again.has(x)));
+}
+if (args.includes('--json')) writeFileSync(args[args.indexOf('--json') + 1], JSON.stringify({ ...report, over: [...over] }, null, 1));
+console.log(over.size ? `over budget in all three rounds: ${[...over].join('; ')}` : 'within budget');
+process.exitCode = over.size ? 1 : 0;

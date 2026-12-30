@@ -40,6 +40,19 @@ room of a purely decorative scene, never of one with something to do in it. `tes
 The status strip's "Seen from N" (`ui/hud/lightRead.ts`, `seenRead`) is `noticeRange` as the foes use it. Some creatures notice
 from further or nearer; their card says so.
 
+Two things found while building the guard post (2.2). **It takes both:** with the torch out but walking upright, an ordinary step is heard two tiles off and wakes them, so the tip now
+says to put it out *and* sneak. **The quiet way** counts people, kegs, chests and benches as in the way, since a step at one of those is not a step.
+
+## A second reason: the guard post (2.2)
+
+`core/guardPost.ts`, on floors from the second down that have no Sleepers. Two or three of the floor's own foes stand **awake** in an unlit room over some of its own loot. A bright torch is seen from
+eight tiles and walks into a fight; with the torch out there is a way to the find and out again. With the Sleepers that is 62 to 63% of floors (three samples of 418), against 48 to 50% for the Sleepers alone, and
+as many situations as before.
+
+- **The guards** see three tiles or less in the dark (no bats, ghouls, shade duelists or succubi), are no scavengers, who would be off with the loot, and don't hate each other.
+- **Their beat is one tile** (`guardBeat`), not the three of other posts. The way keeps clear of what each of them sees and hears from anywhere on it, of lit ground in their sight, and of shut doors within earshot.
+- **It is proved,** not hoped for: the floor check has the rule `guard_post_reach`, and `tests/guard_post.test.ts` walks a hero in ordinary boots in and out of 30 of them, dark and bright.
+
 ## Measured (`npx tsx scripts/darkness.ts 6`, 2026-12-22)
 
 | Region (floor) | Turns in full dark to 80 / 40 / 0 | Dark share of the floor, no torch | Steps to steady light, median / 90% / worst | Entrance to stairs, no torch: lowest sanity, median / worst |

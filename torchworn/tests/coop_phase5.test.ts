@@ -3,6 +3,7 @@
  * objectives, adaptive scaling, the stalemate breaker, contributions, and bounded deterministic co-op sims.
  */
 import { describe, expect, it } from 'vitest';
+import { steppedExpedition } from './steppedExpedition';
 import { CoopEngine, type CoopRosterEntry } from '../src/core/coopEngine';
 import { botSwapAllowed, evaluateBotDecision } from '../src/core/coopBotAI';
 import { bleedoutFor, computeAwards, credit, fellowshipScore, reviveActionsNeeded, roleOf } from '../src/core/coopParty';
@@ -413,16 +414,16 @@ describe('Objectives, scaling, pacing, credit', () => {
 });
 
 describe('Deterministic co-op sims (bounded)', () => {
-  it('a mixed party plays clean: no stalls, no overlaps, no rejected bot actions, real progress', () => {
-    const r = runCoopExpedition({ seed: 'COOPSIM-2', classes: ['warrior', 'mage', 'cleric', 'huntress'], humans: 1, targetDepth: 3, maxTicks: 1400 });
+  it('a mixed party plays clean: no stalls, no overlaps, no rejected bot actions, real progress', async () => {
+    const r = await steppedExpedition({ seed: 'COOPSIM-2', classes: ['warrior', 'mage', 'cleric', 'huntress'], humans: 1, targetDepth: 3, maxTicks: 1400 });
     expect(r.stalls).toBe(0);
     expect(r.overlaps).toBe(0);
     expect(r.rejected).toBeLessThanOrEqual(1);
     expect(r.depth).toBeGreaterThanOrEqual(3);
   }, 120_000);
 
-  it('a dropped player does not block the party and can rejoin', () => {
-    const r = runCoopExpedition({
+  it('a dropped player does not block the party and can rejoin', async () => {
+    const r = await steppedExpedition({
       seed: 'COOPSIM-1',
       classes: ['rogue', 'warrior'],
       humans: 1,

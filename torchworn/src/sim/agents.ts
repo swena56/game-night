@@ -17,6 +17,9 @@ import { botEdgePick } from '../core/loot';
 import { botPrepPick } from '../core/actions/prep';
 import { botRelicPick } from '../core/relics';
 import { kegShot, missileFor } from '../core/actions/barrels';
+import { doorCraft } from '../core/doors';
+import { postGuards, postReach } from '../core/guardPost';
+import { quietReach } from '../core/sleepers';
 import { kickPays, kickSetup, marksOnHero, pickWeaponArtMomentTarget } from '../core/combatTactics';
 import { willSurpriseAttack } from '../core/combat';
 import { hasBridgeEscape } from '../core/bridgeSafety';
@@ -31,7 +34,7 @@ import { findPath } from '../core/pathfinding';
 import type { SeededRNG } from '../core/rng';
 import { sanityOf } from '../core/sanity';
 import { TileType, type Enemy, type Item } from '../core/types';
-import { botGameSteps, develop, gearScore, lowBarrier, steadyMind, type BotOptions, type RunResult, type ShopPlan } from './balanceBot';
+import { botGameSteps, develop, gearScore, lowBarrier, steadyMind, wayToLockedDoor, type BotOptions, type RunResult, type ShopPlan } from './balanceBot';
 import { firstDifference } from './invariants';
 import { cmd, execute, executeRaw, plausibleCommands, type CommandName } from './commands';
 
@@ -90,6 +93,8 @@ interface Persona {
   shop: ShopPlan;
   /** Looks for kicks & braces up close. */
   kicks?: boolean;
+  /** Shuts a door between itself and a beast when hurt. */
+  shutsDoors?: boolean;
   /** Prefers staying back to shoot/zap rather than stepping into melee. */
   kites?: boolean;
 }
@@ -103,11 +108,11 @@ const PERSONAS: Record<string, { label: string; what: string; p: Partial<Persona
   beginner: { label: 'Beginner', what: 'heals late, misses half the marks, never uses arts, rests too little', p: { healAt: 0.2, fleeAt: 0, restTo: 0.5, readsMarks: 0.5, ranged: false, shop: 'supplies' } },
   explorer: { label: 'Explorer', what: 'sees every corner before going down', p: { floorTurns: 2500, restTo: 0.95, shop: 'wares' } },
   aggressive: { label: 'Aggressive', what: 'fights everything, rests little, uses arts', p: { healAt: 0.25, fleeAt: 0, restTo: 0.55, arts: true, kicks: true, shop: 'forge', takesCrown: true } },
-  survivalist: { label: 'Survivalist', what: 'heals early, avoids fights it need not have, buys supplies', p: { healAt: 0.55, fleeAt: 0.4, restTo: 1, picksFights: false, shop: 'supplies' } },
-  strategist: { label: 'Strategist', what: 'arts, range and full rests', p: { healAt: 0.4, fleeAt: 0.25, restTo: 1, arts: true, kicks: true } },
+  survivalist: { label: 'Survivalist', what: 'heals early, avoids fights it need not have, buys supplies, shuts doors on beasts', p: { healAt: 0.55, fleeAt: 0.4, restTo: 1, picksFights: false, shutsDoors: true, shop: 'supplies' } },
+  strategist: { label: 'Strategist', what: 'arts, range, full rests, and doors shut on beasts', p: { healAt: 0.4, fleeAt: 0.25, restTo: 1, arts: true, kicks: true, shutsDoors: true } },
   speedrunner: { label: 'Speedrunner', what: 'takes the stairs as soon as it finds them', p: { floorTurns: 0, restTo: 0.6, picksFights: false, shop: 'supplies', takesCrown: true } },
   hoarder: { label: 'Hoarder', what: 'keeps gold and consumables to the end', p: { hoards: true, tries: false, takesCrown: true, ranged: false, healAt: 0.2, shop: 'hoard' } },
-  darkness: { label: 'Darkness specialist', what: 'douses the torch to stalk, keeps it low otherwise', p: { torch: 'stalk', arts: true, kicks: true, healAt: 0.45, restTo: 0.95 } },
+  darkness: { label: 'Darkness specialist', what: 'douses the torch to stalk and to creep past Sleepers and guard posts, keeps it low otherwise', p: { torch: 'stalk', arts: true, kicks: true, healAt: 0.45, restTo: 0.95 } },
   gambler: { label: 'Risk-taker', what: 'opens every seal, uses every altar, wears cursed gear and takes the perilous stairs', p: { gambles: true, healAt: 0.3, fleeAt: 0, restTo: 0.8, arts: true, shop: 'forge' } },
   optimizer: { label: 'Equipment optimizer', what: 'judges gear by all its properties, tempers and reworks it', p: { tunesGear: true, restTo: 0.95, shop: 'forge' } },
   brawler: { label: 'Brawler', what: 'stays at arm’s length: fights up close with arts, kicks and braces', p: { ranged: false, arts: true, kicks: true, healAt: 0.4, fleeAt: 0.15, restTo: 0.95, shop: 'forge' } },
@@ -147,6 +152,13 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
   /** Altars it has already asked, whatever they said. */
   const declined = new Set<string>();
   const kitedLast = new Set<string>();
+  /** The locked door it is walking to, and decisions spent on this floor's. */
+  let lock = -1, lockSteps = 0;
+  /** Decisions left for creeping in and out of the Sleepers' room on this floor, and whom it lets lie afterwards. */
+  let creeps = 0;
+  const letLie = new Set<string>();
+  /** Doors shut on beasts on this floor: a door that has not helped three times won't. */
+  let shut = 0;
   if (eng.state.boonOffer?.length) act('chooseStartBoon', eng.state.boonOffer[0]);
 
   while (eng.state.status === 'playing') {
@@ -167,7 +179,14 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
       stood.clear();
       bound = -1;
       dare = null;
+      lock = -1;
+      lockSteps = 0;
+      creeps = 150;
+      letLie.clear();
+      shut = 0;
     }
+    /** Far too long on one floor: it takes the straight way out, through a foe, a trap or a tile of lava, and rests no more. */
+    const overdue = s.turn - arrived > OVERDUE;
     const here = hero.y * w + hero.x;
     stood.add(here);
     if (here !== last) {
@@ -194,9 +213,20 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     const foes = eng.getVisibleEnemies().filter((e) => !e.isAlly && e.hp > 0);
     const hunting = foes.filter((e) => e.aiState === 'hunting' || e.isBoss);
     const dist = (e: { x: number; y: number }) => chebyshev(hero.x, hero.y, e.x, e.y);
-    const want = withoutWardedBoss(foes).filter((e) => (p.picksFights || s.turn < boldUntil || hunting.includes(e) || dist(e) <= 1) && ((giveUp.get(e.id) ?? 0) < 12 || dist(e) <= 1));
+    const want = withoutWardedBoss(foes).filter((e) => (!letLie.has(e.id) || hunting.includes(e)) && (p.picksFights || s.turn < boldUntil || hunting.includes(e) || dist(e) <= 1) && ((giveUp.get(e.id) ?? 0) < 12 || dist(e) <= 1));
     const near: Enemy | undefined = want.sort((a, b) => dist(a) - dist(b))[0];
     const step = (x: number, y: number) => spent('moveOrAct', Math.sign(x - hero.x), Math.sign(y - hero.y));
+
+    // past the Sleepers or the guards: only with nobody after it, a clear head and a flame it can light again
+    const creep = p.torch === 'stalk' && creeps > 0 && !hunting.length && torchFuel(hero) > 0 && sanityOf(hero) > 45 ? quietStep(eng) : null;
+    // an ordinary step is heard two tiles off, so the last of the way there and back is walked softly
+    if (Boolean(hero.sneaking) !== Boolean(creep && creep.left <= 12)) act('toggleSneak');
+    if (creep) {
+      creeps--;
+      for (const id of creep.beds) letLie.add(id);
+      if (hero.torchStance !== 'doused' && creep.left <= 12) act('setTorchStance', 'doused');
+      if (!eng.isHeroInHazard() && step(creep.next.x, creep.next.y)) continue;
+    }
 
     // the torch: doused beside a foe that has not noticed, or as asked for
     if (p.torch !== 'bright' && torchFuel(hero) > 0) {
@@ -206,7 +236,7 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     }
 
     // stand clear of fire and gas, and of marked tiles when it notices them
-    if (eng.isHeroInHazard() && spent('escapeHazard')) continue;
+    if (!overdue && eng.isHeroInHazard() && spent('escapeHazard')) continue;
     const winding = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && e.windup && (foes.includes(e) || e.isBoss));
     const marks = winding.flatMap((e) => e.windup?.tiles ?? []);
     if (marks.some((t) => t.x === hero.x && t.y === hero.y)) {
@@ -241,6 +271,11 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     if (!foes.length && (hungerBlocksRegen(hero) || (hp < 0.6 && !p.hoards))) {
       const food = hero.inventory.find((i) => i.category === 'food' && (i.templateId !== 'mystery_meat' || isStarving(hero)));
       if (food && use(food)) continue;
+    }
+
+    if (p.shutsDoors && shut < 3 && hp < 0.6 && hunting.length && hunting.every((e) => !e.isBoss && doorCraft(e.kind) === 'beast')) {
+      const door = doorAgainst(eng, hunting);
+      if (door === 'shut') { if (spent('closeDoor')) { shut++; continue; } } else if (door && !marks.some((t) => t.x === door.x && t.y === door.y) && step(door.x, door.y)) continue;
     }
 
     // fighting
@@ -328,19 +363,20 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     }
     const unknown = p.tries && (hp > 0.6 || p.gambles) && hero.inventory.find((i) => (i.category === 'potion' || i.category === 'scroll') && !known(i));
     if (unknown && use(unknown)) continue;
-    if (hp < p.restTo && torchFuel(hero) > 70 && !isStarving(hero) && hero.hp < eng.mendHere().upTo && act('restUntilHealed', 120).ok) continue;
+    if (!overdue && hp < p.restTo && torchFuel(hero) > 70 && !isStarving(hero) && hero.hp < eng.mendHere().upTo && act('restUntilHealed', 120).ok) continue;
 
     // onward
     const key = hero.inventory.some((i) => i.templateId === 'iron_key' && (i.keyDepth === undefined || i.keyDepth === s.currentDepth));
-    const spots = floor.tiles.flatMap((t, i) => (t.explored && (t.type === TileType.StairsDown || (key && t.type === TileType.DoorLocked)) ? [{ x: i % w, y: (i / w) | 0, t: t.type }] : []));
-    const door = spots.find((t) => t.t === TileType.DoorLocked);
-    const stairs = spots.filter((t) => t.t === TileType.StairsDown).sort((a, b) => (Number(isPerilous(eng, a)) - Number(isPerilous(eng, b))) * (p.gambles ? -1 : 1))[0];
+    const stairs = floor.tiles.flatMap((t, i) => (t.explored && t.type === TileType.StairsDown ? [{ x: i % w, y: (i / w) | 0 }] : [])).sort((a, b) => (Number(isPerilous(eng, a)) - Number(isPerilous(eng, b))) * (p.gambles ? -1 : 1))[0];
     const goTo = (g: { x: number; y: number }) => {
-      let path = eng.planPathTo(g.x, g.y);
+      // a plan that minds hazards can change its mind with every gust, and lead to and fro for ever (T923-76)
+      let path = overdue ? findPath(floor, hero.x, hero.y, g.x, g.y, { avoidHazards: false, allowGoalOccupied: true, occupied: burning(floor) }) : eng.planPathTo(g.x, g.y);
       if (!path.length) path = findPath(floor, hero.x, hero.y, g.x, g.y, { avoidHazards: false, allowGoalOccupied: true });
       return path.length > 0 && step(path[0].x, path[0].y);
     };
-    if (door && s.turn - arrived < 3000 && goTo(door)) continue;
+    const door = key && lockSteps < 300 && s.turn - arrived < 3000 ? wayToLockedDoor(eng, lock) : null;
+    lock = door?.at ?? -1;
+    if (door) { lockSteps++; if (step(door.next.x, door.next.y)) continue; }
     if (p.gambles && hp > 0.7 && s.turn - arrived < 3000) {
       const seen = (x: number, y: number) => getTile(floor, x, y)?.explored;
       const dares = [
@@ -370,6 +406,14 @@ function* personality(p: Persona, { eng, rng, onStep }: AgentContext): Generator
     // no way on in sight: jump if the floor is an island, else search the walls, one place after another
     const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => getTile(floor, hero.x + dx, hero.y + dy)?.type === TileType.Chasm);
     if (edge && !hasBridgeEscape(floor, hero.x, hero.y) && act('fallIntoChasm').ok) continue;
+    // somebody standing in the only passage is no wall: through them, before any wall is searched (T923-23)
+    // and in the end lava is none either, when it cuts the hero off from ground not yet seen (T923-61)
+    const dry = frontier(eng, stood, -1, true);
+    const past = dry ?? (overdue ? frontier(eng, stood, -1, true, true) : null);
+    if (past) {
+      const path = findPath(floor, hero.x, hero.y, past.x, past.y, { avoidHazards: false, allowGoalOccupied: true, ...(dry && { occupied: burning(floor) }) });
+      if (path.length && step(path[0].x, path[0].y)) continue;
+    }
     const spot = nextSearchSpot(eng, searched);
     if (spot && (spot.x !== hero.x || spot.y !== hero.y) && goTo(spot)) continue;
     if (spot && (spot.x !== hero.x || spot.y !== hero.y)) searched.add(spot.y * w + spot.x);
@@ -417,6 +461,63 @@ function dress(eng: GameEngine, p: Persona, act: (m: CommandName, ...a: unknown[
   return false;
 }
 
+/**
+ * The next step of a visit to the Sleepers or past a guard post with the torch out: to what lies in their room, then back out, never beside one of
+ * them. Null when there is nothing to creep to, or no way that it has seen.
+ */
+export function quietStep(eng: GameEngine): { next: { x: number; y: number }; left: number; beds: string[] } | null {
+  const floor = eng.getFloor();
+  const nap = floor.sleepers ?? floor.guardPost;
+  if (!nap?.clued) return null;
+  const w = floor.width;
+  const hero = eng.state.hero;
+  const roomOf = (p: { x: number; y: number }) => floor.tiles[p.y * w + p.x]?.roomId;
+  const inside = floor.enemies.filter((e) => e.hp > 0 && !e.isAlly && roomOf(e) === nap.roomId);
+  // the Sleepers must all be asleep, and the guards of a post at their posts
+  const beds = floor.guardPost ? postGuards(floor).filter((e) => e.aiState === 'wandering') : inside.filter((e) => e.aiState === 'sleeping');
+  if (!beds.length || beds.length < (floor.guardPost ? postGuards(floor) : inside).length) return null;
+  const quiet = floor.guardPost ? postReach(floor) : quietReach(floor, beds);
+  if (!quiet.has(hero.y * w + hero.x)) return null;
+  const loud = new Set(floor.tiles.flatMap((_, i) => (quiet.has(i) ? [] : [i])));
+  const way = (p: { x: number; y: number }) => findPath(floor, hero.x, hero.y, p.x, p.y, { occupied: loud, exploredOnly: true, allowGoalOccupied: false });
+  const nearest = (goals: { x: number; y: number }[]) => goals.map(way).filter((q) => q.length > 0).sort((a, b) => a.length - b.length)[0];
+  const room = eng.freeSlots() > 0;
+  let path = room ? nearest(floor.groundItems.filter((g) => roomOf(g) === nap.roomId && quiet.has(g.y * w + g.x) && (g.x !== hero.x || g.y !== hero.y))) : undefined;
+  if (!path && roomOf(hero) === nap.roomId) {
+    const { x, y, w: rw, h: rh } = floor.rooms[nap.roomId];
+    const ring = [];
+    for (let ty = y - 2; ty < y + rh + 2; ty++) for (let tx = x - 2; tx < x + rw + 2; tx++) if (roomOf({ x: tx, y: ty }) !== nap.roomId && quiet.has(ty * w + tx)) ring.push({ x: tx, y: ty });
+    path = nearest(ring);
+  }
+  return path ? { next: path[0], left: path.length, beds: beds.map((e) => e.id) } : null;
+}
+
+/** An open door to put between the hero and what hunts it: shut it now, a tile to step to so that it can be, or null. */
+export function doorAgainst(eng: GameEngine, hunting: readonly Enemy[]): 'shut' | { x: number; y: number } | null {
+  const floor = eng.getFloor();
+  const hero = eng.state.hero;
+  const w = floor.width;
+  /** With that door shut nobody comes round to (x, y) in under a dozen steps. */
+  const holds = (door: { x: number; y: number }, x: number, y: number) => hunting.every((e) => {
+    const round = findPath(floor, e.x, e.y, x, y, { occupied: new Set([door.y * w + door.x]), avoidHazards: false });
+    return !round.length || round.length > 12;
+  });
+  const closable = eng.getClosableDoors();
+  if (closable.some((d) => holds(d, hero.x, hero.y))) return 'shut';
+  const free = (x: number, y: number) => { const t = getTile(floor, x, y); return Boolean(t?.explored && isPassable(t.type, false) && t.type !== TileType.Lava && t.type !== TileType.Chasm && !eng.getEnemyAt(x, y)); };
+  const far = Math.min(...hunting.map((e) => chebyshev(hero.x, hero.y, e.x, e.y)));
+  if (far < 2) return null; // it would come through on the hero's heels
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    // in the doorway: on through it; beside it: into it
+    const inDoor = getTile(floor, hero.x, hero.y)?.type === TileType.DoorOpen;
+    const door = inDoor ? { x: hero.x, y: hero.y } : { x: hero.x + dx, y: hero.y + dy };
+    const past = { x: door.x + dx, y: door.y + dy };
+    if (getTile(floor, door.x, door.y)?.type !== TileType.DoorOpen || (!inDoor && !free(door.x, door.y)) || !free(past.x, past.y) || !holds(door, past.x, past.y)) continue;
+    return inDoor ? past : door;
+  }
+  return null;
+}
+
 /** The neighbour farthest from everything hunting, if that is farther than here. */
 function stepAway(eng: GameEngine, from: readonly Enemy[]): { x: number; y: number } | null {
   const hero = eng.state.hero;
@@ -434,7 +535,7 @@ function stepAway(eng: GameEngine, from: readonly Enemy[]): { x: number; y: numb
 }
 
 /** The nearest explored tile with the unknown beside it, over safe explored ground, keeping clear of sleepers; or `bound`, while that is one. */
-function frontier(eng: GameEngine, stood: ReadonlySet<number>, bound: number): { x: number; y: number } | null {
+export function frontier(eng: GameEngine, stood: ReadonlySet<number>, bound: number, throughFoes = false, overLava = false): { x: number; y: number } | null {
   const floor = eng.getFloor();
   const { x: hx, y: hy } = eng.state.hero;
   const w = floor.width;
@@ -450,7 +551,7 @@ function frontier(eng: GameEngine, stood: ReadonlySet<number>, bound: number): {
       if (!t) continue;
       if (!t.explored) { if (t.type !== TileType.Wall && t.type !== TileType.Void) edge = true; continue; }
       const j = (y + dy) * w + x + dx;
-      if (seen[j] || !isPassable(t.type, false) || t.type === TileType.Lava || t.type === TileType.Chasm || eng.getEnemyAt(x + dx, y + dy)) continue;
+      if (seen[j] || !isPassable(t.type, false) || (!overLava && t.type === TileType.Lava) || t.type === TileType.Chasm || (!throughFoes && eng.getEnemyAt(x + dx, y + dy))) continue;
       seen[j] = 1;
       q.push(j);
     }
@@ -460,6 +561,11 @@ function frontier(eng: GameEngine, stood: ReadonlySet<number>, bound: number): {
   }
   return nearest;
 }
+
+/** Turns on one floor after which a test player stops being careful. An ordinary floor takes 200 to 600. */
+const OVERDUE = 2000;
+
+const burning = (floor: ReturnType<GameEngine['getFloor']>): Set<number> => new Set(floor.tiles.flatMap((t, i) => (t.type === TileType.Lava || t.type === TileType.Chasm ? [i] : [])));
 
 /** The nearest explored tile beside a wall that has not been searched from. Goes by explored ground only. */
 function nextSearchSpot(eng: GameEngine, searched: Set<number>): { x: number; y: number } | null {
@@ -630,7 +736,7 @@ function* exploiter(ctx: AgentContext): Generator<void, void, void> {
 const show = (a: unknown[]) => a.map((x) => JSON.stringify(x)).join(', ');
 
 export const AGENTS: Record<string, Agent> = {
-  balanced: { id: 'balanced', label: 'Balanced', what: 'the careful balance bot: what the 15-35% win band is measured with', sight: 'knows_stairs', play: classic('careful') },
+  balanced: { id: 'balanced', label: 'Balanced', what: 'the careful balance bot: what the 31-51% win band is measured with', sight: 'knows_stairs', play: classic('careful') },
   practised: { id: 'practised', label: 'Practised', what: 'the strong balance bot: full rests, arts, range', sight: 'knows_stairs', play: classic('strong') },
   nightblade: { id: 'nightblade', label: 'Nightblade', what: 'the balance bot with rogue ambushes; plays exactly like balanced for every other class', sight: 'knows_stairs', play: classic('rogue') },
   ...Object.fromEntries(Object.entries(PERSONAS).map(([id, d]) => [id, {

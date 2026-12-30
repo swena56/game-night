@@ -37,8 +37,32 @@ import { imbueThemes, isGlyph } from '../core/merchantServices';
 import { runesOf } from '../core/merchantStock';
 import { isImportantPickup, junkIds, leastUseful } from '../core/inventoryRules';
 import { isLit } from '../core/actions/delve';
+import { stepsOnto } from '../core/actions/vaults';
 import { sanityOf } from '../core/sanity';
 import { warmthLeft } from '../core/wounds';
+
+/**
+ * On the way to a locked door the hero has the key to, as a tap on it goes: up to it and into it. The nearest explored one that can be
+ * walked to, or `bound` while that is one; `next` is the tile to step to. A route to the door itself never exists, as a shut door is no ground.
+ */
+export function wayToLockedDoor(eng: GameEngine, bound = -1): { at: number; next: { x: number; y: number }; path: { x: number; y: number }[] } | null {
+  const floor = eng.getFloor();
+  const { x: hx, y: hy } = eng.state.hero;
+  let best: ReturnType<typeof wayToLockedDoor> = null;
+  for (let at = 0; at < floor.tiles.length; at++) {
+    if (floor.tiles[at].type !== TileType.DoorLocked || !floor.tiles[at].explored) continue;
+    const door = { x: at % floor.width, y: (at / floor.width) | 0 };
+    for (const p of stepsOnto(floor, door.x, door.y)) {
+      const t = getTile(floor, p.x, p.y);
+      if (!t?.explored || !isPassable(t.type, false)) continue;
+      const here = p.x === hx && p.y === hy;
+      const path = here ? [] : eng.planPathTo(p.x, p.y);
+      if (!here && !path.length) continue;
+      if (!best || (at === bound && best.at !== bound) || ((at === bound || best.at !== bound) && path.length < best.path.length)) best = { at, next: here ? door : path[0], path };
+    }
+  }
+  return best;
+}
 
 export const ALL_CLASSES: HeroClass[] = ['warrior', 'mage', 'rogue', 'huntress', 'duelist', 'cleric'];
 
@@ -292,6 +316,9 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
   };
   let fireSkip = 0; // no fire near when it last looked: don't search again every step
   let lampGoal: string | undefined; // the cold sconce it is walking to
+  let doorGoal = -1; // the locked door it is walking to
+  let doorSteps = 0; // decisions spent on this floor's locked doors
+  const stood = new Map<number, number>(); // how often it set out from each tile of this floor
   const steppedRound = new Set<string>(); // foes it has walked round once for a kick
   const trail: number[] = []; // its last tiles
   let letLie = 0; // sleepers are left alone until this turn
@@ -322,6 +349,9 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       depthNow = floor.depth;
       chase = null;
       crossing = null;
+      doorGoal = -1;
+      doorSteps = 0;
+      stood.clear();
       floorStart = eng.state.turn;
       searched = new Set<number>();
     }
@@ -715,22 +745,14 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
     if (moss && !floor.enemies.some((e) => e.hp > 0 && !e.isAlly && floor.tiles[e.y * floor.width + e.x].visible) && use(moss)) continue;
     const sun = hero.inventory.find((i) => i.templateId === 'seed_sungrass');
     if (sun && hero.hp < hero.maxHp * 0.6 && use(sun)) continue;
-    // a key for this floor and a locked door we've seen: go and open it
-    if (keyCount() > 0 && !fedUp) {
-      let door: { x: number; y: number } | null = null;
-      for (let i = 0; i < floor.tiles.length && !door; i++) {
-        if (floor.tiles[i].type === TileType.DoorLocked && floor.tiles[i].explored) door = { x: i % floor.width, y: (i / floor.width) | 0 };
-      }
-      if (door) {
-        if (chebyshev(hero.x, hero.y, door.x, door.y) <= 1) {
-          eng.moveOrAct(door.x - hero.x, door.y - hero.y);
-        } else {
-          const p = findPath(floor, hero.x, hero.y, door.x, door.y, { avoidHazards: true, allowGoalOccupied: true });
-          if (p.length > 1) {
-            eng.moveOrAct(p[0].x - hero.x, p[0].y - hero.y);
-            crossTo(door);
-          }
-        }
+    // a key for this floor and a locked door we've seen: go and open it, unless the way there is through fire or foul air
+    if (keyCount() > 0 && !fedUp && !overdue() && doorSteps < 300) {
+      const door = wayToLockedDoor(eng, doorGoal);
+      doorGoal = door?.at ?? -1;
+      if (door && !throughLava(door.path) && !tooFoul(door.path)) {
+        doorSteps++;
+        eng.moveOrAct(door.next.x - hero.x, door.next.y - hero.y);
+        if (door.path.length) crossTo(door.path[door.path.length - 1]);
         if (keyCount() < keysBefore) bump(used, 'iron_key');
         if (eng.state.turn !== before) continue;
       }
@@ -810,6 +832,13 @@ export function* botGameSteps(seed: string, heroClass: HeroClass, difficulty: 'n
       const extraCost = new Map<number, number>();
       for (let y = foul.y; y < foul.y + foul.h; y++) for (let x = foul.x; x < foul.x + foul.w; x++) extraCost.set(y * floor.width + x, 10);
       path = findPath(floor, hero.x, hero.y, goal.x, goal.y, { avoidHazards: true, allowGoalOccupied: true, extraCost });
+    }
+    // somebody asleep in the only passage is in the way while in sight and forgotten a step later: to and fro for ever. Go through them
+    const at = hero.y * floor.width + hero.x;
+    stood.set(at, (stood.get(at) ?? 0) + 1);
+    if (stood.get(at)! > 40) {
+      const through = findPath(floor, hero.x, hero.y, goal.x, goal.y, { avoidHazards: true, allowGoalOccupied: true });
+      if (through.length) path = through;
     }
     if (path.length > 0) {
       if (isLava(path[0].x, path[0].y)) wade = goal;

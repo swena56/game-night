@@ -8,8 +8,8 @@
  * can be had again. Neither changes what the engine does. tests/run_code.test.ts holds a fingerprint of each and fails
  * when one has moved without its number: raise the number, then put the new fingerprint in the test.
  */
-export const GENERATION = 6;
-export const RULESET = 9;
+export const GENERATION = 7;
+export const RULESET = 10;
 
 export interface MadeWith {
   gen?: number;

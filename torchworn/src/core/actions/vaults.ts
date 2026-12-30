@@ -1,7 +1,8 @@
 import { propagateNoise } from '../ai';
 import { compass } from '../darkOmens';
 import { getTile } from '../fov';
-import { TileType, type DungeonFloor, type Item, type PuzzleData } from '../types';
+import { diagonalBlocked } from '../pathfinding';
+import { DIRS_8, TileType, type DungeonFloor, type Item, type PuzzleData } from '../types';
 import type { DelveCtx } from './delve';
 import { twinAt } from './party';
 import { pullArenaValve } from '../bossScripts';
@@ -51,6 +52,11 @@ export function doorOpener(depth: number, hero: { inventory: Item[] }, sharedKey
     : hero.inventory.some((it) => it.templateId === 'iron_key' && (it.keyDepth === undefined || it.keyDepth === depth));
   if (key) return 'key';
   return hero.inventory.some((it) => it.templateId === 'artifact_petition_seal') ? 'seal' : null;
+}
+
+/** The tiles beside (x, y) from which one step reaches it: never past the corner of a wall. A shut door is no goal for a route; these are. */
+export function stepsOnto(floor: DungeonFloor, x: number, y: number): { x: number; y: number }[] {
+  return DIRS_8.map((d) => ({ x: x + d.dx, y: y + d.dy })).filter((p) => !diagonalBlocked(floor, p.x, p.y, x - p.x, y - p.y));
 }
 
 /** Open the treasury gate at (x, y), alone or in a party. The caller has taken the key and spends the turn. */

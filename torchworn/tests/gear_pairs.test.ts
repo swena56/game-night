@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { breathe } from './breathe';
 import { fightPairs, pairwiseBuilds, wearablePairs } from '../src/sim/gearPairs';
 
 describe('gear properties, two by two', () => {
@@ -12,8 +13,9 @@ describe('gear properties, two by two', () => {
   });
 
   // Measured 2026-12-25 over 47 builds: least harm taken 1.38 a turn, healing at most 49% of harm, at most 3 triggers in a turn.
-  it('no pair breaks a rule, feeds itself, or makes a hero who cannot be hurt', () => {
-    for (const { ids, setting, bout, faults } of fightPairs()) {
+  it('no pair breaks a rule, feeds itself, or makes a hero who cannot be hurt', async () => {
+    const parts = 8;
+    for (let part = 0; part < parts; part++, await breathe()) for (const { ids, setting, bout, faults } of fightPairs(part, parts)) {
       const who = `${ids.join(', ')} (${setting.id})`;
       expect(faults, who).toEqual([]);
       for (const v of Object.values(bout)) expect(Number.isFinite(v), who).toBe(true);

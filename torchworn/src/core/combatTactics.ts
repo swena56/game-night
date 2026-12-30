@@ -187,7 +187,7 @@ export function kickOutcome(
 }
 
 /** What the ground does to a foe that lands on it: worth walking round for. */
-const NASTY: ReadonlySet<KickOutcome['kind']> = new Set<KickOutcome['kind']>(['chasm', 'lava', 'trap', 'fall']);
+export const NASTY: ReadonlySet<KickOutcome['kind']> = new Set<KickOutcome['kind']>(['chasm', 'lava', 'trap', 'fall']);
 
 /**
  * Where a kick would drop this foe somewhere bad: `now` when the hero already stands right for it. Null when the ground

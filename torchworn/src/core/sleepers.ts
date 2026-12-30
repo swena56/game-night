@@ -42,31 +42,37 @@ const NEAR = 1;
 /** Rooms whose foes and finds nothing else is built on, so that some of them can be somewhere else. */
 const GIVING: ReadonlySet<string> = new Set(['canal', 'basin', 'flooded', 'cellblock', 'rotunda', 'great_cavern', 'gallery', 'cavern', 'avenue', 'court', 'gulf', 'grand_hall', 'collapsed']);
 /** Any brighter and the room itself would give a doused hero away (senses.ts). */
-const DARK_ENOUGH = 0.3;
+export const DARK_ENOUGH = 0.3;
 
 const LORE = 'Breathing, slow and heavy, more than one of them, and something worth having in the middle. No lamp burns in there. Yours would wake them.';
 
 const SOFT: ReadonlySet<TileType> = new Set([TileType.Floor, TileType.Grass, TileType.HighGrass, TileType.Embers, TileType.Water]);
 const LOOT: ReadonlySet<ItemCategory> = new Set<ItemCategory>(['weapon', 'armor', 'head', 'hands', 'feet', 'ring', 'wand', 'potion', 'scroll']);
 
-interface Spot { x: number; y: number }
-const gap = (a: Spot, b: Spot) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+export interface Spot { x: number; y: number }
+/** Somebody to be crept past: `near` is how far they take in a hero in the dark, `door` how far they hear one opened. */
+export interface Watcher extends Spot { near?: number; door?: number }
+export const gap = (a: Spot, b: Spot) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
-/** Every tile a hero can creep to from the stairs without coming beside one of `sleepers`. */
-export function quietReach(floor: DungeonFloor, sleepers: readonly Spot[]): Set<number> {
+/** Every tile a hero can creep to from the stairs without coming beside one of `sleepers`, or as near as each `Watcher` says. `shown` rules out more. */
+export function quietReach(floor: DungeonFloor, sleepers: readonly Watcher[], shown?: (p: Spot) => boolean): Set<number> {
   const W = floor.width;
   const open = (i: number) => {
     const t = floor.tiles[i]?.type;
     return t !== undefined && t !== TileType.Lava && t !== TileType.TrapHidden && t !== TileType.TrapRevealed && isPassable(t, false);
   };
-  const inWay = floor.explorer?.state === 'waiting' ? floor.explorer.y * W + floor.explorer.x : -1;
+  // a step at somebody is a talk, one at a workbench or a chest opens it, and one at a keg is a kick
+  const busy = [...(floor.explorer?.state === 'waiting' ? [floor.explorer] : []), ...(floor.questNpc ? [floor.questNpc] : []), ...(floor.campfires ?? []).filter((c) => c.npc), ...(floor.stations ?? []), ...floor.chests.filter((c) => !c.opened)];
+  const inWay = new Set([...busy, ...(floor.barrels ?? []).filter((b) => b.intact)].map((p) => p.y * W + p.x));
   const seen = new Set([floor.entrance.y * W + floor.entrance.x]);
   for (const i of seen) {
     const x = i % W, y = (i / W) | 0;
     for (const { dx, dy } of DIRS_8) {
       const nx = x + dx, ny = y + dy, n = ny * W + nx;
-      if (nx < 0 || ny < 0 || nx >= W || ny >= floor.height || seen.has(n) || n === inWay || !open(n) || diagonalBlocked(floor, x, y, dx, dy)) continue;
-      if (sleepers.some((s) => gap(s, { x: nx, y: ny }) <= NEAR)) continue;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= floor.height || seen.has(n) || inWay.has(n) || !open(n) || diagonalBlocked(floor, x, y, dx, dy)) continue;
+      const p = { x: nx, y: ny };
+      const door = floor.tiles[n].type === TileType.DoorClosed;
+      if (sleepers.some((s) => gap(s, p) <= Math.max(s.near ?? NEAR, door ? s.door ?? 0 : 0)) || shown?.(p)) continue;
       seen.add(n);
     }
   }
@@ -90,10 +96,8 @@ function looseLoot(floor: DungeonFloor, plain: ReadonlySet<number>, taken: Reado
   });
 }
 
-export function placeSleepers(floor: DungeonFloor, floorSeed: number, allocId: () => string): void {
-  if (floor.depth < SLEEPERS_FROM) return;
-  const rng = new SeededRNG(hashSeed(`${floorSeed}:sleepers`));
-  if (!rng.chance(SLEEPERS_CHANCE)) return;
+/** What a late room of foes and finds is made of: rooms nothing is built on (`rooms` the plain ones, `halls` those with a character of their own), foes and loot that can be somewhere else, and the free tiles of a room. */
+export function roomsToWatch(floor: DungeonFloor) {
   const W = floor.width;
   const at = (p: Spot) => floor.tiles[p.y * W + p.x];
 
@@ -114,26 +118,49 @@ export function placeSleepers(floor: DungeonFloor, floorSeed: number, allocId: (
   // a brood stays with its nest, and whoever is in a claimed room is there for a reason
   const homes = new Set([...used, ...floor.rooms.filter((r) => r.feature === 'nest').map((r) => r.id)]);
   const cast = floor.enemies.filter((e) => e.hp > 0 && unattached(e) && !homes.has(at(e).roomId ?? -1));
+  /** Free tiles of a room to stand foes and finds on. Null when there are traps in it. */
+  const openIn = (r: RoomRect): Spot[] | null => {
+    const stories = floor.stories?.filter((s) => s.roomId !== r.id);
+    const taken = claimedTiles({ ...floor, stories });
+    const free = claimedTiles({ ...floor, groundItems: [], enemies: [], stories });
+    const open: Spot[] = [];
+    for (let y = r.y; y < r.y + r.h; y++) {
+      for (let x = r.x; x < r.x + r.w; x++) {
+        const c = at({ x, y });
+        if (c.type === TileType.TrapHidden || c.type === TileType.TrapRevealed) return null;
+        const mine = floor.enemies.some((e) => e.x === x && e.y === y) || loot.some((g) => g.x === x && g.y === y);
+        if (c.roomId === r.id && SOFT.has(c.type) && !c.visible && (!taken.has(y * W + x) || (mine && !free.has(y * W + x)))) open.push({ x, y });
+      }
+    }
+    return open;
+  };
+  return { rooms: plainRooms, halls: floor.rooms.filter((r) => giving.has(r.id) && r.feature), cast, loot, openIn };
+}
+
+/** Put a room's lamps out: what counts is how dark it is afterwards. Returns how to light them again. */
+export function darken(floor: DungeonFloor, r: RoomRect): () => void {
+  const inRoom = (t: Spot) => t.x >= r.x - 1 && t.x <= r.x + r.w && t.y >= r.y - 1 && t.y <= r.y + r.h;
+  const torches = floor.torches;
+  const lamps = (floor.sconces ?? []).filter((q) => q.lit && inRoom(q));
+  floor.torches = torches.filter((t) => !inRoom(t));
+  for (const q of lamps) q.lit = false;
+  return () => { floor.torches = torches; for (const q of lamps) q.lit = true; };
+}
+
+export function placeSleepers(floor: DungeonFloor, floorSeed: number, allocId: () => string): void {
+  if (floor.depth < SLEEPERS_FROM) return;
+  const rng = new SeededRNG(hashSeed(`${floorSeed}:sleepers`));
+  if (!rng.chance(SLEEPERS_CHANCE)) return;
+  const { rooms, cast, loot, openIn } = roomsToWatch(floor);
   if (cast.length < 2) return;
 
   const tryRooms = (minSide: number, minArea: number, minOpen: number): boolean => {
-    for (const r of rng.shuffle(plainRooms.filter((q) => Math.min(q.w, q.h) >= minSide && q.w * q.h >= minArea))) {
+    for (const r of rng.shuffle(rooms.filter((q) => Math.min(q.w, q.h) >= minSide && q.w * q.h >= minArea))) {
       const inside = (p: Spot) => p.x >= r.x - 1 && p.x <= r.x + r.w && p.y >= r.y - 1 && p.y <= r.y + r.h;
       // whoever is in there already and is not one of ours would spoil it
       if (floor.enemies.some((e) => e.hp > 0 && inside(e) && !cast.includes(e))) continue;
-      const taken = claimedTiles({ ...floor, stories: floor.stories?.filter((s) => s.roomId !== r.id) });
-      const free = claimedTiles({ ...floor, groundItems: [], enemies: [], stories: floor.stories?.filter((s) => s.roomId !== r.id) });
-      const open: Spot[] = [];
-      let traps = false;
-      for (let y = r.y; y < r.y + r.h; y++) {
-        for (let x = r.x; x < r.x + r.w; x++) {
-          const c = at({ x, y });
-          if (c.type === TileType.TrapHidden || c.type === TileType.TrapRevealed) traps = true;
-          const mine = floor.enemies.some((e) => e.x === x && e.y === y) || loot.some((g) => g.x === x && g.y === y);
-          if (c.roomId === r.id && SOFT.has(c.type) && !c.visible && (!taken.has(y * W + x) || (mine && !free.has(y * W + x)))) open.push({ x, y });
-        }
-      }
-      if (traps || open.length < minOpen) continue;
+      const open = openIn(r);
+      if (!open || open.length < minOpen) continue;
       if (setOut(floor, r, open, loot, cast, rng, allocId)) return true;
     }
     return false;
@@ -147,12 +174,7 @@ function setOut(floor: DungeonFloor, r: RoomRect, open: Spot[], loot: GroundItem
   const far = (p: Spot) => Math.hypot(p.x - mid.x, p.y - mid.y);
   const inRoom = (t: Spot) => t.x >= r.x - 1 && t.x <= r.x + r.w && t.y >= r.y - 1 && t.y <= r.y + r.h;
 
-  // put the lamps out first: what counts is how dark it is afterwards
-  const torches = floor.torches;
-  const lamps = (floor.sconces ?? []).filter((q) => q.lit && inRoom(q));
-  floor.torches = torches.filter((t) => !inRoom(t));
-  for (const q of lamps) q.lit = false;
-  const relight = () => { floor.torches = torches; for (const q of lamps) q.lit = true; };
+  const relight = darken(floor, r);
 
   const prizes = open.filter((p) => far(p) <= 2 && illuminationAt(floor, p.x, p.y).brightness < DARK_ENOUGH).sort((a, b) => far(a) - far(b) || a.y - b.y || a.x - b.x);
   for (const prize of prizes.slice(0, 4)) {

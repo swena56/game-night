@@ -248,7 +248,7 @@ function gather(def: SituationDef, floor: DungeonFloor, r: RoomRect, open: Spot[
   const cx = r.x + r.w / 2;
   const cy = r.y + r.h / 2;
   // a nest's brood stays with its hoard, and the sleepers with theirs
-  const nests = new Set(floor.rooms.filter((r) => r.feature === 'nest' || r.id === floor.sleepers?.roomId).map((r) => r.id));
+  const nests = new Set(floor.rooms.filter((r) => r.feature === 'nest' || r.id === floor.sleepers?.roomId || r.id === floor.guardPost?.roomId).map((r) => r.id));
   const pool = floor.enemies.filter((e) => unattached(e) && !inside(e) && !nests.has(floor.tiles[e.y * floor.width + e.x].roomId)).sort((a, b) =>
     Number(def.prefers?.(b.kind) ?? false) - Number(def.prefers?.(a.kind) ?? false) || Number(Boolean(a.companyId)) - Number(Boolean(b.companyId)) || Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy) || a.id.localeCompare(b.id));
   const full = new Set(floor.enemies.map((e) => e.y * floor.width + e.x));
