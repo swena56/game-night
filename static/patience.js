@@ -458,7 +458,7 @@ const Patience = (() => {
       // a stale selection (the board moved under it) is dropped
       if (sel && JSON.stringify(grab(sel.src, sel.i)) !== JSON.stringify(sel.cards)) sel = null;
       $('Round').textContent = `${cfg.icon} Deal ${view.round}/${view.rounds}`;
-      let moveText = `${view.moves} moves`;
+      let moveText = `${view.moves} move${view.moves === 1 ? '' : 's'}`;
       if (cfg.dealCode && $('DealCode')) $('DealCode').textContent = cfg.dealCode(view, B);
       if (cfg.moveRecords) {
         $('DealCode').textContent = `K1-${B.draw}-${view.deal}`;
