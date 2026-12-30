@@ -469,7 +469,7 @@ addEventListener('beforeunload', (e) => {
 // the first time that game is picked or shown (it used to be 50+ scripts, ~1 MB, before the first screen).
 // the 40 games drawn by the shared card table (games/cardtable.js + .css), loaded before the game's own one-line script
 const CARDTABLE_GAMES = 'whist piquet skat truc bridge bezique pinochle belote mao eleusis canasta fivehundred ecarte pitch sixtysix ninetynine war spite cassino oldmaid gofish bigtwo ranter blitz briscola nertz ratscrew palace fantan germanwhist gin scopa gops euchre ohhell spades kowhist spoons president cheat'.split(' ');
-const UI_EXTRA = { pinball: ['pinballart'], ...Object.fromEntries(CARDTABLE_GAMES.map((g) => [g, ['cardtable']])), billiards: ['billiards3d'], midway: ['midwayball'], basketball: ['midwayball', 'midway'], chess: ['chess3d'], banner: ['banner3d', 'bannertrain'], switchyard: ['switchyard3d'], monopoly: ['monopoly3d'], backgammon: ['backgammon3d'], bingo: ['bingokit'], bingotools: ['bingokit'], snake: ['riders'], rubiks: ['rubiks-tutorial'], croquet: ['croquet3d'] };  // helpers a game's screen needs first
+const UI_EXTRA = { pinball: ['pinballart'], ...Object.fromEntries(CARDTABLE_GAMES.map((g) => [g, ['cardtable']])), billiards: ['billiards3d'], midway: ['midwayball'], basketball: ['midwayball', 'midway'], chess: ['chess3d'], banner: ['banner3d', 'bannertrain'], switchyard: ['switchyard3d'], monopoly: ['monopoly3d'], backgammon: ['backgammon3d'], bingo: ['bingokit'], bingotools: ['bingokit'], snake: ['riders'], rubiks: ['rubiks-tutorial'], croquet: ['croquet3d'], lucky: ['lucky3d'] };  // helpers a game's screen needs first
 const UI_ESM = new Set(['torchworn']);  // games shipped as native ES modules with lazy chunks
 const uiLoads = {};
 // each game's own CSS (static/games/<file>.css, split out of style.css) arrives with its script. A missing file
@@ -1813,7 +1813,7 @@ addEventListener('keydown', (e) => {
 }, true);
 // (#357) P pauses and resumes. Only where the ⏸ button works (a game against bots with nobody else playing), and not
 // where P is something else: while typing, in a dialog, or in the games that take letters from the keyboard.
-const LETTER_KEY_GAMES = ['sudoku', 'garden', 'gridhunt', 'keyclash'];
+const LETTER_KEY_GAMES = ['sudoku', 'garden', 'gridhunt', 'keyclash', 'lucky'];
 addEventListener('keydown', (e) => {
   if (e.key?.toLowerCase() !== 'p' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (S?.phase !== 'playing' || !S.canPause || replay || $('#game').hidden || !$('#modal').hidden || LETTER_KEY_GAMES.includes(S.gameId)) return;
@@ -1887,7 +1887,7 @@ function setSideOpen(on) {
 $('#sideBtn').onclick = () => setSideOpen(!sideOpen());
 // Games whose side panel holds their play controls (Play/Pass, Spin, Confirm, Ready…) keep it as a column beside
 // the board in landscape too; only the rest get the slide-over sheet.
-const SIDE_CONTROLS = new Set(['banner', 'billiards', 'checkers', 'chess', 'dropfour', 'go', 'hedgerow', 'lastcard', 'lucky', 'realm', 'seabattle', 'unmask', 'wordsmith']);
+const SIDE_CONTROLS = new Set(['banner', 'billiards', 'checkers', 'chess', 'dropfour', 'go', 'hedgerow', 'lastcard', 'realm', 'seabattle', 'unmask', 'wordsmith']);
 function applyLand() {
   const b = document.body, land = !$('#game').hidden && innerWidth > innerHeight && innerWidth >= 560;
   const keep = land && SIDE_CONTROLS.has(S?.gameId);
@@ -1955,7 +1955,7 @@ function fitRoom() {
 // being short. Like Kit.fit's .fit-cols (style.css), the board's branch goes on the left at
 // full height and the game's other blocks stack in a column on its right. Games that fit their own stage (Kit.fit),
 // or whose biggest box isn't board-shaped (a wide card table), keep their layout; NO_AUTO_COLS opts a game out.
-const NO_AUTO_COLS = new Set(['cribbage', 'fuse', 'heist', 'holdem', 'lantern', 'mia', 'oddone', 'rummy', 'safecracker', 'seabattle', 'speed', 'trivia', 'yacht']);  // their own CSS lays out a phone on its side
+const NO_AUTO_COLS = new Set(['cribbage', 'fuse', 'heist', 'holdem', 'lantern', 'lucky', 'mia', 'oddone', 'rummy', 'safecracker', 'seabattle', 'speed', 'trivia', 'yacht']);  // their own CSS lays out a phone on its side
 var colsSplit = null, colsMain = null, colsStage = null, colsPrevW = '';
 function autoCols(a, room) {
   const side = document.body.classList.contains('land'), top = a;  // any landscape window; the arena itself: some games add a toggle beside their root
