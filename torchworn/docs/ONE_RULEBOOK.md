@@ -26,6 +26,7 @@ it, and how it is told. `tests/one_dungeon_two_engines.test.ts` plays the same m
 | A contract of the Endless Depths | `actions/contract.ts` | parity test |
 | Gear that answers a hit, a kill, a step into the dark | `actions/gear.ts` | unit tests |
 | Foes' marked blows and the guardians' fights | `enemyMoves.ts`, `encounter.ts`, `bossScripts.ts` | unit tests |
+| Finds that can be crept to: the Sleepers and the guard post | `sleepers.ts`, `guardPost.ts` | unit tests, and the floor check proves each quiet way |
 | Floors, loot, merchants, prices | `dungeon.ts`, `itemRarity.ts`, `merchantStock.ts`, `merchantServices.ts` | unit tests |
 
 ## Different on purpose

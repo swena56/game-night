@@ -13,6 +13,9 @@ dungeon is new, and a run ends when your hero falls. What you have learnt stays.
 - **A marked tile is about to be struck.** Step off it, or break the attack.
 - **A weapon art has its Moment.** The button says when it strikes hardest. A foe that is staggered, flanked or recovering pays part of the next one.
 - **Use the room.** A keg, burning gas or oil, a drop or a doorway does more than most blows, to them and sometimes to you.
+- **Some finds are watched.** Foes who sleep in the dark wake to light and to an ordinary step: put the torch out *and* sneak. Guards who stand awake in the dark miss a hero with no torch who
+  keeps well away from them.
+- **A shut door holds a beast.** It has to batter its way through, which gives you a few turns.
 - **Look before you use.** Unknown potions and scrolls can be anything.
 - **Listen on arrival.** Most floors tell you one thing about themselves near the stairs. It is worth something and costs something.
 

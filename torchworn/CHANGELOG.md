@@ -4,6 +4,14 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 ## Unreleased
 
+The dark and the room: two things to plan with. The design went by test players and has not been played by hand yet.
+
+- **Guard posts.** From the second floor down, on floors without Sleepers, two or three foes may stand awake in an unlit room over some of the floor's loot. A bright torch is seen from eight tiles and starts a
+  fight. With the torch out there is a way to the find and out again. Sleepers or a post are now on about six floors in ten, where it was under five.
+- **Kegs and drops stand where they can be used.** A powder keg is often right beside a foe, and a foe right by an edge. Nothing was added to the floors.
+- **A tip, once:** a shut door holds a beast.
+- **The Sleepers' tip was wrong.** It said to put the torch out *or* sneak. An ordinary step wakes them as well, so it takes both.
+
 ## 2.1.0: smoother fights, and talents that lead somewhere
 
 Some rules changed (`RULESET` 9); the dungeons did not (`GENERATION` 6). Saved runs open. A run code from 2.0 still builds the same floors, and says that some rules have changed since.
