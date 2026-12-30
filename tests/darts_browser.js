@@ -72,6 +72,26 @@ async function check(browser, mobile, axe = false, reducedMotion = mobile, missi
     }
     await page.goto(axe && !cornerScoring ? 'http://darts.test/?axeDebug=1' : 'http://darts.test/');
     await page.evaluate(({ axe, mobile, cornerScoring }) => {
+      if (!axe && !mobile) {
+        window.gfxLevel = () => 'low';
+        const create = GL3.renderer;
+        GL3.renderer = (...args) => {
+          const renderer = create(...args);
+          if (!renderer) return renderer;
+          const draw = renderer.render.bind(renderer);
+          renderer.render = (scene, camera) => {
+            draw(scene, camera);
+            if (window.boardTextures) return;
+            window.boardTextures = [];
+            scene.traverse(({ geometry, material }) => {
+              if (geometry?.parameters?.radius === 113 && material?.map?.image) {
+                window.boardTextures.push(material.map.image.width);
+              }
+            });
+          };
+          return renderer;
+        };
+      }
       if (axe && !mobile) {
         const create = GL3.renderer;
         GL3.renderer = (...args) => {
@@ -148,6 +168,11 @@ async function check(browser, mobile, axe = false, reducedMotion = mobile, missi
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     } else {
       await page.locator('canvas.ar-darts-webgl').waitFor();
+      if (!axe) {
+        await page.waitForFunction(() => window.boardTextures);
+        assert.deepEqual(await page.evaluate(() => boardTextures), [512, 512],
+          'low graphics uses the same texture resolution for board and dart holes');
+      }
     }
 
     if (axe) {
@@ -224,6 +249,17 @@ async function check(browser, mobile, axe = false, reducedMotion = mobile, missi
     assert.match(await page.locator('.ar-darts-aim-status[role=status]').textContent(), axe ? /5-point ring.*Spread radius 6%/ : /Bull.*Spread radius 6%/);
     await focusOrder[1].click();
     assert.match(await page.locator('.ar-darts-advice[role=status]').textContent(), axe ? /5-point ring.*five points/ : /T20.*Leaves 241/);
+    if (!axe) {
+      await page.locator('.ar-darts-aim:not([hidden]) path').waitFor();
+      const hint = await page.locator('.ar-darts-aim').evaluate(el => {
+        const css = getComputedStyle(el);
+        return [css.animationName, css.animationDuration];
+      });
+      assert.deepEqual(hint, ['ar-aim-fade', '4.5s']);
+      assert.equal(await flash.getAttribute('aria-pressed'), 'false');
+      await flash.click();
+      assert.equal(await page.evaluate(() => localStorage.getItem('ar-section-flash')), '1');
+    }
     if (axe) {
       const from = await grab.boundingBox();
       const x = from.x + from.width / 2, y = from.y + from.height / 2;

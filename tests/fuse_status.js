@@ -34,5 +34,29 @@ assert.match(recap.textContent, /Bob held the bomb.*1\. Bob.*Next fuse: 9.25s \(
 f.recap = null; f.boom = null;
 game.render(state, ctx); frame(0);
 assert.equal(recap.hidden, true);
+
+// #284. Input can be coalesced while the previous request is in flight. A dash
+// must carry the latest target, even during the 50 ms between position updates.
+const inputs = [];
+ctx.input = (data, keep) => inputs.push({ ...data, keep });
+const canvas = document.getElementById('fzCanvas');
+canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: 400, height: 400 });
+function touch(type, pointerId, x, y) {
+  const e = new dom.window.MouseEvent(type, { clientX: x + 10, clientY: y + 20 });
+  Object.assign(e, { pointerType: 'touch', pointerId });
+  canvas.dispatchEvent(e);
+}
+touch('pointerdown', 1, 200, 100);
+touch('pointermove', 1, 100, 200);
+touch('pointerdown', 2, 300, 300);
+assert.deepEqual(inputs.at(-1), { x: .25, y: .5, dash: true, keep: true });
+touch('pointerup', 2, 300, 300);
+touch('pointerup', 1, 100, 200);
+touch('pointerdown', 3, 300, 100);
+touch('pointerup', 3, 300, 100);
+touch('pointerdown', 4, 304, 104);
+assert.deepEqual(inputs.at(-1), { x: .76, y: .26, dash: true, keep: true });
+touch('pointercancel', 4, 304, 104);
+assert.deepEqual(inputs.at(-1), { dx: 0, dy: 0, keep: undefined });
 game.unmount();
 console.log('Fuse carrier and local status checks passed');

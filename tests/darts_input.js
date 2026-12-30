@@ -36,7 +36,7 @@ async function test() {
     points: [301], checkout: [], swipePace: 2.2, spreadBase: 0.03, spreadPerPace: 0.012,
     radii: [0.037, 0.094, 0.58, 0.63, 0.953, 1],
   };
-  const render = () => ui.render({ phase: 'playing', darts }, context);
+  const render = () => ui.render({ phase: 'playing', hintsOk: true, darts }, context);
   const tick = () => frame(window.performance.now());
   const press = (element, key, options = {}) => {
     element.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, ...options }));
@@ -106,6 +106,8 @@ async function test() {
     document.querySelector('.ar-darts-hintbtn').click();
     tick();
     assert.equal(hint.hasAttribute('hidden'), false);
+    const bull = hint.querySelector('circle');
+    closeTo(Number(bull.getAttribute('r')), darts.radii[0] * 98);
     press(board, 'ArrowUp');
     tick();
     assert.equal(spread.hidden, false);
@@ -139,6 +141,12 @@ async function test() {
     assert.ok(trail.hasAttribute('hidden'));
     assert.ok(impact.hasAttribute('hidden'));
     assert.ok(!flash.classList.contains('ar-darts-lit'));
+    const flashButton = document.querySelector('.ar-darts-flashbtn');
+    assert.equal(flashButton.getAttribute('aria-pressed'), 'false');
+    const save = window.Storage.prototype.setItem;
+    window.Storage.prototype.setItem = () => { throw new Error('Storage disabled'); };
+    flashButton.click();
+    assert.equal(flashButton.getAttribute('aria-pressed'), 'true');
 
     reducedMotion = false;
     darts.shot = { ...darts.shot, id: 4 };
@@ -156,6 +164,12 @@ async function test() {
     assert.ok(trail.hasAttribute('hidden'));
     assert.equal(impact.dataset.kind, 'bull');
     assert.equal(impact.hasAttribute('hidden'), false);
+    assert.equal(document.querySelector('.ar-darts-callout').dataset.tone, 'bull');
+    assert.ok(flash.classList.contains('ar-darts-lit'), 'flash works with storage disabled');
+    assert.equal(flash.firstElementChild.outerHTML, bull.outerHTML, 'hint and impact outline the same bed');
+    flashButton.click();
+    assert.ok(!flash.classList.contains('ar-darts-lit'));
+    window.Storage.prototype.setItem = save;
 
     reducedMotion = true;
     darts.shot = { id: 5, o: 0, x: 1.1, y: 0, number: 0, multiplier: 0, label: 'Miss', points: 250 };

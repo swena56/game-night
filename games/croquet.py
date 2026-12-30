@@ -686,7 +686,7 @@ class Croquet(Game):
     max_players = 6
     solo_bots = 1
     howto = [
-        "Aim with mouse drag, arrow keys, or touch — hold Strike (or Space) to draw back the mallet and release to swing.",
+        "The sight points roughly toward the target. Drag or use arrow keys to line up, and use Fine or Shift for small adjustments. Hold Strike or Space and release to swing. Practice gives exact aim.",
         "Backyard Croquet: pass through wickets in order and direction (+1 bonus stroke per wicket). Once through wicket 1, hit another ball to earn a Roquet & Croquet Shot!",
         "Croquet Shot: your ball is set touching the one you hit — strike into it to move both (aim off-centre to split them apart), then take one more stroke.",
         "Poison Endgame: strike the Home Stake after completing the course to become Poison — eliminate opponents by hitting them, avoid all wickets & stakes, and be the last ball standing!",
@@ -1115,6 +1115,8 @@ class Croquet(Game):
         cur = self.current_ball()
         was_croquet_shot = self.croquet_shot_pending
         roquet_partner = self.roqueted_id
+        target = self._next_target_for(cur)
+        poison_balls = [b["id"] for b in self.balls if b["poison"]]
         self.croquet_shot_pending = False
         self.roqueted_id = None
 
@@ -1155,6 +1157,8 @@ class Croquet(Game):
             "striker": cur["id"],
             "strikerLabel": cur["label"],
             "strikerHex": cur["hex"],
+            "target": target,
+            "poisonBalls": poison_balls,
             "angle": round(angle, 4),
             "power": round(power, 3),
             "spinY": round(spin_y, 2),
@@ -1554,7 +1558,12 @@ class Croquet(Game):
                 return 0.0, 0.25, 0.0
             if diff == "easy":
                 return cands[1]
-            return self._pick_best(cur, req, cands, opponents[0] if opponents else None)
+            # A direct attack through a wicket knocks us out before we reach the
+            # victim. Offer a short sidestep on either side of the line of play.
+            angle = cands[0][0]
+            for side in (-1, 1):
+                cands.append((angle + side * math.pi / 2, self._ai_power(0.85), 0.0))
+            return self._pick_best(cur, req, cands, opponents[0])
 
         tx, tz = self._target_pos(req)
         dnx, dnz = req["dir"]
@@ -1568,16 +1577,15 @@ class Croquet(Game):
 
         run_cands = []
         if can_run:
-            # Aim for a point past the hoop so the ball fully clears it, then stops for the next one
-            over = 0.0 if is_stake else 0.6
-            ax, az = tx + dnx * over, tz + dnz * over
-            base_ang = math.atan2(az - cur["z"], ax - cur["x"])
-            d_run = math.hypot(ax - cur["x"], az - cur["z"]) + (0.45 if is_stake else 0.3)
+            # Aim through the opening. A point beyond it on the hoop's axis
+            # sends even a slightly oblique approach into the near post.
+            base_ang = math.atan2(dz_w, dx_w)
+            d_run = dist_w + (0.45 if is_stake else 0.9)
             spin = 0.15
             run_cands.append((base_ang, self._ai_power(d_run, spin), spin))
             if diff == "hard":
                 lat = 0.025 if not is_stake else 0.03
-                d_aim = max(0.3, math.hypot(ax - cur["x"], az - cur["z"]))
+                d_aim = max(0.3, dist_w)
                 for off in (-lat, lat):
                     run_cands.append((base_ang + off / d_aim, self._ai_power(d_run, spin), spin))
                 run_cands.append((base_ang, self._ai_power(d_run + 0.8, spin), spin))

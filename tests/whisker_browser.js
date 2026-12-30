@@ -34,6 +34,11 @@ const { chromium } = require('playwright-core');
       const s = S;
       return s?.whisker?.stage === 'play' && s.whisker.h > s.whisker.w;
     }, null, { timeout: 15000 });
+    const counts = await page.evaluate(() => {
+      const k = S.whisker;
+      return [k.left, k.food.filter(([, kind]) => kind === 'c').length];
+    });
+    assert.equal(counts[0], counts[1], 'full view excludes bonus pickups from the goal');
     const box = await page.locator('#wkCanvas').boundingBox();
     const pad = await page.locator('#wkPad').boundingBox();
     assert(box.width > 400 && box.height > 400, `maze should use the phone screen: ${JSON.stringify(box)}`);

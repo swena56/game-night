@@ -85,6 +85,12 @@ r, duel, _ = table(2)
 r, group, _ = table(3)
 check("a duel gives the lone mouse a slower hunter", duel.pace == wk.DUEL_CAT_PACE < group.pace)
 check("a duel cat can still outrun the mouse during a pounce", duel.pace * wk.POUNCE_PACE > 1)
+check("one mouse gets half as much time again to clear the maze", duel.round_secs == round(75 * 1.5) and group.round_secs == 75)
+r, g, sent = table(2, length=0)
+g.frame(g.next_at)
+g.broadcast(g.last_frame)
+check("a no-clock duel hides the timer in both player and fast updates",
+      g.stage == "play" and g.view(r.players[g.seats[0]])["whisker"]["timeLeft"] is None and sent[-1]["t"] is None)
 
 r, g, _ = table(2, laps=2)
 seen = []
@@ -164,6 +170,34 @@ check("occupied zoomies waits to return", zc not in g.food and any(c == zc for _
 mouse["cell"] = mouse["spawn"]
 g.step(now + wk.ZOOM_BACK + 2)
 check("zoomies returns when its cell is free", g.food.get(zc) == "z" and not any(c == zc for _, c in g.zoom_back))
+
+# #36: special pickups can appear or return mid-round. They must never
+# move the finish line, even on the tick when the last crumb is eaten.
+r, g, sent = table(2)
+mouse = next(e for e in g.ents if e["role"] == "m")
+g.frame(g.next_at)
+now = g.last_frame
+for e in g.ents:
+    e["frozen_until"] = now + 60
+crumbs = [c for c, kind in g.food.items() if kind == "c"]
+zoom = next(c for c, kind in g.food.items() if kind == "z")
+g.nibble(mouse, zoom, now)
+for c in crumbs[:-1]:
+    g.nibble(mouse, c, now)
+g.cheese_at = now
+g.step(now)
+g.broadcast(now)
+v = g.view(r.players[r.host])["whisker"]
+check("the full and fast views count only crumbs", v["total"] == len(crumbs)
+      and v["left"] == sent[-1]["left"] == 1 and g.stage == "play")
+before = g.score[mouse["seat"]]
+g.nibble(mouse, crumbs[-1], now + wk.ZOOM_BACK)
+g.step(now + wk.ZOOM_BACK)
+g.broadcast(now + wk.ZOOM_BACK)
+check("the last crumb clears the maze despite bells, golden cheese and a returning boost",
+      g.food.get(zoom) == "z" and set(g.food.values()) == {"z", "g", "b"}
+      and g.stage == "over" and sent[-1]["left"] == 0
+      and g.score[mouse["seat"]] == before + wk.CRUMB + wk.CLEAR_BONUS)
 
 # -- whole games at every size, every bot level
 for n in (2, 3, 4, 5, 6):

@@ -91,6 +91,11 @@ body.focus #game .layout:has(.bl-fill) .bl-practice select { width: auto; }
 body.focus #game .layout:has(.bl-fill) .bl-rack { padding: 2px 6px; gap: 3px; }
 body.focus #game .layout:has(.bl-fill) .bl-rack .bl-dot { width: 17px; height: 17px; font-size: 8px; box-shadow: inset 0 0 0 4px var(--c), inset 0 0 0 9px #fff; }
 body.focus #game .layout:has(.bl-fill) .bl-rack .bl-dot.stripe { box-shadow: inset 0 0 0 9px transparent; }
+/* The wide-screen racks already show the shooter, remaining balls and pots.
+   Keep duplicate chips off the bottom rail and the power controls. */
+@media (min-height: 521px) {
+  body.focus #game .layout:has(.bl-racks:not(:empty)) .bl-fill :is(.bl-chip, .bl-potted) { display: none; }
+}
 .bl-gear { display: none; padding: 2px 9px; font-size: 14px; }
 body.focus #game .layout:has(.bl-fill) .bl-gear { display: inline-block; }
 body.focus #game .layout:has(.bl-fill) .bl-side:not(.open) .bl-tablevol { display: none; }

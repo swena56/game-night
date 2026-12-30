@@ -270,6 +270,18 @@ class Sudoku(PuzzleRace):
 
     # -- bots: they work the grid with the same logic a person would
 
+    def bank(self, p, why=None):
+        super().bank(p, why)
+        if p.bot or any(not q.bot for q in self.waiting_on()):
+            return
+        # #2751: play out the bots on the race clock, respecting the time limit,
+        # scores and first-finish bonus. Stop at the normal solution reveal.
+        # Bound the work even if an untimed bot repeatedly guesses wrong.
+        for _ in range(4 * self.blanks * len(self.plans)):
+            if self.stage != "play" or not self.plans:
+                break
+            self.on_timeout()
+
     def bot_pace(self, p, st):
         base = self.BOT.get(p.bot or "normal", 11.0) * self.SLOW.get(getattr(self, "level", "easy"), 1.0)
         if getattr(self, "n", 9) == 6:

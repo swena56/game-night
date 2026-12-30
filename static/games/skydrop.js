@@ -235,9 +235,10 @@ UI.skydrop = (() => {
   }
   function steerFrom(e) {
     const r = stage.getBoundingClientRect(), reach = 30 / (typeof steerSens === 'number' ? steerSens : 1);
+    // Tube Runner turns on one axis. Ignore jump travel before limiting stick reach.
+    if (tubeRun()) drag.y = e.clientY;
     let dx=e.clientX-drag.x, dy=e.clientY-drag.y; const m0=Math.hypot(dx,dy);
     if (m0>reach) { drag.x+=dx/m0*(m0-reach); drag.y+=dy/m0*(m0-reach); dx=e.clientX-drag.x; dy=e.clientY-drag.y; }  // the stick follows your thumb, so turning back is instant
-    if (tubeRun()) { drag.y = e.clientY; dy = 0; }   // #1991 Tube Runner only turns: the stick is a left-right bar
     const mag=Math.hypot(dx,dy), scale=mag>reach?reach/mag:1, dead=mag<3?0:1, x=dead*dx*scale/reach, z=dead*dy*scale/reach;
     $('sdStick').hidden = false; $('sdStick').classList.toggle('bar', tubeRun()); $('sdStick').style.left = `${drag.x-r.left}px`; $('sdStick').style.top = `${drag.y-r.top}px`;
     $('sdStick').firstElementChild.style.transform = `translate(${dx*scale}px,${dy*scale}px)`; setSteer(x,z);

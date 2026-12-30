@@ -765,6 +765,11 @@ body.replaying .layout { padding-bottom: 190px; }  /* the bar covers the bottom 
 .msg b .avatar.avatar-emoji { display: inline-grid; }
 .pod .avatar-emoji { font-size: 26px; }
 .pod-1 .avatar-emoji { font-size: 38px; }
+@media (orientation: landscape) and (max-height: 540px) {
+  /* Match the smaller podium discs so the emoji stays inside its ring. */
+  .pod .avatar-emoji { font-size: 20px; }
+  .pod-1 .avatar-emoji { font-size: 27px; }
+}
 .plist .avatar-emoji { font-size: 20px; }
 .kit-sb .avatar-emoji, .ct-who .avatar-emoji { font-size: 15px; }
 /* #144 the icon picker in 🏆 My record */

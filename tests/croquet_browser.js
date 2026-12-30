@@ -124,6 +124,22 @@ function makeMockState(seq = 0, lastShot = null) {
     // Mount & render Croquet UI
     await page.evaluate((st) => {
       window.__sent = [];
+      const create = Croquet3D.create;
+      Croquet3D.create = (...args) => {
+        const view = create(...args);
+        if (!view) return view;
+        const { ensureBalls, triggerElimination } = view;
+        view.ensureBalls = (balls) => {
+          const list = [...balls];
+          window.__visible = list.filter((b) => b.visible).map((b) => b.id);
+          ensureBalls(list);
+        };
+        view.triggerElimination = (id, x, z) => {
+          window.__ko = { id, x, z };
+          triggerElimination(id, x, z);
+        };
+        return view;
+      };
       const ctx = { act: (type, extra) => window.__sent.push({ type, ...(extra || {}) }) };
       UI.croquet.mount(document.getElementById('arena'));
       UI.croquet.render(st, ctx);
@@ -182,22 +198,37 @@ function makeMockState(seq = 0, lastShot = null) {
     });
     afterShot.croquet.balls[0].z = 8.7;
     afterShot.croquet.balls[0].progress = 1;
+    afterShot.croquet.turnBall = 1;
 
     const simSt = await page.evaluate((st) => {
       UI.croquet.render(st, { act: (type, extra) => window.__sent.push({ type, ...(extra || {}) }) });
-      return window.__croquetState();
+      return {
+        ...window.__croquetState(),
+        name: cqCurName.textContent,
+        noticeHidden: cqNotice.classList.contains('hidden'),
+        sideName: document.querySelector('.cq-side-row.active .cq-side-name').textContent.trim(),
+        shell: UI.croquet.turnText(st),
+      };
     }, afterShot);
 
     assert.equal(simSt.state, 'SIMULATING', 'Client should enter SIMULATING on new server shot');
+    assert.equal(simSt.name, 'Alice');
+    assert.equal(simSt.sideName, 'Alice');
+    assert.equal(simSt.noticeHidden, true);
+    assert.match(simSt.shell, /Alice/);
 
     // Wait for playback to settle
     await page.waitForFunction(() => window.__croquetState?.().state === 'AIMING', { timeout: 5000 });
+    assert.equal(await page.textContent('#cqCurName'), 'Bob');
+    const resetAngle = await page.evaluate(() => window.__croquetState().aimAngle);
+    assert.ok(Math.abs(resetAngle - Math.atan2(-1.4, -0.3)) > 0.02, 'Off-axis shot needs fine aiming');
 
     // Verify full-viewport canvas fill & non-overlapping HUD across 4 viewports & orientations
     const viewports = [
       { name: 'Desktop Landscape', width: 1440, height: 900 },
       { name: 'Tablet Portrait', width: 768, height: 1024 },
       { name: 'Mobile Portrait', width: 390, height: 844 },
+      { name: 'Reported phone', width: 485, height: 916 },
       { name: 'Mobile Short Landscape', width: 844, height: 390 },
     ];
     for (const vp of viewports) {
@@ -232,7 +263,53 @@ function makeMockState(seq = 0, lastShot = null) {
       console.log(`✓ ${vp.name} (${vp.width}x${vp.height}): canvas ${Math.round(geom.cw)}x${Math.round(geom.ch)} fills viewport cleanly`);
     }
 
-    // Clean unmount
+    // The server already knows the final result. Playback must still show
+    // both balls before impact, then the KO at the recorded location.
+    const finish = makeMockState(2, {
+      seq: 2, striker: 1, strikerLabel: 'Bob', strikerHex: '#c4302b',
+      duration: 0.9, power: 0.2, poisonBalls: [1],
+      frames: [
+        { t: 0, b: [[0, 0, 8.7, 0, 0], [1, 0.3, 10.6, -0.5, -3.2]] },
+        { t: 0.6, b: [[0, 0, 8.7, 0, -1], [1, 0, 8.8, 0, -0.2]] },
+        { t: 0.9, b: [[0, 0, 8.4, 0, 0], [1, 0, 8.75, 0, 0]] },
+      ],
+      poisonEvents: [{ t: 0.6, kind: 'eliminate', ball: 0, x: 0, z: 8.7 }],
+    });
+    finish.phase = 'over';
+    Object.assign(finish.croquet, { phase: 'finished', canAct: false, winnerSide: 1, turnBall: 1 });
+    Object.assign(finish.croquet.balls[0], { inPlay: false, eliminated: true, elimReason: 'Hit by Bob' });
+    Object.assign(finish.croquet.balls[1], { poison: true, eliminations: 1 });
+    await page.setViewportSize({ width: 485, height: 916 });
+    const before = await page.evaluate((st) => {
+      UI.croquet.render(st, {});
+      return {
+        visible: window.__visible,
+        victoryHidden: cqVictory.classList.contains('hidden'),
+        shellDelay: UI.croquet.overDelay(),
+        out: !!document.querySelector('.cq-badge-elim'),
+      };
+    }, finish);
+    assert.deepEqual(before.visible, [0, 1]);
+    assert.equal(before.victoryHidden, true);
+    assert.equal(before.out, false);
+    assert.ok(before.shellDelay > 1250, 'Shell must wait for knockout and roll');
+    await page.waitForFunction(() => window.__croquetState().state === 'FINISHED');
+    assert.deepEqual(await page.evaluate(() => window.__visible), [1]);
+    assert.deepEqual(await page.evaluate(() => window.__ko), { id: 0, x: 0, z: 8.7 });
+    assert.match(await page.innerText('#cqVictory'), /Bob Wins!/);
+    assert.match(await page.innerText('#cqVictory'), /Hit by Bob/);
+
+    // Exercise fallback drawing at the reported phone size.
+    await page.evaluate((st) => {
+      UI.croquet.unmount();
+      GL3.renderer = () => null;
+      UI.croquet.mount(document.getElementById('arena'));
+      UI.croquet.render(st, {});
+    }, initialState);
+    await page.waitForFunction(() => document.querySelector('.cq-flat')?.width === 485);
+    await page.evaluate((st) => UI.croquet.render(st, {}), finish);
+    await page.waitForFunction(() => window.__croquetState().state === 'FINISHED');
+    assert.match(await page.innerText('#cqVictory'), /Bob Wins!/);
     await page.evaluate(() => UI.croquet.unmount());
     assert.equal(errors.length, 0, `Expected zero console/page errors, got: ${errors.join('; ')}`);
     console.log('✓ Croquet 3D WebGL browser E2E & multi-viewport test passed (zero errors)');
