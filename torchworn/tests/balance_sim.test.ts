@@ -120,6 +120,6 @@ describe('balance harness (#2585 item 9, #2589)', () => {
     expect(Object.keys(report.items).some((k) => k.startsWith('shop:'))).toBe(true);
   });
 
-  // The 15-35% win band needs 120 runs to mean anything (16 of them miss it 4 times in 10 at a true 25%): it has its own
+  // The 31-51% win band needs 120 runs to mean anything (16 of them miss it 3 times in 10 at a true 41%): it has its own
   // nightly step, scripts/balanceBand.ts.
 });

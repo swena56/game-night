@@ -720,7 +720,7 @@ function* exploiter(ctx: AgentContext): Generator<void, void, void> {
 const show = (a: unknown[]) => a.map((x) => JSON.stringify(x)).join(', ');
 
 export const AGENTS: Record<string, Agent> = {
-  balanced: { id: 'balanced', label: 'Balanced', what: 'the careful balance bot: what the 15-35% win band is measured with', sight: 'knows_stairs', play: classic('careful') },
+  balanced: { id: 'balanced', label: 'Balanced', what: 'the careful balance bot: what the 31-51% win band is measured with', sight: 'knows_stairs', play: classic('careful') },
   practised: { id: 'practised', label: 'Practised', what: 'the strong balance bot: full rests, arts, range', sight: 'knows_stairs', play: classic('strong') },
   nightblade: { id: 'nightblade', label: 'Nightblade', what: 'the balance bot with rogue ambushes; plays exactly like balanced for every other class', sight: 'knows_stairs', play: classic('rogue') },
   ...Object.fromEntries(Object.entries(PERSONAS).map(([id, d]) => [id, {

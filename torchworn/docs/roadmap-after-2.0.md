@@ -322,7 +322,7 @@ Mark them done here from now on, not in ROAD_TO_DONE.md.
 |---|---|---|---|
 | 1 | Start stage 1? | Yes. Then each stage in turn; 2 and 3 can swap | Everything |
 | 2 | Deploy 2.0.0 now, or wait for the locked doors (TW-904)? | Now. The door fix makes 2.0.1, which gives the rollback something to go back from | TW-901, 907 |
-| 3 | If the careful test player wins more than 35% once it opens locked rooms: move the band, or make the game harder? | Move the band. Harder only if the owner's own run felt easy | TW-921 |
+| 3 | If the careful test player wins more than 35% once it opens locked rooms: move the band, or make the game harder? | Move the band. Harder only if the owner's own run felt easy. **Decided 30 December: moved to 31–51%.** Opening the doors was not what raised it | TW-921 |
 | 4 | How often should a guardian win? (decision 2 in ROADMAP.md) | Against a careful player, 1 fight in 20 to 1 in 10 | TW-932 |
 | 5 | May rest stop at 75% of health on Normal? (decision 1) | Keep it, unless the full run says it feels like a punishment | TW-922 |
 | 6 | Which two phones? | The one that lost its view, and an iPhone | TW-914, 915 |

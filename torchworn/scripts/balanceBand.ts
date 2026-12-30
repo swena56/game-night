@@ -1,8 +1,8 @@
 /**
- * The win band: a careful bot should win 15-35% of full Normal runs (docs/balance-report.md).
+ * The win band: a careful bot should win 31-51% of full Normal runs: where the game stood on 2026-12-30 (docs/balance-report.md).
  *   npx tsx scripts/balanceBand.ts [runs per class=20] [--prefix BAND] [--jobs 3] [--json out.json]
  * Plays 6 classes x 20 seeds in parallel processes and exits 1 when the win rate is outside the band or a run never
- * ends. 120 runs is the point: at a true 25% they pass about 99 times in 100, where 16 runs failed 4 times in 10.
+ * ends. 120 runs is the point: at a true 41% they pass about 97 times in 100, where 16 runs would fail 3 times in 10.
  * A class under 10% is only reported, as 20 runs can't prove that: re-run it with more before changing it.
  */
 import { spawn } from 'node:child_process';
@@ -17,7 +17,7 @@ const flag = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : unde
 const perClass = Number(args.find((a, i) => /^\d+$/.test(a) && !args[i - 1]?.startsWith('--')) ?? 20);
 const prefix = flag('--prefix') ?? 'BAND';
 const jobs = Number(flag('--jobs') ?? 3);
-const [LOW, HIGH] = [0.15, 0.35];
+const [LOW, HIGH] = [0.31, 0.51];
 
 const dir = mkdtempSync(join(tmpdir(), 'torchworn-band-'));
 const queue = [...ALL_CLASSES];

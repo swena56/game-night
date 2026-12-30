@@ -96,7 +96,7 @@ reached, room to fight a guardian, and light near enough to walk back to.
 |---|---|---|
 | Every push and pull request | type check with scripts, fast tests, 40 seeds of floors, regression runs, every agent once, speed, browser scripts | a broken rule, a failed test, a rule several times slower |
 | `main` | 160 seeds of floors, 42 full runs, guardian grid | a broken rule |
-| Nightly | everything, 400 seeds and 100 fresh ones, 168 full runs on that day's seeds, guardian grids, win band, co-op modes | the above, and a win rate outside 15-35% of 120 runs |
+| Nightly | everything, 400 seeds and 100 fresh ones, 168 full runs on that day's seeds, guardian grids, win band, co-op modes | the above, and a win rate outside 31-51% of 120 runs |
 | Nightly, not blocking | memory over a long session; the fixed pictures | growth; pictures never block |
 | Weekly (`torchworn-fuzz.yml`) | 360 hostile runs on new seeds, each saved and reopened; every omen | a broken rule |
 | Release candidate (`torchworn-release.yml`) | `check:release` on the tagged commit, and whether the committed bundle is what the source builds | any gate, or an open critical or high issue |

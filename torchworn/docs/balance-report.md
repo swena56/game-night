@@ -3,6 +3,24 @@
 > Replaced later the same day: foes are tougher from floor 4 on and the careful bot wins 24% of 120 runs. See
 > [simulation-qa-findings.md](simulation-qa-findings.md).
 
+## 2026-12-30: the win band moves to 31–51%
+
+The owner's decision. The careful player had been held to 15–35% of full Normal runs. It wins more than that, and has for some versions. The band now stands ten points either side of where the game is.
+
+The same 240 dungeons each time (`T921A-<hero>-0` to `-19`, then `T921B-…`):
+
+| Version | Test player | Locked doors opened | First 120 | Second 120 | Together |
+|---|---|---:|---:|---:|---:|
+| 2.0.1 | as it was | 8% | 59 | 44 | 103, **43%** |
+| 2.1.0 | as it was | 8% | 54 | 44 | 98, **41%** |
+| 2.1.0 | opens locked doors (TW-921) | 87% | 57 | 42 | 99, **41%** |
+
+- **Opening the doors was not the reason,** though the roadmap expected it to be. A dozen more chests a run changed nothing that 240 runs can show. Neither did the levelling of 2.1.0.
+- **It crept up earlier.** 1.9.1 won 39% and 1.10.0 35%, on other dungeons.
+- **Samples differ.** The two sets above are ten points apart in the same version, and a set of 120 on 2.0.0 won 32%. A true 41% falls outside the new band about 3 times in 100, a true 38% about 6 times. One red night is a reason to
+  run it again on other seeds, not to change the game.
+- **The band says where the game is, not where it ought to be.** If the owner's own run feels easy, the game gets harder and the band goes down with it.
+
 ## 2026-12-28: early floors that cost something (1.10.0)
 
 The owner played floors 1 to 7 and found the fights too easy or alike, and the prison a jump. Chosen: floors 2 to 5 cost something and rarely kill.
