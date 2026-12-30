@@ -7,6 +7,7 @@ A 2 goes on anything and resets the pile; a 10 goes on anything and burns the pi
 rank in a row), and you go again. Can't play? Pick up the whole pile. With your hand and the stock gone,
 play your face-up cards, then the face-down ones blind: if a blind card can't go, you pick up the pile
 with it. First to get rid of every card wins."""
+import functools
 import random
 
 from .cardbase import CardGame, GameError, deck, rank, suit, pretty, show, rname
@@ -160,7 +161,7 @@ class Palace(CardGame):
         self.pile.append(c)
         self.flash = "🙈"
         self.flipped = (i, c, requirement)
-        self.pause(lambda: self.take_flipped(i, c), BLIND_PAUSE)
+        self.pause(functools.partial(self.take_flipped, i, c), BLIND_PAUSE)   # not a lambda: the room is saved meanwhile
 
     def take_flipped(self, i, c):
         if self.pile and self.pile[-1] == c:

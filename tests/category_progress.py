@@ -3,13 +3,13 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import server
-from games import CATEGORIES, GAME_INFO, FEATURED, GameError
+from games import CATEGORIES, GAME_INFO, FEATURED, OPEN_CARDS, GameError
 
 for cat, _ in CATEGORIES:
     games = [g for g in GAME_INFO if g['category'] == cat]
     assert sum(g['unlockLevel'] == 1 for g in games) >= 3, cat  # starters in every category
-    assert all(g['unlockLevel'] == 1 for g in games if g['id'] in FEATURED)  # polished games are free
-    locked = [g['unlockLevel'] for g in games if g['id'] not in FEATURED]
+    assert all(g['unlockLevel'] == 1 for g in games if g['id'] in FEATURED | OPEN_CARDS)  # polished games are free
+    locked = [g['unlockLevel'] for g in games if g['id'] not in FEATURED | OPEN_CARDS]
     if cat == 'cards':
         assert locked and all(2 <= lv <= 10 for lv in locked) and locked == sorted(locked), cat
     else:

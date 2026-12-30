@@ -94,6 +94,7 @@ check("bonus ring pays", any(k == "💫 Bonus ring" and v == M.BONUS_PTS for k, 
 r, g, ps = game(1, sky="plus")
 g.stars, g.gates, g.bonus_ring = [], [], None
 shot = (45, 14, aim_for(g, 45, 14))
+sky = (list(g.target), g.wind, g.gravity)
 mid = M.at(*shot, g.wind, g.gravity, g.target[1] / (14 * math.cos(math.radians(45))) * 0.5)
 g.rocks = [list(mid)]
 got, broke = M.along(shot, g.target, g.wind, g.gravity, [], g.rocks)
@@ -104,6 +105,7 @@ g.act(ps[0], {"type": "fire", "angle": shot[0], "power": shot[1], "aim": shot[2]
 check("shield used up when it saves", ps[0].g.shield is False and g.last["saved"] is not None and g.last["broke"] is None)
 r, g, ps = game(1, sky="plus")
 g.stars, g.gates, g.bonus_ring = [], [], None
+g.target, g.wind, g.gravity = sky   # the shot and the rock were worked out for this sky
 g.rocks = [[mid[0] + M.ROCK_R + 0.2, mid[1], mid[2]]]
 g.act(ps[0], {"type": "fire", "angle": shot[0], "power": shot[1], "aim": shot[2], "shield": True})
 check("graze: near miss pays", any(k.startswith("😮 Graze") for k, _ in g.last["parts"]), g.last["parts"])

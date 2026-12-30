@@ -40,6 +40,8 @@ def shoot(g, p, pts):
 
 
 r, g, (a, b, c) = table()
+m = g.view(r.players[r.turn])["meteor"]
+check("the page is told the target, wind and twist", m.get("target") == g.target and m.get("wind") == g.wind and "twist" in m, sorted(m))
 for p, sc in ((a, 100), (b, 100), (c, 50)):
     p.g.score = sc
     p.g.shots = g.shots

@@ -1534,7 +1534,7 @@ UI.snowball = (() => {
     return { draw, resize, dispose() {}, puff };
   }
 
-  const turnText = (s) => s.phase !== 'playing' ? null : s.snowball.roundMode ? '🏆 Three-life rounds — first to two wins' : s.snowball.waveMode ? '☃️ Defend together against the creatures' : s.snowball.flagMode ? '🚩 Capture the opposing flag' : '❄️ Snowball fight — most snow-ins wins';
+  const turnText = (s) => s.phase !== 'playing' ? null : s.snowball.roundMode ? '🏆 First to two rounds' : s.snowball.waveMode ? '☃️ Defend together' : s.snowball.flagMode ? '🚩 Capture the opposing flag' : '❄️ Most snow-ins wins';
   const myMove = (s) => s.phase === 'playing' && s.snowball.st === 'play' && s.snowball.me != null && (!s.snowball.roundMode || (s.snowball.k[s.snowball.me]?.[25] ?? 3) > 0);
 
   const stats = () => ({ gl: gl?.stats?.() ?? null, flat: !!flat, disp: disp.length, balls: snap?.b?.length ?? 0 });   // (for checks)
