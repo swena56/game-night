@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { breathe } from './breathe';
 import { generateFloor, isBossDepth, validateFloor, floorLight } from '../src/core/dungeon';
 import { hashSeed } from '../src/core/rng';
 import { TileType, type DungeonFloor, type Hero } from '../src/core/types';
@@ -63,10 +64,10 @@ function delveCtx(f: DungeonFloor, heroX: number, heroY: number) {
 }
 
 describe('Phase 4: procedural variety', () => {
-  it('validates 400+ floors across every region and party size: stairs, objectives, spawns and interactables reachable', () => {
+  it('validates 400+ floors across every region and party size: stairs, objectives, spawns and interactables reachable', async () => {
     let count = 0;
     for (const { f, tag } of floors(21, [1, 2, 3, 4])) {
-      count++;
+      if (++count % 10 === 0) await breathe();
       const v = validateFloor(f);
       expect(v.valid, `${tag}: ${v.reason}`).toBe(true);
       const { all, plain } = reach(f);

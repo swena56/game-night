@@ -105,7 +105,7 @@ UI.whisker = (() => {
       round = k.round; mazeImg = null; pos = []; pend = null; sentDir = null; hudCache = null;
       lastEv = Math.max(lastEv, ...k.ev.map((e) => e[0]), 0);
     }
-    food = new Map(k.food); remaining = food.size; foodDirty = true;
+    food = new Map(k.food); remaining = k.left ?? food.size; foodDirty = true;
     const old = ents;
     ents = k.ents.map((e) => ({ ...e, spookEnd: performance.now() + (e.spook || 0) * 1000 }));
     // a full view comes every few seconds and on every catch or bell: only a critter that has really moved (or is
@@ -115,7 +115,8 @@ UI.whisker = (() => {
       if (fresh || !same || o.cell !== e.cell || !pos[i]) place(i, e.cell, e.v, fresh || !same);
     });
     lastTick = k.tick;
-    if (k.timeLeft != null) { timeLeft = k.timeLeft; timeAt = performance.now(); }
+    timeLeft = k.timeLeft ?? null;
+    timeAt = performance.now();
     S.countAt = performance.now() + k.countdown * 1000;
     events(k.ev, fresh);
     if (!mazeImg) resize();

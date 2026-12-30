@@ -97,6 +97,42 @@ G.bank(room.players[[p for p in room.players if p != ann.id][0]])
 check("sudoku: score = right digits − slips − hints + finish + first", ann.g.score == pts, f"{ann.g.score} vs {pts}")
 check("sudoku: the solution shows after the puzzle", G.view(ann)["sudoku"]["sol"] == G.sol)
 
+# #2751: the last human banking skips the wait without skipping the bots' moves.
+room, ann = room_for("sudoku", bots=("easy",), daily=True, rounds=2)
+G = room.game
+i = G.puzzle.index(0)
+room.act(ann, {"type": "put", "cell": i, "digit": G.sol[i]})
+room.act(ann, {"type": "bank"})
+v = G.view(ann)["sudoku"]
+check("sudoku: bank against a bot reveals the solution immediately",
+      v["stage"] == "reveal" and v["sol"] == G.sol and ann.g.score == 1 and not G.plans)
+check("sudoku: reveal keeps its own clock", 7 < v["left"] <= 8)
+G.on_timeout()
+check("sudoku: next grid starts on a fresh clock", G.stage == "play" and G.round == 2
+      and not G.banked and 899 < G.view(ann)["sudoku"]["left"] <= 900)
+G.end = G.now() + 1  # no time for a bot move
+room.act(ann, {"type": "bank"})
+check("sudoku: fast-forward respects the deadline", G.stage == "reveal" and not any(G.gained.values()))
+
+room, ann = room_for("sudoku", bots=("hard", "normal"), size=6, secs=0)
+G = room.game
+room.act(ann, {"type": "bank"})
+check("sudoku: untimed bots finish and earn their usual bonuses",
+      G.stage == "reveal" and len(G.done) == 2
+      and sorted(G.gained.values()) == [0, G.blanks + 10, G.blanks + 15])
+
+room = server.Room("TEST")
+ann, bob = room.add_player("Ann"), room.add_player("Bob")
+room.add_bot("hard")
+room.switch_game("sudoku")
+room.start()
+G = room.game
+room.act(ann, {"type": "bank"})
+check("sudoku: another human still has the full puzzle", G.stage == "play" and G.skew == 0
+      and G.view(bob)["sudoku"]["sol"] is None)
+room.act(bob, {"type": "bank"})
+check("sudoku: last human banking reveals the solution", G.stage == "reveal")
+
 # -- sudoku hint caps and no clock
 room, ann = room_for("sudoku", bots=("easy",), hints=1, secs=0)
 G = room.game

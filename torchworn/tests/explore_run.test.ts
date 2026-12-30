@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { breathe } from './breathe';
 import { GameEngine } from '../src/core/engine';
 import { createItemFromTemplate } from '../src/core/content';
 import { canSeeToExplore, compass, DARK_STEPS, ExploreRun, forbiddenStep, leftBehind, newExploreMemory, notables, pathToStairs, type ExploreMemory, type ExploreStop } from '../src/core/exploreRun';
@@ -47,10 +48,11 @@ describe('Explore that keeps going', () => {
   // 200 floors by hand: EXPLORE_FLOORS=200 npx vitest run tests/explore_run.test.ts
 const FLOORS = Number(process.env.EXPLORE_FLOORS ?? 60);
 
-  it('finishes every floor without a forbidden step, a loop or an unexplained stop', () => {
+  it('finishes every floor without a forbidden step, a loop or an unexplained stop', async () => {
     const presses: number[] = [];
     const ends: Record<string, number> = {};
     for (let i = 0; i < FLOORS; i++) {
+      await breathe();
       const eng = fresh(`EXP-${i}`, DUNGEON_DEPTHS[i % DUNGEON_DEPTHS.length]);
       const memory = newExploreMemory();
       let n = 0;

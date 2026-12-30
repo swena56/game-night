@@ -1,4 +1,7 @@
+import { closableDoors } from '../core/actions/heroActions';
 import { lessonCompany } from '../core/companies';
+import { doorCraft } from '../core/doors';
+import { chebyshev } from '../core/fov';
 import { gathersCharge } from '../core/attunement';
 import { hungerBlocksRegen } from '../core/hunger';
 import { TORCH_LOW, torchFuel } from '../core/light';
@@ -70,6 +73,18 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
     when: (s) => (floorOf(s)?.enemies ?? []).some((e) => e.hp > 0 && !e.isAlly && e.aiState !== 'sleeping' && seenAt(s, e.x, e.y)),
   },
   {
+    id: 'shut_door',
+    title: 'Shut the door on it',
+    body: 'A beast can’t lift a latch. Close the door between you (Close Door, or V) and it has to batter its way through: time to drink, to shoot or to be gone.',
+    when: (s) => {
+      const f = floorOf(s);
+      if (!f) return false;
+      const near = (a: { x: number; y: number }, b: { x: number; y: number }) => chebyshev(a.x, a.y, b.x, b.y);
+      const hunting = f.enemies.filter((e) => e.hp > 0 && !e.isAlly && !e.isBoss && e.aiState === 'hunting' && doorCraft(e.kind) === 'beast' && near(e, s.hero) <= 6 && seenAt(s, e.x, e.y));
+      return hunting.length > 0 && closableDoors(f, s.hero.x, s.hero.y, (x, y) => f.enemies.some((e) => e.hp > 0 && e.x === x && e.y === y)).some((d) => hunting.some((e) => near(d, e) < near(s.hero, e)));
+    },
+  },
+  {
     id: 'lesson_1',
     title: 'Two of them',
     body: 'Fight in a doorway and only one can reach you. Wake them from a distance, step back into the door, and let them come.',
@@ -120,7 +135,7 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
   {
     id: 'sleepers',
     title: 'Let them sleep',
-    body: 'They lie in the dark, and a bright torch would wake them. Put it out (T) or sneak (Z), keep two tiles from each of them, and the find in the middle is yours.',
+    body: 'They lie in the dark. A bright torch would wake them, and so would an ordinary step. Put it out (T), sneak (Z), keep two tiles from each of them, and the find in the middle is yours.',
     when: (s) => {
       const f = s.floors[s.currentDepth];
       const nap = f?.sleepers;
@@ -232,7 +247,7 @@ export const CONTEXT_TIPS: readonly (ContextTip & { when: Check })[] = [
 ];
 
 /** Tips about a fight may come up in it. The rest wait until nothing awake is in sight. */
-export const tipMayInterrupt = (id: string): boolean => id === 'first_threat' || id.startsWith('lesson_');
+export const tipMayInterrupt = (id: string): boolean => id === 'first_threat' || id === 'shut_door' || id.startsWith('lesson_');
 
 /** Told at once: danger, meters that have begun to matter, and a sleeper that may not lie there long. Everything else waits its turn. */
 const AT_ONCE: ReadonlySet<string> = new Set(['trap_seen', 'light', 'hunger', 'belly', 'mind', 'sleeping_foe', 'hexed_chest']);

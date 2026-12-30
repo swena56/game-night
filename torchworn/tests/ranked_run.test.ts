@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { breathe } from './breathe';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,7 +36,8 @@ function playToDeath(e: GameEngine): void {
     }
     stood = 0;
     const floor = e.getFloor();
-    const next = e.findAutoExploreTarget() ?? floor.exit;
+    // gold seen from one tile and not from the next sent it to and fro for ever: every other thousand steps it only wants the stairs
+    const next = (i % 2000 < 1000 && e.findAutoExploreTarget()) || floor.exit;
     const step = e.planPathTo(next.x, next.y)[0];
     if (step) e.moveOrAct(step.x - h.x, step.y - h.y);
     else if (h.x === floor.exit.x && h.y === floor.exit.y) e.useStairs();
@@ -74,12 +76,14 @@ describe('verified daily / weekly boards', () => {
     expect(rankedConfigProblem({ ...canonicalRankedConfig('DAILY-2026-12-20', 'mage'), unlockedBoons: ['x'] })).toMatch(/Hearth/);
   });
 
-  it('a recorded run replays to the same result and is ranked from the replay; a doctored claim is refused', () => {
+  it('a recorded run replays to the same result and is ranked from the replay; a doctored claim is refused', async () => {
     const sub = playRanked('DAILY-2026-12-20');
+    await breathe();
     expect(sub.log.actions.length).toBeGreaterThan(10);
     const ok = verifyRankedRun(sub, NOW);
     expect(ok.ok, ok.ok ? '' : ok.reason).toBe(true);
     if (ok.ok) expect(ok.entry.score).toBe(sub.claimed.score);
+    await breathe();
     expect(verifyRankedRun({ ...sub, claimed: { ...sub.claimed, score: sub.claimed.score + 5000 } }, NOW)).toEqual({ ok: false, reason: 'the replay does not match the claimed result' });
     const cheat = { ...sub, log: { ...sub.log, actions: [{ m: 'debugJumpFloor', a: [25] }, ...sub.log.actions] } };
     expect(verifyRankedRun(cheat, NOW).ok).toBe(false);

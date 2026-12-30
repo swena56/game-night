@@ -8,6 +8,7 @@
  * Pure and deterministic: no engine, no renderer. Used by scripts/validateFloors.ts and tests/floor_validator.test.ts.
  */
 import { isWearable } from '../core/equipment';
+import { postWay } from '../core/guardPost';
 import { quietWay } from '../core/sleepers';
 import { GENERATION } from '../core/versions';
 import { darkWalk, MAX_DARK_WALK } from '../core/lightPockets';
@@ -222,6 +223,9 @@ export function inspectFloor(floor: DungeonFloor, maxDepth = 25, partySize = 1):
   // the sleepers: their find can be walked to without waking them
   const nap = floor.sleepers;
   if (nap && !quietWay(floor)) add('sleepers_reach', `the find at ${nap.x},${nap.y} cannot be reached quietly`);
+  const post = floor.guardPost;
+  if (post && nap) add('guard_post', 'a floor asks for the dark twice');
+  if (post && !postWay(floor)) add('guard_post_reach', `the find at ${post.x},${post.y} cannot be reached past the guards`);
   for (const q of floor.seeps ?? []) if (at(q.x, q.y)?.type !== TileType.Floor) add('seep_ground', `the gas seep at ${q.x},${q.y} is not in open floor`);
 
   // the region's own mechanic: made of the tiles it says it is, workable, and never the price of getting through

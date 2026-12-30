@@ -39,7 +39,7 @@ except server.GameError:
 r = server.Room("TEST")
 h, a, b = (r.add_player(n) for n in ("H", "A", "B"))
 h.category_progress = {"cards": 10}
-r.settings = server.default_settings("lastcard")
+r.settings = server.default_settings("lastcard")  # Go Fish is now open from level 1.
 r.start()
 r.leave(h)
 assert r.phase == "playing" and r.host in (a.id, b.id) and not r.game_unlocked("lastcard")

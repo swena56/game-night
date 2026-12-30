@@ -557,7 +557,7 @@ export function placeWorks(floor: DungeonFloor, floorSeed: number): void {
   const start = floor.entrance;
   const plainRoom = (id: number) => {
     const r = floor.rooms[id];
-    return Boolean(r && id !== floor.sleepers?.roomId && PLAIN.has(r.kind) && !r.landmark && !r.story && !r.template && r.feature !== 'ritual' && r.feature !== 'sanctuary');
+    return Boolean(r && id !== floor.sleepers?.roomId && id !== floor.guardPost?.roomId && PLAIN.has(r.kind) && !r.landmark && !r.story && !r.template && r.feature !== 'ritual' && r.feature !== 'sanctuary');
   };
   const free = (i: number) => tiles[i]?.type === TileType.Floor && !busy.has(i);
 

@@ -5,17 +5,19 @@
 import { SLOTS } from '../core/equipment';
 import { weaponArtTargets } from '../core/actions/heroActions';
 import { willSurpriseAttack } from '../core/combat';
-import { weaponArtMoment } from '../core/combatTactics';
+import { kickSetup, weaponArtMoment } from '../core/combatTactics';
 import type { GameEngine } from '../core/engine';
 import { hungerStage } from '../core/hunger';
 import { packCapacity, slotsUsed } from '../core/inventoryRules';
-import { torchFuel } from '../core/light';
+import { kegShot } from '../core/actions/barrels';
+import { doorAgainst } from './agents';
+import { effectiveStance, torchFuel } from '../core/light';
 import { weaponFamily } from '../core/loot';
 import { sanityOf, sanityOutlook, sanityState } from '../core/sanity';
 import { ROOM_SOURCES } from '../core/killSource';
 import { TileType, type SimEvent } from '../core/types';
 
-export const METRICS_VERSION = 4;
+export const METRICS_VERSION = 5;
 
 export type FightActionKind = 'blow' | 'art' | 'wand' | 'focus' | 'throw' | 'kick' | 'brace' | 'item' | 'step' | 'wait';
 /** 'room': the ground, gas, water, a keg or a drop did it. 'other': an ally, a rival creature or the hero's thorns. */
@@ -35,6 +37,15 @@ export interface CompanyRow { met: number; mates: number; near: number }
 /** One weapon family's art: turns it could have been used, turns its Moment was open for somebody in reach, and what was done. */
 export interface ArtRow { chances: number; open: number; used: number; onMoment: number }
 
+/** What the place offers in a fight (TW-924). 'drop': a chasm, lava, a ledge or a trap in plain sight. */
+export type RoomChance = 'keg' | 'drop' | 'door';
+/**
+ * Fights in one region that had such a thing within three tiles of a hunter (near), that had it so that it could be used at
+ * once (ready), and in which it was. `keg`: a throw from here hits a foe and not the hero. `drop`: a kick from this tile or the
+ * next sends a foe over. `door`: one beside the hero, which shut would keep every hunter out. `setup`: a keg or a drop.
+ */
+export interface RoomRow { fights: number; near: Record<RoomChance | 'setup', number>; ready: Record<RoomChance | 'setup', number>; used: Record<RoomChance | 'setup', number> }
+
 /**
  * Version 4: a fight is the turns with a hunter in sight, and ends after FIGHT_GAP turns without one. Version 3 counted
  * commands, so one long rest kept a fight open and three short steps cut it in two; the two can't be compared.
@@ -46,6 +57,10 @@ export interface FightMetrics {
   /** By how the company was waiting when the floor was made. */
   companies: Record<'sleeping' | 'wandering', CompanyRow>;
   arts: Record<string, ArtRow>;
+  /** By region. Version 5 on. */
+  room?: Record<string, RoomRow>;
+  /** Heroes who died of a keg, fire or gas they had set off themselves. Version 5 on. */
+  ownFire?: number;
 }
 
 /** Turns without a hunter in sight before a fight is over. */
@@ -81,7 +96,10 @@ export interface RunMetrics {
   harm: Record<string, number>;
   dark: {
     turns: number; bands: Record<string, number>; states: Record<string, number>; lost: number; gained: number; lowest: number;
-    torchOutTurns: number; torchOuts: number; recoveries: number; hollow: Record<'stalk' | 'hunt' | 'fade', number>; manifestations: number;
+    /** No oil left. */
+    torchOutTurns: number; torchOuts: number;
+    /** Put out on purpose, with oil left: turns, and how often. Version 5 on. */
+    dousedTurns?: number; douses?: number; recoveries: number; hollow: Record<'stalk' | 'hunt' | 'fade', number>; manifestations: number;
     hungryTurns: number; starvingTurns: number;
   };
   economy: {
@@ -119,6 +137,8 @@ const THORNS = new Set(['mirrorcloth', 'Thorned Vow', 'Thorns', 'relief']);
 /** Fire and gas the hero threw is a throw for as long as it hangs about. */
 const CLOUD_TURNS = 15;
 const CLOUDS = new Set(['potion_liquid_flame', 'potion_toxic_gas', 'seed_firebloom', 'seed_sorrowmoss']);
+/** Harm that takes a foe pushed over an edge, or onto something. */
+const DROPS = new Set(['the chasm', 'lava', 'fall', 'trap']);
 const CLOUD_SOURCES = new Set(['toxic gas', 'burning', 'poison']);
 
 export function watchRun(eng: GameEngine) {
@@ -126,7 +146,7 @@ export function watchRun(eng: GameEngine) {
     version: METRICS_VERSION,
     combat: { turns: 0, fights: 0, longest: 0, swings: 0, hits: 0, crits: 0, surprises: 0, damage: 0, foeSwings: 0, foeHits: 0, grazes: 0, biggestHit: 0, biggestHitPct: 0, marksEvaded: 0 },
     foes: {}, weapons: {}, statuses: { onFoes: {}, onHero: {} }, properties: {}, harm: {},
-    dark: { turns: 0, bands: {}, states: {}, lost: 0, gained: 0, lowest: 100, torchOutTurns: 0, torchOuts: 0, recoveries: 0, hollow: { stalk: 0, hunt: 0, fade: 0 }, manifestations: 0, hungryTurns: 0, starvingTurns: 0 },
+    dark: { turns: 0, bands: {}, states: {}, lost: 0, gained: 0, lowest: 100, torchOutTurns: 0, torchOuts: 0, dousedTurns: 0, douses: 0, recoveries: 0, hollow: { stalk: 0, hunt: 0, fade: 0 }, manifestations: 0, hungryTurns: 0, starvingTurns: 0 },
     economy: { found: 0, spent: 0, sold: 0, left: 0, merchants: [], buys: 0, sales: 0, services: 0, refusedTooDear: 0, packFullTurns: 0, maxPurse: 0 },
     bosses: [], floors: [], finds: { discoveries: 0, chests: 0, secrets: 0, traps: 0, items: 0 }, gear: { level: 1 },
     fightStats: {
@@ -135,6 +155,7 @@ export function watchRun(eng: GameEngine) {
       kills: { blow: 0, art: 0, wand: 0, throw: 0, room: 0, other: 0 },
       companies: { sleeping: { met: 0, mates: 0, near: 0 }, wandering: { met: 0, mates: 0, near: 0 } },
       arts: {},
+      room: {}, ownFire: 0,
     },
   };
   const fightStats = m.fightStats!;
@@ -172,7 +193,10 @@ export function watchRun(eng: GameEngine) {
   let cmdLive = false;
   let cmdDmgBefore = 0;
   let cloudUntil = -1;
-  let activeFight: { depth: number; isBoss: boolean; dmgStart: number; hpCap: number; turns: number; lastLive: number; foes: Set<string>; kinds: Set<FightActionKind> } | null = null;
+  /** Until then keg blasts, fire and gas count as the hero's own doing. */
+  let ownFireUntil = -1;
+  let lastHarm = '';
+  let activeFight: { depth: number; isBoss: boolean; dmgStart: number; hpCap: number; turns: number; lastLive: number; foes: Set<string>; kinds: Set<FightActionKind>; region: string; room: Record<'near' | 'ready' | 'used', Set<RoomChance>> } | null = null;
 
   const huntersInSight = () => {
     const f = eng.getFloor();
@@ -180,7 +204,7 @@ export function watchRun(eng: GameEngine) {
   };
   const ensureFight = () => (activeFight ??= {
     depth: eng.state.currentDepth, isBoss: false, dmgStart: cmdDmgBefore, hpCap: Math.max(1, eng.state.hero.maxHp), turns: 0, lastLive: eng.state.turn,
-    foes: new Set<string>(), kinds: new Set<FightActionKind>(),
+    foes: new Set<string>(), kinds: new Set<FightActionKind>(), region: eng.getFloor().region, room: { near: new Set(), ready: new Set(), used: new Set() },
   });
   const closeActiveFight = () => {
     if (!activeFight) return;
@@ -193,6 +217,14 @@ export function watchRun(eng: GameEngine) {
     if (activeFight.foes.size <= 1) row.singleFoe++;
     if (activeFight.kinds.size === 1) row.oneAction++;
     row.turns += activeFight.turns;
+    const none = () => ({ keg: 0, drop: 0, door: 0, setup: 0 });
+    const place = (fightStats.room![activeFight.region] ??= { fights: 0, near: none(), ready: none(), used: none() });
+    place.fights++;
+    for (const how of ['near', 'ready', 'used'] as const) {
+      const had = activeFight.room[how];
+      for (const what of had) place[how][what]++;
+      if (had.has('keg') || had.has('drop')) place[how].setup++;
+    }
     activeFight = null;
   };
 
@@ -219,6 +251,24 @@ export function watchRun(eng: GameEngine) {
     }
   };
   noteCompanies();
+
+  /** Before a command with a hunter about: what does the place offer against them? */
+  const readRoom = () => {
+    const f = eng.getFloor(), hero = eng.state.hero, room = ensureFight().room, hunters = huntersInSight();
+    const gap = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+    if (!room.near.has('keg') && f.barrels?.some((b) => b.intact && f.tiles[b.y * f.width + b.x]?.visible && hunters.some((e) => gap(b, e) <= 3))) room.near.add('keg');
+    if (!room.ready.has('keg') && kegShot(f, hero)) room.ready.add('keg');
+    if (!room.near.has('drop') || !room.near.has('door')) {
+      for (const e of hunters) for (let y = Math.max(0, e.y - 3); y <= Math.min(f.height - 1, e.y + 3); y++) for (let x = Math.max(0, e.x - 3); x <= Math.min(f.width - 1, e.x + 3); x++) {
+        const t = f.tiles[y * f.width + x];
+        if (!t.visible) continue;
+        if (t.type === TileType.Chasm || t.type === TileType.Lava || t.type === TileType.Ledge || t.type === TileType.TrapRevealed) room.near.add('drop');
+        else if (t.type === TileType.DoorOpen || t.type === TileType.DoorClosed) room.near.add('door');
+      }
+    }
+    if (!room.ready.has('drop') && hunters.some((e) => { const k = gap(e, hero) <= 2 ? kickSetup(f, hero, e) : null; return k && gap(k, hero) <= 1; })) room.ready.add('drop');
+    if (!room.ready.has('door') && doorAgainst(eng, hunters) === 'shut') room.ready.add('door');
+  };
 
   /** Before a command with a hunter about: could the art be used, and is this its Moment? */
   const readArt = (method: string, args: unknown[]) => {
@@ -265,8 +315,13 @@ export function watchRun(eng: GameEngine) {
         }
         break;
       }
+      case 'explosion': if (cmdMethod === 'throwItem' || cmdMethod === 'zapItem' || cmdMethod === 'kickAt') ownFireUntil = eng.state.turn + CLOUD_TURNS; break;
       case 'damage': {
-        if (ev.targetId !== heroId) lastKillSrc.set(ev.targetId, sourceOf(ev.targetId, ev.source));
+        if (ev.targetId !== heroId) {
+          lastKillSrc.set(ev.targetId, sourceOf(ev.targetId, ev.source));
+          if (ev.source === 'Powder Keg explosion') activeFight?.room.used.add('keg');
+          else if (DROPS.has(ev.source)) activeFight?.room.used.add('drop');
+        } else lastHarm = ev.source;
         break;
       }
       case 'actor_moved': {
@@ -274,7 +329,10 @@ export function watchRun(eng: GameEngine) {
         break;
       }
       case 'death':
-        if (ev.isHero) { if (lastHitBy) foe(lastHitBy).kills++; } else {
+        if (ev.isHero) {
+          if (lastHitBy) foe(lastHitBy).kills++;
+          if (eng.state.turn <= ownFireUntil && /keg|burn|fire|blaze|flash|gas/i.test(lastHarm)) fightStats.ownFire!++;
+        } else {
           const f = foe(kindOf(ev.actorId));
           f.killed++;
           if (!met.has(ev.actorId)) { met.add(ev.actorId); f.met++; } // killed before a turn had passed with it in sight
@@ -320,6 +378,7 @@ export function watchRun(eng: GameEngine) {
   const kills = () => Object.values(m.foes).reduce((n, f) => n + f.killed, 0);
   let sanity = sanityOf(h0);
   let out = torchFuel(h0) <= 0;
+  let byChoice = false;
   const closeFloor = (died: boolean) => {
     const h = eng.state.hero;
     const f = eng.state.floors[depth];
@@ -345,14 +404,16 @@ export function watchRun(eng: GameEngine) {
       cmdDmgBefore = hero.damageTaken;
       const id = typeof args[0] === 'string' ? args[0] : '';
       cmdItem = (id && (hero.inventory.find((i) => i.id === id) ?? (hero.equipment.weapon?.id === id ? hero.equipment.weapon : null))) || null;
-      if (method === 'throwItem' && cmdItem && CLOUDS.has(cmdItem.templateId)) cloudUntil = eng.state.turn + CLOUD_TURNS;
+      if (method === 'throwItem' && cmdItem && CLOUDS.has(cmdItem.templateId)) cloudUntil = ownFireUntil = eng.state.turn + CLOUD_TURNS;
+      if (method === 'zapItem' && cmdItem?.templateId === 'wand_fireblast') ownFireUntil = eng.state.turn + CLOUD_TURNS;
       cmdLive = huntersInSight().length > 0;
-      if (cmdLive) readArt(method, args);
+      if (cmdLive) { readArt(method, args); readRoom(); }
     },
     endCommand(method: string, _args: unknown[], turns: number) {
       const templateId = cmdItem?.templateId ?? '';
       cmdMethod = null;
       cmdItem = null;
+      if (turns > 0 && cmdLive && method === 'closeDoor') ensureFight().room.used.add('door');
       if (turns <= 0 || !cmdLive) return; // walking up to somebody asleep, or resting afterwards, is no part of a fight
       let kind: FightActionKind = 'wait';
       if (method === 'useWeaponArt' || method === 'useDuelistAbility') kind = 'art';
@@ -450,6 +511,10 @@ export function watchRun(eng: GameEngine) {
       if (dead && !out) d.torchOuts++;
       if (!dead && out) d.recoveries++;
       out = dead;
+      const doused = !dead && effectiveStance(h) === 'doused';
+      if (doused) d.dousedTurns = (d.dousedTurns ?? 0) + n;
+      if (doused && !byChoice) d.douses = (d.douses ?? 0) + 1;
+      byChoice = doused;
       const hunger = hungerStage(h);
       if (hunger === 'hungry') d.hungryTurns += n;
       if (hunger === 'starving') d.starvingTurns += n;

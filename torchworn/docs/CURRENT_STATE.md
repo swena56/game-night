@@ -4,6 +4,7 @@ Written 29 December 2026 for 2.0.0. When it ages, replace it rather than patch i
 The stages after 2.0.0 are in [roadmap-after-2.0.md](roadmap-after-2.0.md). Its section 2 says how three figures on this page (light, endings, wins) should be read.
 
 **Since then:** 2.0.1 mended two faults, and 2.1.0 (29 December) brought smoother fights, a start that doesn't freeze, and talents that lead somewhere, which was not in the roadmap. It raised `RULESET` to 9.
+2.2.0 adds guard posts and set-ups that can be used at once (`RULESET` 10, `GENERATION` 7).
 The figures below are still those of 2.0.0.
 
 ## In short
@@ -19,7 +20,7 @@ The checks of 2.0.0, with their results, are in [handoff-2.0.0.md](handoff-2.0.0
 
 | | Result |
 |---|---|
-| 120 careful runs, Normal | **38 won, 32%** (band 15–35%): Runecaster 3 of 20, Cleric 4, Thornstalker 6, Duelist 7, Nightblade 8, Vanguard 10. Twenty runs can't rank six heroes |
+| 120 careful runs, Normal | **38 won, 32%** (band 15–35% then; 31–51% since 30 December, [why](balance-report.md)): Runecaster 3 of 20, Cleric 4, Thornstalker 6, Duelist 7, Nightblade 8, Vanguard 10. Twenty runs can't rank six heroes |
 | 168 full runs, every test player | **64 won, 38%**, median last floor 22. No broken rule, no run without an end, no replay that differed |
 | Ordinary fights | 53% cost no health, 13% cost 40% of it or more; 10.7 turns in the middle |
 | Guardian fights lost | Mire Sovereign 4%, Vex 3%, the Colossus 1%; Auric and Vaelor not once |

@@ -1623,13 +1623,14 @@ UI.prism = (() => {
       sel = null; runMove(a, b);
     };
     cv.onpointerdown = (e) => {
+      if (start || e.button !== 0) return;
       const i = cellAt(e); if (i == null) return;
-      start = { i, x: e.clientX, y: e.clientY, far: 0 };
+      start = { id: e.pointerId, i, x: e.clientX, y: e.clientY, far: 0 };
       if (motion() && st && canPlay() && !st.busy && still(i) && movable(i)) { grab = i; kick(); }
       try { cv.setPointerCapture(e.pointerId); } catch {}
     };
     cv.onpointermove = (e) => {
-      if (!start || !st) return;
+      if (!start || e.pointerId !== start.id || !st) return;
       const { far, b, off } = aim(e), a = start.i;
       start.far = Math.max(start.far, far);
       if (off || far < 0.04 || !canPlay()) { unlean(); if (off && far >= SWAP_AT) { start = null; drop(); } return; }
@@ -1638,13 +1639,16 @@ UI.prism = (() => {
       if (far >= 1 || (far >= SWAP_AT && leaning[0] !== a)) swipe(a, b);
     };
     cv.onpointerup = (e) => {
-      if (!start || !st) { drop(); start = null; return; }
+      if (!start || e.pointerId !== start.id) return;
+      if (!st) { drop(); start = null; return; }
       const { far, b, off } = aim(e), a = start.i, wandered = Math.max(start.far, far);
       if (!off && far >= SWAP_AT) return swipe(a, b);
       drop(); start = null;
       if (wandered < 0.2) tap(a);   // a tap; a drag taken back just puts the gem down
     };
-    cv.onpointercancel = () => { drop(); start = null; };
+    cv.onpointercancel = cv.onlostpointercapture = (e) => {
+      if (start && e.pointerId === start.id) { drop(); start = null; }
+    };
     keyHandler = (e) => {
       if (e.target?.closest?.('input, textarea, select, button, [role="button"]')) return;
       if (!st || !canPlay()) return;

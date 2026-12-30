@@ -18,7 +18,7 @@ import { footSurface } from './floorFeel';
 import { asideSlot,bringBack,setAside } from '../save/aside';
 import { revealedByLight } from '../core/senses';
 import { effectiveStance,isGuttering,nextStance,noticeRange,STANCE_LABEL,TORCH_LOW,TORCH_MAX,torchFuel,torchTurnsLeft } from '../core/light';
-import { doorOpener, gateHint, LOCKED_DOOR, treasuryKey } from '../core/actions/vaults';
+import { doorOpener, gateHint, LOCKED_DOOR, stepsOnto, treasuryKey } from '../core/actions/vaults';
 import { facingInscription } from '../core/inscriptions';
 import { hearthConfig,hearthPools } from './hearthUi';
 import { awayLong,Hold,type HoldState } from './SessionCards';
@@ -50,7 +50,7 @@ import { FindCard,useFindCard } from './FindCard';
 import { loadSeenContextTips,nextContextTip,markContextTipSeen,paceAfter,tipMayInterrupt,type ContextTip,type TipPace } from './contextTips';
 import { IDLE_MS,playNotes } from './playNotes';
 import { runClock } from './runClock';
-import { TileType,type ChallengeId,type GameConfig,type GameState,type HeroClass,type Item,type RegionId } from '../core/types';
+import { DIRS_8, TileType,type ChallengeId,type GameConfig,type GameState,type HeroClass,type Item,type RegionId } from '../core/types';
 import { createItemFromTemplate,FLOOR_MODIFIER_META,HERO_CLASS_DEFS,REGION_META } from '../core/content';
 import type {
 ChatMessage,
@@ -2283,7 +2283,7 @@ export const TorchwornApp: React.FC<TorchwornAppProps> = ({
         const face = mark ?? sconce ?? veil;
         const stands = face
           ? [{ x: face.fx, y: face.fy }]
-          : [-1, 0, 1].flatMap((oy) => [-1, 0, 1].map((ox) => ({ x: tx + ox, y: ty + oy }))).filter((p) => (p.x !== tx || p.y !== ty) && ((!shelf && !odd && !keyed) || !diagonalBlocked(floorNow, p.x, p.y, tx - p.x, ty - p.y)));
+          : shelf || odd || keyed ? stepsOnto(floorNow, tx, ty) : DIRS_8.map((d) => ({ x: tx + d.dx, y: ty + d.dy }));
         if (stands.some((p) => p.x === hero.x && p.y === hero.y)) {
           bump();
           return;

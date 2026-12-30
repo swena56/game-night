@@ -410,7 +410,9 @@ window.Croquet3D = (() => {
     courtMesh.receiveShadow = !low;
     scene.add(courtMesh);
 
-    if (!low) {
+    // One court-wide overlay keeps the mowing pattern visible even when a
+    // phone downsamples the fine grass texture to a uniform green.
+    {
       const stripeGeo = track(new T.PlaneGeometry(W, L));
       const stripeMat = track(new T.MeshBasicMaterial({
         map: stripeMap, transparent: true, depthWrite: false,
@@ -494,6 +496,7 @@ window.Croquet3D = (() => {
     archPts.push(new T.Vector3(span, -0.015, 0));
     const archCurve = new T.CatmullRomCurve3(archPts);
     const wicketTubeGeo = track(new T.TubeGeometry(archCurve, low ? 18 : 36, 0.0065, low ? 8 : 12, false));
+    const distantHoopGeo = track(new T.TubeGeometry(archCurve, 18, 0.019, 8, false));
 
     // Subtle painted crown accent sleeve along top of arch
     const crownPts = [];
@@ -566,7 +569,7 @@ window.Croquet3D = (() => {
         grp.add(sh);
       }
       scene.add(grp);
-      wicketMeshes.set(w.id, grp);
+      wicketMeshes.set(w.id, { grp, arch });
     });
 
     // ---------- Refined Painted Wooden Stakes (Distinct Home vs Turning Stake) ----------
@@ -773,11 +776,19 @@ window.Croquet3D = (() => {
       malletPivot.add(face);
     }
 
-    // Precision white alignment sight-line along top of mallet head
-    const sightGeo = track(new T.BoxGeometry(0.17, 0.0025, 0.0045));
+    // Ivory keyline keeps each player's stripe legible against the dark wood.
+    const sightGeo = track(new T.BoxGeometry(0.17, 0.0025, 0.013));
     const sightMesh = new T.Mesh(sightGeo, sightMat);
     sightMesh.position.set(0, headY + 0.029, 0);
     malletPivot.add(sightMesh);
+    const stripeMat = track(new T.MeshBasicMaterial());
+    const stripe = new T.Mesh(track(new T.BoxGeometry(0.17, 0.003, 0.008)), stripeMat);
+    stripe.position.set(0, headY + 0.030, 0);
+    malletPivot.add(stripe);
+    // Matching band on the shaft remains visible from directly behind the ball.
+    const band = new T.Mesh(track(new T.CylinderGeometry(0.015, 0.015, 0.042, 16)), stripeMat);
+    band.position.set(0, headY + 0.105, 0);
+    malletPivot.add(band);
 
     // Brass hosel / neck collar joining shaft to head
     const hoselGeo = track(new T.CylinderGeometry(0.016, 0.021, 0.036, 16));
@@ -1048,7 +1059,7 @@ window.Croquet3D = (() => {
         const entry = ballMap.get(b.id);
         entry.poison = !!b.poison;
         const animatingElim = activeElimAnims.has(b.id);
-        const vis = b.inPlay !== false && !b.staked && !b.eliminated;
+        const vis = b.visible;
         if (!animatingElim) {
           entry.mesh.visible = vis;
           entry.shadow.visible = vis;
@@ -1204,6 +1215,12 @@ window.Croquet3D = (() => {
         ballsList, nextTarget, croquetTarget,
       } = state;
 
+      // Widen distant, subpixel hoops in overview without changing their
+      // centres or collision preview. Keep the true profile for close shots.
+      for (const { grp, arch } of wicketMeshes.values()) {
+        arch.geometry = camera.position.distanceToSquared(grp.position) > 100 ? distantHoopGeo : wicketTubeGeo;
+      }
+
       // Active ball ring (rides the rolling striker during playback)
       const ringBall = state.ringBall || activeBall;
       if (ringBall && ringBall.visible !== false) {
@@ -1266,6 +1283,7 @@ window.Croquet3D = (() => {
 
       // Mallet positioning & swing animation
       if (activeBall && (showAim || swingPhase !== 'idle')) {
+        stripeMat.color.set(activeBall.hex);
         malletRoot.visible = true;
         const ux = Math.cos(aimAngle), uz = Math.sin(aimAngle);
         // Place mallet head just behind the ball along aim line

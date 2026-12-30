@@ -347,11 +347,17 @@ UI.croquet = (() => {
   }
 
   function autoAimAtTarget() {
-    if (!v || !v.balls) return;
-    rootEl.classList.toggle('cq-busy', gState === 'CHARGING' || gState === 'SIMULATING');
+    if (!v?.balls || playback) return;
 
     const cur = v.balls[v.turnBall];
     if (!cur) return;
+    // Give the same predictable heading on every reset, leaving the last
+    // few degrees to the player. Practice keeps exact target alignment.
+    const orient = (target) => {
+      const angle = Math.atan2(target.z - cur.z, target.x - cur.x);
+      const step = Math.PI / 18;
+      aimAngle = v.mode === 'practice' ? angle : Math.round(angle / step) * step;
+    };
     // Croquet shot: the stroke must drive into the ball it was set against
     if (v.croquetPending && v.roquetedId != null) {
       const rb = v.balls[v.roquetedId];
@@ -361,7 +367,7 @@ UI.croquet = (() => {
       }
     }
     if (cur.poison) {
-      // Poison ball auto-aims toward nearest surviving opponent
+      // Face the nearest surviving opponent.
       let best = null, bestD = Infinity;
       for (const ob of v.balls) {
         if (ob.id === cur.id || ob.eliminated || ob.staked || ob.inPlay === false) continue;
@@ -369,52 +375,58 @@ UI.croquet = (() => {
         const d = Math.hypot(ob.x - cur.x, ob.z - cur.z);
         if (d < bestD) { bestD = d; best = ob; }
       }
-      if (best) {
-        aimAngle = Math.atan2(best.z - cur.z, best.x - cur.x);
-      }
+      if (best) orient(best);
       return;
     }
-    if (!v.nextTarget) return;
-    const c = v.course;
-    let tx = 0, tz = 0;
-    if (v.nextTarget.kind === 'wicket') {
-      const w = c.wickets.find((wk) => wk.id === v.nextTarget.id);
-      if (w) { tx = w.x; tz = w.z; }
-    } else {
-      const st = c.stakes.find((s) => s.id === v.nextTarget.id);
-      if (st) { tx = st.x; tz = st.z; }
-    }
-    aimAngle = Math.atan2(tz - cur.z, tx - cur.x);
+    const target = targetXZ(v.nextTarget);
+    if (target) orient(target);
   }
 
-  function syncLiveBallsFromServer() {
-    if (!v?.balls) return;
+  function syncLiveBallsFromServer(shot) {
+    // The view includes results that have not happened on screen yet.
+    // Frame zero contains exactly the balls on the lawn before impact.
+    const frame = shot?.frames?.[0]?.b;
     for (const b of v.balls) {
+      const row = frame?.find((r) => r[0] === b.id);
       const vis = b.inPlay !== false && !b.staked && !b.eliminated;
+      const wasPoison = shot?.poisonBalls?.includes(b.id)
+        ?? (b.poison && !shot?.poisonEvents?.some((e) => e.ball === b.id && e.kind === 'poison_activate'));
       liveBalls.set(b.id, {
-        id: b.id, x: b.x, z: b.z, vx: 0, vz: 0,
-        visible: vis, hex: b.hex, poison: !!b.poison, eliminated: !!b.eliminated,
+        id: b.id, x: row?.[1] ?? b.x, z: row?.[2] ?? b.z, vx: 0, vz: 0,
+        visible: frame ? !!row : vis, hex: b.hex, poison: !!wasPoison,
       });
-      view3d?.setBallPos(b.id, b.x, b.z);
     }
+    syncScene();
+  }
+
+  function syncScene() {
+    if (!view3d) return;
+    view3d.ensureBalls(liveBalls.values());
+    for (const b of liveBalls.values()) view3d.setBallPos(b.id, b.x, b.z);
   }
 
   // ---------- Shot Playback Interpolation (Synchronized Mallet Impact + Poison Events) ----------
   const IMPACT_DELAY = 0.105; // seconds from downswing start to mallet-ball contact
+  function watchDuration(shot) {
+    const roll = Math.max(0.32, shot.duration || 0.4);
+    return Math.max(roll + 0.30, ...(shot.poisonEvents || []).map((ev) => ev.t + 0.65));
+  }
 
   function startPlayback(shot) {
+    syncLiveBallsFromServer(shot);
+    $('cqTurnBanner')?.classList.remove('show');
     // Where the striker stood when the mallet met it (the mallet swing is drawn there)
     const row0 = (shot.frames?.[0]?.b || []).find((r) => r[0] === shot.striker);
     playback = {
       shot,
-      origin: row0 ? { id: shot.striker, x: row0[1], z: row0[2], visible: true } : null,
+      origin: row0 ? { ...liveBalls.get(shot.striker) } : null,
       t: 0,
       startAt: performance.now(),
       impactPlayed: false,
       evIdx: 0,
       pEvIdx: 0,
       sEvIdx: 0,
-      duration: Math.max(0.32, shot.duration || 0.4),
+      duration: watchDuration(shot),
     };
     gState = 'SIMULATING';
     swingPhase = 'strike';
@@ -481,8 +493,10 @@ UI.croquet = (() => {
         AudioMgr.playElimination();
         view3d?.triggerElimination?.(pev.ball, pev.x, pev.z);
         const lb = liveBalls.get(pev.ball);
-        if (lb) { lb.visible = false; lb.eliminated = true; }
+        if (lb) Object.assign(lb, { visible: false, x: pev.x, z: pev.z, vx: 0, vz: 0 });
       }
+      view3d?.ensureBalls(liveBalls.values());
+      updateHud();
     }
 
     if (frames.length >= 2) {
@@ -502,21 +516,19 @@ UI.croquet = (() => {
         const vx = row0[3] + (row1[3] - row0[3]) * u;
         const vz = row0[4] + (row1[4] - row0[4]) * u;
         const lb = liveBalls.get(id);
-        if (lb) {
-          lb.x = x; lb.z = z; lb.vx = vx; lb.vz = vz;
-        }
+        if (!lb?.visible) continue;
+        lb.x = x; lb.z = z; lb.vx = vx; lb.vz = vz;
         view3d?.setBallPos(id, x, z, vx, vz, dt);
       }
     }
 
-    if (playback.t >= playback.duration + 0.30) {
+    if (playback.t >= playback.duration) {
       playback = null;
       swingPhase = 'idle';
       if (shotQueue.length > 0) {
         startPlayback(shotQueue.shift());
         return;
       }
-      if (view3d && v?.balls) view3d.ensureBalls(v.balls);
       syncLiveBallsFromServer();
       autoAimAtTarget();
       if (view3d && userCam !== 'follow') {
@@ -528,6 +540,7 @@ UI.croquet = (() => {
       }
       refreshStateMachine();
       updateHud();
+      if (!ctx?.readOnly) ctx?.rerender?.();
     }
   }
 
@@ -661,20 +674,26 @@ UI.croquet = (() => {
     g.strokeRect(ox - lw * 0.5, oy - lh * 0.5, lw, lh);
 
     // Wickets
+    const target = playback ? playback.shot.target : v.nextTarget;
     for (const w of c.wickets) {
       const wx = toX(w.x), wy = toY(w.z);
-      const isNext = v.nextTarget?.kind === 'wicket' && v.nextTarget.id === w.id;
+      const isNext = target?.kind === 'wicket' && target.id === w.id;
       const half = Math.max(isMinimap ? 4 : 7, 0.35 * scale);
       const tx = -w.nz, tz = w.nx;
+      g.save();
+      g.shadowColor = 'rgba(6,22,10,.75)';
+      g.shadowOffsetX = -1.5 * dpr;
+      g.shadowOffsetY = 2 * dpr;
       g.strokeStyle = isNext ? '#f7d56b' : '#f1f3ee';
       g.lineWidth = isNext ? (isMinimap ? 2.4 : 3.5) : (isMinimap ? 1.5 : 2.2);
       g.beginPath();
       g.moveTo(wx - tx * half, wy - tz * half);
       g.lineTo(wx + tx * half, wy + tz * half);
       g.stroke();
+      g.restore();
 
-      if (isNext && v.nextTarget.dir) {
-        const dx = v.nextTarget.dir[0], dz = v.nextTarget.dir[1];
+      if (isNext && target.dir) {
+        const dx = target.dir[0], dz = target.dir[1];
         g.strokeStyle = '#f7d56b';
         g.lineWidth = 1.5;
         g.beginPath();
@@ -687,7 +706,7 @@ UI.croquet = (() => {
     // Stakes
     for (const st of c.stakes) {
       const sx = toX(st.x), sy = toY(st.z);
-      const isNext = v.nextTarget?.kind === 'stake' && v.nextTarget.id === st.id;
+      const isNext = target?.kind === 'stake' && target.id === st.id;
       g.fillStyle = isNext ? '#f7d56b' : '#ede6d4';
       g.beginPath();
       g.arc(sx, sy, isMinimap ? 2.8 : 5, 0, Math.PI * 2);
@@ -739,13 +758,13 @@ UI.croquet = (() => {
       if (!lb || !lb.visible) continue;
       const bx = toX(lb.x), by = toY(lb.z);
       const rad = Math.max(isMinimap ? 3.5 : 6, BALL_R * scale * 2.2);
-      if (b.poison) {
+      if (lb.poison) {
         g.strokeStyle = '#39e86c';
         g.lineWidth = 2.0;
         g.beginPath();
         g.arc(bx, by, rad + 3.2, 0, Math.PI * 2);
         g.stroke();
-      } else if (b.id === v.turnBall) {
+      } else if (b.id === (playback?.shot.striker ?? v.turnBall)) {
         g.strokeStyle = '#f7d56b';
         g.lineWidth = 1.8;
         g.beginPath();
@@ -833,7 +852,7 @@ UI.croquet = (() => {
         swingPhase,
         swingT,
         ballsList: Array.from(liveBalls.values()),
-        nextTarget: v.nextTarget,
+        nextTarget: playback ? playback.shot.target : v.nextTarget,
         croquetTarget,
       });
     } else if (flatCanvas && v) {
@@ -989,9 +1008,8 @@ UI.croquet = (() => {
         },
       });
       if (view3d) {
-        view3d.ensureBalls(v.balls);
-        syncLiveBallsFromServer();
-        view3d.setCameraMode(userCam);
+        syncScene();
+        view3d.setCameraMode(playback && userCam === 'shot' ? 'follow' : userCam);
         attachStagePointer(view3d.canvas);
         return;
       }
@@ -1024,7 +1042,7 @@ UI.croquet = (() => {
     if (activeDisplayBall) {
       if (swatch) swatch.style.background = activeDisplayBall.hex;
       if (nameEl) nameEl.textContent = activeDisplayBall.label;
-      const isPoison = !!activeDisplayBall.poison;
+      const isPoison = !!liveBalls.get(activeDisplayBall.id)?.poison;
       if (poisonBadge) poisonBadge.style.display = isPoison ? 'inline-flex' : 'none';
       if (curPill) curPill.classList.toggle('poison-pill', isPoison);
     }
@@ -1053,7 +1071,7 @@ UI.croquet = (() => {
     }
 
     if (noticeEl) {
-      if (v.notice) {
+      if (v.notice && !playback) {
         noticeEl.textContent = v.notice;
         const tone = v.noticeTone || 'info';
         noticeEl.className = `cq-notice cq-tone-${tone}`;
@@ -1182,7 +1200,7 @@ UI.croquet = (() => {
 
     // Side panel standings (wicket progress, remaining strokes, Poison & Elimination status)
     const side = $('sideGame');
-    if (side) {
+    if (side && !playback) {
       const sorted = [...v.balls].sort((a, b) => {
         if (!!a.eliminated !== !!b.eliminated) return a.eliminated ? 1 : -1;
         return a.id - b.id;
@@ -1270,7 +1288,7 @@ UI.croquet = (() => {
               <button type="button" class="cq-btn" id="cqCroquetSkipBtn">Play Direct</button>
             </div>
             <div class="cq-shot-bar" id="cqShotBar">
-              <button type="button" class="cq-btn" id="cqAimBtn" title="Snap Aim to Target (R)">🎯</button>
+              <button type="button" class="cq-btn" id="cqAimBtn" title="Face Target (R) · Use Fine to line up">🎯</button>
               <button type="button" class="cq-btn" id="cqFineBtn" title="Fine Aim (Shift)">Fine</button>
               <button type="button" class="cq-btn" id="cqSpinBtn" title="Mallet Contact Spin">Spin: Center</button>
               <div class="cq-power-wrap">
@@ -1396,6 +1414,7 @@ UI.croquet = (() => {
     flatCanvas = null;
     flatXform = null;
     playback = null;
+    liveBalls.clear();
     shotQueue = [];
     seenSeq = 0;
     lastTurnKey = '';
@@ -1414,7 +1433,6 @@ UI.croquet = (() => {
 
     if (v.phase !== 'finished') victoryDismissed = false;
     ensureView();
-    if (view3d && !playback) view3d.ensureBalls(v.balls);
 
     // Queue every unseen authoritative shot in order so no shot is cut off before stopping (#2539)
     const incoming = (v.recentShots && v.recentShots.length)
@@ -1451,5 +1469,19 @@ UI.croquet = (() => {
     updateHud();
   }
 
-  return { mount, unmount, render, focus: true };
+  function turnText(state) {
+    const game = state.croquet;
+    const shot = playback?.shot || (game?.shotSeq > seenSeq && game.lastShot);
+    return shot ? `🏑 ${shot.strikerLabel} · Rolling` : null;
+  }
+
+  // The shell asks immediately after render, while the last stroke is still rolling.
+  function overDelay() {
+    if (!playback) return 0;
+    const seconds = playback.duration + IMPACT_DELAY
+      + shotQueue.reduce((total, shot) => total + IMPACT_DELAY + watchDuration(shot), 0);
+    return seconds * 1000 + 2500;
+  }
+
+  return { mount, unmount, render, focus: true, turnText, overDelay };
 })();

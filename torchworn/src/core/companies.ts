@@ -12,7 +12,8 @@
 import { createEnemyFromTemplate, applyEliteAffix, ALL_ELITE_AFFIXES } from './content';
 import { areRivalFactions } from './ecology';
 import { temperOf } from './foeMind';
-import { chebyshev, isPassable } from './fov';
+import { isTooHeavy, kickOutcome, NASTY } from './combatTactics';
+import { chebyshev, hasLineOfSight, isPassable } from './fov';
 import { hashSeed, SeededRNG } from './rng';
 import { HEAVIES } from './lateFoes';
 import { DIRS_4, DIRS_8, TileType, type DungeonFloor, type Enemy, type EnemyKind, type RoomRect, type SconceData, type TileCell } from './types';
@@ -472,6 +473,31 @@ function handOverPatrols(ctx: CompanySpawnContext): void {
   }
 }
 
+/** Ground somebody can stand on and act from. */
+const footing = (floor: DungeonFloor, x: number, y: number): boolean => {
+  const t = floor.tiles[y * floor.width + x]?.type;
+  return t !== undefined && isPassable(t, false) && t !== TileType.Lava && t !== TileType.Chasm && t !== TileType.TrapRevealed;
+};
+
+/** Tiles a keg must be open to from three to six tiles off. Fewer, and nobody would come to stand on one. */
+const THROW_SPOTS = 6;
+/** How far a foe is moved to stand by an edge. */
+const EDGE_STEP = 4;
+
+/** A keg here stands right beside one of them, and can be hit from far enough away to be safe (barrels.ts `kegShot`). */
+export function kegReady(floor: DungeonFloor, keg: { x: number; y: number }, members: readonly { x: number; y: number }[]): boolean {
+  if (!members.some((m) => chebyshev(m.x, m.y, keg.x, keg.y) <= 1)) return false;
+  let spots = 0;
+  for (let y = keg.y - 6; y <= keg.y + 6; y++) for (let x = keg.x - 6; x <= keg.x + 6; x++) {
+    if (chebyshev(x, y, keg.x, keg.y) >= 3 && footing(floor, x, y) && hasLineOfSight(floor, x, y, keg.x, keg.y, 7) && ++spots >= THROW_SPOTS) return true;
+  }
+  return false;
+}
+
+/** Standing at `at`, this foe could be kicked over an edge or onto something by a hero on open ground beside it. */
+export const edgeReady = (floor: DungeonFloor, e: Enemy, at: { x: number; y: number }): boolean =>
+  !isTooHeavy(e) && DIRS_8.some((d) => footing(floor, at.x + d.dx, at.y + d.dy) && NASTY.has(kickOutcome(floor, at.x + d.dx, at.y + d.dy, { ...e, x: at.x, y: at.y }).kind));
+
 /**
  * TW-805: Ensure companies fight near something usable by moving at most one existing unattached barrel
  * into a company room that currently has no nearby tactical terrain/prop within 3 tiles.
@@ -493,7 +519,6 @@ export function nudgeCompanyProps(floor: DungeonFloor, floorSeed: number): void 
     const rid = tiles[e.y * w + e.x]?.roomId;
     if (rid !== undefined && rid >= 0) companyRooms.add(rid);
   }
-  if (byCompany.size === 0) return;
 
   const kindsOf = (members: Enemy[]) => members.map((m) => m.kind);
   // a door is near almost every company: a keg goes to whoever has nothing by them that hurts
@@ -509,8 +534,8 @@ export function nudgeCompanyProps(floor: DungeonFloor, floorSeed: number): void 
     return [...byCompany.values()].every((ms) => !ms.some((m) => chebyshev(m.x, m.y, b.x, b.y) <= 3) || ms.some((m) => usableNear(rest, m.x, m.y, kindsOf(ms), 3, false) !== null));
   });
   // popped from the end
+  const moved = new Set<string>();
   const spareBarrels = [...rng.shuffle(doubled), ...rng.shuffle(idle)];
-  if (spareBarrels.length === 0) return;
 
   const occupied = new Set<number>([
     ...floor.enemies.map((e) => e.y * w + e.x),
@@ -552,7 +577,67 @@ export function nudgeCompanyProps(floor: DungeonFloor, floorSeed: number): void 
 
   // the lesson of floor 3 is a keg between the two of them, whatever else they stand by
   const lesson = lessonCompany(3);
+
+  // TW-925: first the powder kegs, each to right beside somebody and in reach of a throw from a safe distance
+  const encountersOwn = (b: { x: number; y: number }) => encounterRooms.has(roomOf(b));
+  const alone = new Map<string, Enemy[]>();
+  for (const e of floor.enemies) if (!e.companyId && !e.isBoss && !e.isAlly && e.hp > 0 && roomOf(e) >= 0) alone.set(`${roomOf(e)}`, [...(alone.get(`${roomOf(e)}`) ?? []), e]);
+  // whoever sleeps will still be there when a hero comes by, and more of them are worth more
+  const groups = [...[...byCompany].filter(([id]) => !id.startsWith('lesson_')).map(([, ms]) => ms), ...alone.values()].filter((ms) => !encountersOwn(ms[0]))
+    .sort((a, b) => Number(a[0].aiState !== 'sleeping') - Number(b[0].aiState !== 'sleeping') || b.length - a.length || a[0].id.localeCompare(b[0].id));
+
+  // where the room has an edge, one of them stands by it
+  for (const members of groups) {
+    if (members.some((m) => edgeReady(floor, m, m))) continue;
+    let best: { m: Enemy; x: number; y: number; d: number } | null = null;
+    for (const m of members) {
+      if (m.guardX !== undefined || m.patrol?.length || m.ambushRoom !== undefined || m.anchored || m.wardId || isTooHeavy(m)) continue;
+      for (let y = m.y - EDGE_STEP; y <= m.y + EDGE_STEP; y++) for (let x = m.x - EDGE_STEP; x <= m.x + EDGE_STEP; x++) {
+        const i = y * w + x, d = chebyshev(x, y, m.x, m.y);
+        if ((best && d >= best.d) || tiles[i]?.type !== TileType.Floor || roomOf({ x, y }) !== roomOf(m) || occupied.has(i) || barrels.some((b) => b.x === x && b.y === y) || chebyshev(x, y, floor.entrance.x, floor.entrance.y) < 6 || !edgeReady(floor, m, { x, y })) continue;
+        best = { m, x, y, d };
+      }
+    }
+    if (!best) continue;
+    occupied.delete(best.m.y * w + best.m.x);
+    best.m.x = best.x;
+    best.m.y = best.y;
+    occupied.add(best.y * w + best.x);
+  }
+
+  const lessonFolk = byCompany.get(lesson) ?? [];
+  const powder = barrels.filter((b) => {
+    if (!b.intact || b.kind !== 'explosive' || encountersOwn(b)) return false;
+    // one that is well placed already stays
+    if (!lessonFolk.some((m) => chebyshev(m.x, m.y, b.x, b.y) <= 2) && !groups.some((ms) => kegReady(floor, b, ms))) return true;
+    moved.add(b.id);
+    return false;
+  });
+  for (const members of groups) {
+    if (!powder.length) break;
+    if (barrels.some((b) => b.intact && b.kind === 'explosive' && kegReady(floor, b, members)) || members.some((m) => edgeReady(floor, m, m))) continue;
+    const spots = new Map<number, number>();
+    for (const m of members) for (const d of DIRS_8) {
+      const x = m.x + d.dx, y = m.y + d.dy, i = y * w + x, rid = tiles[i]?.roomId ?? -1;
+      if (rid < 0 || spots.has(i) || tiles[i].type !== TileType.Floor || occupied.has(i) || barrels.some((b) => b.x === x && b.y === y) || byDoorOrPinch(x, y, rid) || !kegReady(floor, { x, y }, members)) continue;
+      spots.set(i, members.filter((o) => chebyshev(o.x, o.y, x, y) <= 1).length);
+    }
+    for (const [i] of rng.shuffle([...spots]).sort((a, b) => b[1] - a[1])) {
+      const spot = { x: i % w, y: (i / w) | 0 }, prev = tiles[i].type;
+      const canPass = tryBlock({ tiles, width: w, height: h }, floor.entrance.x, floor.entrance.y, [spot], TileType.Crate);
+      tiles[i].type = prev;
+      if (!canPass) continue;
+      // the nearest one is the least missed
+      const k = powder.sort((a, b) => chebyshev(a.x, a.y, spot.x, spot.y) - chebyshev(b.x, b.y, spot.x, spot.y) || a.id.localeCompare(b.id)).shift()!;
+      Object.assign(k, spot);
+      occupied.add(i);
+      moved.add(k.id);
+      break;
+    }
+  }
+
   for (const [id, members] of [...byCompany].sort((a, b) => Number(b[0] === lesson) - Number(a[0] === lesson))) {
+    while (spareBarrels.length && moved.has(spareBarrels[spareBarrels.length - 1].id)) spareBarrels.pop();
     if (spareBarrels.length === 0) break;
     if (id === lesson ? members.some((m) => barrels.some((b) => b.intact && chebyshev(b.x, b.y, m.x, m.y) <= 2)) : hasNearbyProp(members)) continue;
     const anchor = members[0];

@@ -1,5 +1,6 @@
 import { isTrinket } from '../src/core/equipment';
 import { describe, expect, it } from 'vitest';
+import { breathe } from './breathe';
 import { afterHeroStep } from '../src/core/actions/delve';
 import { burnTorch } from '../src/core/light';
 import { ALCHEMY_RECIPES, createItemFromTemplate, ITEM_TEMPLATES } from '../src/core/content';
@@ -62,11 +63,11 @@ function solo(id: string, heroClass: HeroClass = 'warrior') {
 }
 
 describe('regional rooms are in the dungeon', () => {
-  it('every room, document, camp and artisan stop is placed somewhere, on sound floors', () => {
+  it('every room, document, camp and artisan stop is placed somewhere, on sound floors', async () => {
     const seen = new Set<string>();
     let withRoom = 0, floors = 0;
     for (let seed = 0; seed < 60; seed++) for (let depth = 1; depth <= 24; depth++) {
-      if (depth % 5 === 0) continue;
+      if (depth % 5 === 0) { await breathe(); continue; }
       let n = 0;
       const f = generateFloor(depth, seed * 7919 + depth * 104729, 'normal', () => `i${n++}`);
       floors++;

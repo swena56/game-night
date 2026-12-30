@@ -282,8 +282,10 @@ def update_noip(hostname, address, username, password):
     passwords = HTTPPasswordMgrWithDefaultRealm()
     passwords.add_password(None, "https://dynupdate.no-ip.com/", username, password)
     opener = build_opener(HTTPBasicAuthHandler(passwords))
+    # No-IP asks update clients to name a contact. It is sent only if the owner sets one.
+    contact = os.environ.get("NOIP_CONTACT", "").strip()
     request = Request("https://dynupdate.no-ip.com/nic/update?" + urlencode({"hostname": hostname, "myip": address}),
-                      headers={"User-Agent": "game-night-droplet/1.0 swena56@gmail.com"})
+                      headers={"User-Agent": f"game-night-droplet/1.0 {contact}".strip()})
     try:
         with opener.open(request, timeout=20) as response:
             result = response.read(64).decode(errors="replace").strip()

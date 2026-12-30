@@ -98,15 +98,20 @@
 .mw-display { display: contents; }
 .mw-basketball { width: 100%; max-width: 1080px; }
 #game .layout:has(.mw-basketball) { max-width: 1480px; grid-template-columns: minmax(0, 1fr) 320px; }
-.mw-basketball > .hint { margin: 0 0 8px; text-align: center; }
+.mw-basketball > .hint { margin: 0 0 8px; text-align: center; min-height: 3lh; }
+@media (max-width: 410px) { .mw-basketball > .hint { min-height: 4lh; } }
 .mw-basketball > .hint:empty { display: none; }
 .mw-basketball .mw-stage {
+  container-type: size;
   height: min(84vh, 780px);
   min-height: min(380px, 52vh);
   background: #080f17;
   border: 1px solid #33454f;
 }
-.mw-basketball .mw-hud { justify-content: center; top: 8%; }
+.mw-basketball .mw-hud { justify-content: center; top: 40px; }
+.mw-basketball .mw-hud :is(.mw-rank, .mw-streak) { position: absolute; top: calc(100% + 5px); }
+.mw-basketball .mw-rank { left: 0; }
+.mw-basketball .mw-streak { right: 0; }
 .mw-basketball #mwBooth { display: none; }
 .mw-basketball .mw-display {
   display: flex;
@@ -144,13 +149,7 @@
 .mw-basketball .mw-display :is(.mw-clock, .mw-best) { border-left: 1px solid #ffffff17; }
 .mw-basketball .mw-clock.low { background: #1c0707 !important; color: #ff6a5e; animation: none; }
 .mw-basketball .mw-clock.low .on { fill: #ff7a6e; }
-.mw-basketball .mw-sub { top: 8%; bottom: auto; left: 0; right: 0; max-width: none; }
-.mw-basketball #mwHot {
-  position: absolute;
-  top: -29px;
-  left: calc(50% + clamp(35px, 10vw, 48px));
-  transform: translateX(-50%);
-}
+.mw-basketball .mw-sub { top: 7px; justify-content: center; align-items: center; }
 .mw-basketball .mw-sub .mw-shot-call { background: #111923; color: #a9f3ff !important; }
 .mw-basketball .mw-sub .mw-shot-call.mw-call-flash { animation: mwCallFlash 1.8s ease-in-out infinite; }
 @keyframes mwCallFlash { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
@@ -160,9 +159,23 @@
 }
 /* On a wide screen the cabinet fits the window's height. */
 @media (min-width: 861px) {
+  .mw-basketball > .hint { min-height: 2lh; }
   .mw-basketball .mw-stage { height: min(780px, max(340px, calc(var(--app-h, 100vh) - 132px))); }
-  .mw-basketball .mw-sub { left: 8px; right: auto; top: auto; bottom: 8px; flex-direction: column; align-items: flex-start; }
-  .mw-basketball #mwHot { position: static; transform: none; }
+}
+/* In a short cabinet the hoop sits directly behind the centred display.
+   Put the LEDs down the left and the shot call on the right instead. */
+@container (min-aspect-ratio: 7/10) {
+  .mw-basketball .mw-hud { top: 8px; right: auto; }
+  .mw-basketball .mw-display { flex-direction: column; gap: 2px; }
+  .mw-basketball .mw-display span { min-width: 0; padding: 3px 5px; }
+  .mw-basketball .mw-display small { font-size: 9px; letter-spacing: .06em; }
+  .mw-basketball .mw-led { height: clamp(18px, min(5cqw, 6cqh), 30px); }
+  .mw-basketball .mw-sub { left: auto; max-width: 25%; flex-direction: column; align-items: flex-end; text-align: right; }
+  .mw-basketball .mw-hud .mw-streak { display: none; }
+}
+@container (max-width: 370px) {
+  .mw-basketball .mw-sub { font-size: 11px; gap: 3px; }
+  .mw-basketball .mw-sub span { padding-inline: 5px; }
 }
 .mw-basketball .mw-ctl { display: none; }
 .mw-basketball .mw-stage .mw-meter {

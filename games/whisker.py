@@ -212,6 +212,7 @@ class Whisker(Game):
     howto = [
         "Each round some players are 🐭 mice and the rest are 🐱 cats — the roles rotate, so everyone hunts.",
         "Mice: nibble crumbs for points. Swipe, use the arrows or the arrow keys — press early to take a corner.",
+        "Eat every crumb for +25 per surviving mouse. Bells, zoomies and golden cheese are optional.",
         "Cats: catch a mouse and you snatch half the crumbs it nibbled this round. Mice slow down a little as they eat.",
         "🐾 A cat with a mouse in its straight run ahead lunges: a one-second burst of speed (a ring shows where), then an 8-second wait. Turn a corner before it gets you!",
         "⚡ Grab a zoomies pickup and your mouse runs a third faster for 3 seconds. It returns after 18 seconds, once its space is clear.",
@@ -314,7 +315,7 @@ class Whisker(Game):
         for c in range(n):
             if self.walls[c] == OPEN and not self.in_den(c) and c not in spawns:
                 self.food[c] = "b" if c in bells else "z" if c in zooms else "c"
-        self.crumbs_at_start = len(self.food)
+        self.crumbs_at_start = self.crumbs_left()
         self.zoom_back = []
         self.cheese_at = None
         self.cheese_dropped = False
@@ -474,6 +475,11 @@ class Whisker(Game):
 
     # -- simulation
 
+    def crumbs_left(self):
+        # #36: zoomies respawn and golden cheese appears mid-round.
+        # Only the original crumbs count towards clearing the maze.
+        return sum(kind == "c" for kind in self.food.values())
+
     def frame(self, now):
         dt = min(0.25, max(0.0, now - self.last_frame))
         self.last_frame = now
@@ -593,7 +599,7 @@ class Whisker(Game):
                 self.cheese_prog = max(0.0, getattr(self, "cheese_prog", 0.0) - 0.5 / TICK_HZ)
         big |= self.catches(now)
         if self.stage == "play":
-            if not self.food:
+            if "c" not in self.food.values():
                 self.end_round(now, "clear")
                 big = True
             elif not any(e["role"] == "m" and not e["done"] for e in self.ents):
@@ -705,7 +711,7 @@ class Whisker(Game):
                 self.score[e["seat"]] += SWEEP_BONUS
             self.moment(f"🐾 Every mouse caught! The cats get +{SWEEP_BONUS} each.", "cool", "fanfare")
         else:
-            r.add_log(f"⏰ Time! {len(self.food)} crumbs left uneaten.", "big")
+            r.add_log(f"⏰ Time! {self.crumbs_left()} crumbs left uneaten.", "big")
         if self.round >= self.rounds:
             self.stage = "done"
             best = max(self.score)
@@ -726,7 +732,7 @@ class Whisker(Game):
         center = (self.h // 2) * self.w + (self.w // 2)
         has_g = self.food.get(center) == "g"
         self.room.push_fast({
-            "k": self.tick, "st": self.stage, "left": len(self.food), "e": self.eaten, "ev": self.events,
+            "k": self.tick, "st": self.stage, "left": self.crumbs_left(), "e": self.eaten, "ev": self.events,
             "gc": center if has_g else None,
             "ch": round(getattr(self, "cheese_prog", 0.0) / GOLDEN_SECS, 2) if has_g else 0,
             "t": round(max(0.0, (self.end_at or now) - now), 1) if self.stage == "play" and self.timed() else None,
@@ -944,7 +950,8 @@ class Whisker(Game):
             "w": self.w, "h": self.h, "walls": self.walls.hex(), "tunnel": self.tunnel, "den": self.den,
             "theme": self.theme["id"], "themeName": self.theme["name"],
             "seats": self.seats, "me": me, "mine": mine, "stage": self.stage, "round": self.round, "rounds": self.rounds,
-            "food": [[c, k] for c, k in self.food.items()], "total": self.crumbs_at_start, "tick": self.tick,
+            "food": [[c, k] for c, k in self.food.items()], "total": self.crumbs_at_start,
+            "left": self.crumbs_left(), "tick": self.tick,
             "score": self.score, "ev": self.events, "lives": LIVES, "spook": SPOOK,
             "ents": [{"role": e["role"], "seat": e["seat"], "cell": e["cell"], "dir": e["dir"], "st": self.state_of(e, now),
                       "v": round(self.speed_of(e, now) * 10), "lives": e["lives"], "pouch": e["pouch"],

@@ -10,6 +10,8 @@ import { kickSetup } from '../src/core/combatTactics';
 import { seenRead } from '../src/ui/hud/lightRead';
 import { TileType, type DungeonFloor } from '../src/core/types';
 
+/** Foes put on a floor by hand get no turns until the turn order knows them. */
+const schedule = (eng: GameEngine, id: string) => (eng as unknown as { scheduler: { add(id: string, at: number): void } }).scheduler.add(id, eng.state.time + 0.5);
 const gen = (depth: number, seed: number, chambers = true): DungeonFloor => {
   let n = 0;
   return generateFloor(depth, seed, 'normal', () => `id${n++}`, 25, false, 1, [], { chambers });
@@ -69,6 +71,7 @@ describe('the sleepers', () => {
     hero.torchStance = dark ? 'doused' : 'bright';
     hero.sneaking = dark;
     eng.state.floors[eng.state.currentDepth] = f;
+    for (const e of beds) schedule(eng, e.id);
     const quiet = quietReach(f, beds);
     const shut = new Set(f.tiles.map((_, i) => i).filter((i) => !quiet.has(i)));
     const way = findPath(f, f.entrance.x, f.entrance.y, s.x, s.y, { occupied: shut });
