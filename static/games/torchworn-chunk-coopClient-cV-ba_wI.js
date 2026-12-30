@@ -1,9 +1,9 @@
 var y = Object.defineProperty;
 var p = (r, e, t) => e in r ? y(r, e, { enumerable: !0, configurable: !0, writable: !0, value: t }) : r[e] = t;
-var c = (r, e, t) => p(r, typeof e != "symbol" ? e + "" : e, t);
+var a = (r, e, t) => p(r, typeof e != "symbol" ? e + "" : e, t);
 import { l as R } from "./torchworn-chunk-socket-JQzarwh2.js";
-import { ec as b, ed as l } from "./torchworn-chunk-gameNightEntry-BJ7q96jq.js";
-import { ee as v } from "./torchworn-chunk-gameNightEntry-BJ7q96jq.js";
+import { ed as b, ee as l } from "./torchworn-chunk-gameNightEntry-B2raIxJu.js";
+import { ef as v } from "./torchworn-chunk-gameNightEntry-B2raIxJu.js";
 function g(r) {
   const e = new Array(r.t.length);
   for (let t = 0; t < r.t.length; t++) {
@@ -33,19 +33,19 @@ function m(r) {
 const _ = 4, w = "torchworn-outdated";
 class S {
   constructor(e) {
-    c(this, "socket", null);
-    c(this, "playerId");
+    a(this, "socket", null);
+    a(this, "playerId");
     /** Seat tokens per room, this device's own or an older server's; kept in localStorage so a reload can retake the hero. */
-    c(this, "seatTokens", /* @__PURE__ */ new Map());
-    c(this, "joinedRoom", null);
-    c(this, "roomReady", !1);
-    c(this, "joining", null);
-    c(this, "serverUrl", "");
+    a(this, "seatTokens", /* @__PURE__ */ new Map());
+    a(this, "joinedRoom", null);
+    a(this, "roomReady", !1);
+    a(this, "joining", null);
+    a(this, "serverUrl", "");
     /** How long the answer to a join may take before the caller hears "try again" (see askIn). */
-    c(this, "answerMs", 8e3);
-    c(this, "actionSeq", 0);
+    a(this, "answerMs", 8e3);
+    a(this, "actionSeq", 0);
     /** The last action sent that the server has not answered yet. */
-    c(this, "unanswered", null);
+    a(this, "unanswered", null);
     this.playerId = e ?? b();
   }
   seatKey(e, t) {
@@ -107,9 +107,9 @@ class S {
   askIn(e, t, o) {
     return new Promise((s) => {
       const n = () => s({ ok: !1, error: "Could not reach the party server. Try again." }), h = setTimeout(n, this.answerMs);
-      this.socket.timeout(6e4).emit(e, t, (i, a) => {
+      this.socket.timeout(6e4).emit(e, t, (i, c) => {
         if (clearTimeout(h), i) return n();
-        o(a), s(m(a));
+        o(c), s(m(c));
       });
     });
   }
@@ -127,13 +127,13 @@ class S {
     n.on("connect", () => {
       t.onConnect?.();
       const i = this.joinedRoom;
-      i && this.joinRoom(i.code, i.name, i.spectator).then((a) => {
+      i && this.joinRoom(i.code, i.name, i.spectator).then((c) => {
         if (this.socket !== n) return;
-        if (!a.ok) {
-          t.onRejoinError?.(a.error ?? "Could not reconnect to the party.");
+        if (!c.ok) {
+          t.onRejoinError?.(c.error ?? "Could not reconnect to the party.");
           return;
         }
-        if (a.lobby && t.onLobby?.(a.lobby), a.packet && t.onState?.(a.packet), !h) return;
+        if (c.lobby && t.onLobby?.(c.lobby), c.packet && t.onState?.(c.packet), !h) return;
         h = !1;
         const d = this.unanswered;
         if (this.unanswered = null, !d) {
