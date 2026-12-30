@@ -25706,8 +25706,8 @@ const xe = "#1e1b16", v8 = {
 };
 let a0 = !1, o0 = null;
 function S8(e) {
-  return a0 ? o0?.prepareBackpackPictures(e.state.hero, (t) => e.getItemDisplayColor(t)) ?? !1 : (a0 = !0, import("./torchworn-chunk-PromptHost-CkaDFA1E.js").catch(() => {
-  }), import("./torchworn-chunk-itemThumbnails-CqB2DeRQ.js").then((t) => {
+  return a0 ? o0?.prepareBackpackPictures(e.state.hero, (t) => e.getItemDisplayColor(t)) ?? !1 : (a0 = !0, import("./torchworn-chunk-PromptHost-BKia9_Br.js").catch(() => {
+  }), import("./torchworn-chunk-itemThumbnails-DwCWz-Hh.js").then((t) => {
     o0 = t;
   }).catch(() => {
   }), !0);
@@ -36737,7 +36737,7 @@ const SK = ({ hero: e }) => {
 };
 let ai = null, kY = null;
 function bY() {
-  return ai ? Promise.resolve(ai) : kY ?? (kY = import("./torchworn-chunk-itemThumbnails-CqB2DeRQ.js").then((e) => (ai = {
+  return ai ? Promise.resolve(ai) : kY ?? (kY = import("./torchworn-chunk-itemThumbnails-DwCWz-Hh.js").then((e) => (ai = {
     getCachedItemThumbnail: e.getCachedItemThumbnail,
     requestItemThumbnail: e.requestItemThumbnail
   }, ai)).catch(() => null));
@@ -37848,7 +37848,7 @@ function QY(e, t) {
     return !1;
   }
 }
-const Uu = "2.2.0+85a9a584";
+const Uu = "2.2.0+fc93637d";
 function JY(e) {
   let t = 2166136261;
   for (let n = 0; n < e.length; n++)
@@ -39603,7 +39603,7 @@ const oU = {
       i && /* @__PURE__ */ p.jsx("kbd", { className: "spd-keycap", children: i })
     ]
   }
-), lU = Bt.lazy(() => import("./torchworn-chunk-CoopTeamwork-DGxE1n8f.js").then((e) => ({ default: e.TeamworkActions })));
+), lU = Bt.lazy(() => import("./torchworn-chunk-CoopTeamwork-Cc25HaSz.js").then((e) => ({ default: e.TeamworkActions })));
 function cU(e) {
   const {
     hero: t,
@@ -39994,7 +39994,7 @@ function cU(e) {
     })()
   ] });
 }
-const dU = Bt.lazy(() => import("./torchworn-chunk-PromptHost-CkaDFA1E.js").then((e) => ({ default: e.PromptHost }))), hU = Bt.lazy(() => import("./torchworn-chunk-PerfPanel-uU9DBiL_.js").then((e) => ({ default: e.PerfPanel }))), uU = Bt.lazy(() => import("./torchworn-chunk-PerfPanel-uU9DBiL_.js").then((e) => ({ default: e.SoakChip }))), fU = Bt.lazy(() => import("./torchworn-chunk-SwapModal-D0BQvDD9.js").then((e) => ({ default: e.SwapModal }))), pU = Bt.lazy(() => import("./torchworn-chunk-WorldUi-CSPCki8h.js").then((e) => ({ default: e.ChapterCard }))), mU = Bt.lazy(() => import("./torchworn-chunk-WorldUi-CSPCki8h.js").then((e) => ({ default: e.JournalToast }))), gU = Bt.lazy(() => import("./torchworn-chunk-CoopBanners-D1AsEDAK.js").then((e) => ({ default: e.CoopBanners }))), yU = Bt.lazy(() => import("./torchworn-chunk-CoopPartyPanel-DBbAmnTp.js").then((e) => ({ default: e.CoopPartyPanel }))), wU = Bt.lazy(() => import("./torchworn-chunk-PartyCommand-B23XPo6P.js").then((e) => ({ default: e.PartyAlerts }))), kU = Bt.lazy(() => import("./torchworn-chunk-PartyCommand-B23XPo6P.js").then((e) => ({ default: e.PartyOrdersPanel }))), bU = Bt.lazy(() => import("./torchworn-chunk-MatchHud-6dJqA3NS.js").then((e) => ({ default: e.SpectatorControls })));
+const dU = Bt.lazy(() => import("./torchworn-chunk-PromptHost-BKia9_Br.js").then((e) => ({ default: e.PromptHost }))), hU = Bt.lazy(() => import("./torchworn-chunk-PerfPanel-CMkKY6j4.js").then((e) => ({ default: e.PerfPanel }))), uU = Bt.lazy(() => import("./torchworn-chunk-PerfPanel-CMkKY6j4.js").then((e) => ({ default: e.SoakChip }))), fU = Bt.lazy(() => import("./torchworn-chunk-SwapModal-DCkfUq1d.js").then((e) => ({ default: e.SwapModal }))), pU = Bt.lazy(() => import("./torchworn-chunk-WorldUi-BtFE9Me7.js").then((e) => ({ default: e.ChapterCard }))), mU = Bt.lazy(() => import("./torchworn-chunk-WorldUi-BtFE9Me7.js").then((e) => ({ default: e.JournalToast }))), gU = Bt.lazy(() => import("./torchworn-chunk-CoopBanners-DNUnO003.js").then((e) => ({ default: e.CoopBanners }))), yU = Bt.lazy(() => import("./torchworn-chunk-CoopPartyPanel-DlN1bh9Y.js").then((e) => ({ default: e.CoopPartyPanel }))), wU = Bt.lazy(() => import("./torchworn-chunk-PartyCommand-DRnYcDuH.js").then((e) => ({ default: e.PartyAlerts }))), kU = Bt.lazy(() => import("./torchworn-chunk-PartyCommand-DRnYcDuH.js").then((e) => ({ default: e.PartyOrdersPanel }))), bU = Bt.lazy(() => import("./torchworn-chunk-MatchHud-CCixUeiy.js").then((e) => ({ default: e.SpectatorControls })));
 function xU(e) {
   const t = e.match;
   return t?.flame ? [{ kind: "hearth", x: t.flame.hx, y: t.flame.hy }] : !t || t.mode !== "relic_rush" && t.mode !== "hollow_hunt" ? [] : [
@@ -40054,7 +40054,7 @@ const Wd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
   }, [B]);
   const [P, oe] = F.useState(0), [V, ue] = F.useState("none"), [ae, re] = F.useState(null), [ee, se] = F.useState(null), U = F.useRef(!1), [z, ct] = F.useState(null), ht = F.useRef(null);
   ht.current || (ht.current = M8());
-  const pt = F.useRef(""), [ot, Qe] = F.useState(!1), [pe, ut] = F.useState(() => xw()), [tt, mt] = F.useState(() => ba()), [$t, vn] = F.useState([]), Ct = pe.animMode !== "normal", it = F.useCallback(() => oe((S) => S + 1), []), $e = F.useRef(null), ze = F.useRef(null), [, fe] = F.useState(0), Ae = F.useCallback(() => $e.current ? Promise.resolve($e.current) : ze.current ?? (ze.current = import("./torchworn-chunk-coopClient-CNN36IR4.js").then(({ CoopClient: S }) => ($e.current || ($e.current = new S(c?.playerId), fe((L) => L + 1)), $e.current))), [c?.playerId]), X = F.useRef(!1), [ye, en] = F.useState(() => ZY()), [We, zt] = F.useState(!1), [Te, rn] = F.useState(() => !c && !i && QY(ye)), Ht = F.useRef(Te);
+  const pt = F.useRef(""), [ot, Qe] = F.useState(!1), [pe, ut] = F.useState(() => xw()), [tt, mt] = F.useState(() => ba()), [$t, vn] = F.useState([]), Ct = pe.animMode !== "normal", it = F.useCallback(() => oe((S) => S + 1), []), $e = F.useRef(null), ze = F.useRef(null), [, fe] = F.useState(0), Ae = F.useCallback(() => $e.current ? Promise.resolve($e.current) : ze.current ?? (ze.current = import("./torchworn-chunk-coopClient-CHk-Jpuf.js").then(({ CoopClient: S }) => ($e.current || ($e.current = new S(c?.playerId), fe((L) => L + 1)), $e.current))), [c?.playerId]), X = F.useRef(!1), [ye, en] = F.useState(() => ZY()), [We, zt] = F.useState(!1), [Te, rn] = F.useState(() => !c && !i && QY(ye)), Ht = F.useRef(Te);
   Ht.current = Te;
   const _s = F.useRef(!1), ua = F.useRef(!1), [La, Es] = F.useState(null), [he, ro] = F.useState(null), Ue = F.useRef(null), jc = F.useRef(null), Vs = F.useRef(null), [zr, Fc] = F.useState([]), Gt = F.useRef([]);
   Gt.current = zr;
@@ -40623,7 +40623,7 @@ const Wd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     const D = new Cs(L);
     Ed(D), C.current = D, R.current = !1;
     let W = null;
-    import("./torchworn-chunk-runtime-C9RZBrZ7.js").then((He) => {
+    import("./torchworn-chunk-runtime-DuxG0T6z.js").then((He) => {
       if (I.current = He, !K) return;
       const Ee = new He.DungeonAudio();
       Ee.startAmbience(), Ee.startMusic(), W = Ee, x.current = Ee, v((lt) => lt + 1);
@@ -40855,7 +40855,7 @@ const Wd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
           go(_.current, He, Ee);
           return;
         }
-        import("./torchworn-chunk-scene-CENRBfTj.js").then(({ DungeonRenderer: lt }) => {
+        import("./torchworn-chunk-scene-sBwI_V1q.js").then(({ DungeonRenderer: lt }) => {
           if (_.current = lt, !(!K || !g.current || k.current))
             try {
               go(lt, C.current ?? He, Ee);
@@ -41123,7 +41123,7 @@ const Wd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     if (!D || !af.current || D.state.status !== "playing" || V !== "none") return;
     if (Lt(), of && Re && !Ue.current) {
       if (of.what === "enemy") {
-        import("./torchworn-chunk-TestMapPanel-iUzKlHwF.js").then(({ spawnEnemies: ge }) => {
+        import("./torchworn-chunk-TestMapPanel-DHuiR1-n.js").then(({ spawnEnemies: ge }) => {
           ge(D, Qr, S, L), Ut(), it();
         });
         return;
@@ -41618,7 +41618,7 @@ const Wd = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).sl
     }
   }, oT = (S, L) => {
     const D = k.current, W = C.current;
-    !D || !W || Sn.current || Ue.current || W.state.status !== "playing" || import("./torchworn-chunk-balanceBot-Ba3lcpPI.js").then(({ botGameSteps: Z }) => {
+    !D || !W || Sn.current || Ue.current || W.state.status !== "playing" || import("./torchworn-chunk-balanceBot-DTygOJdD.js").then(({ botGameSteps: Z }) => {
       if (Sn.current || Ue.current || C.current !== W || W.state.status !== "playing") return;
       Lt(), Ns();
       const K = {
