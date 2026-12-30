@@ -10,6 +10,7 @@ UI.rally = (() => {
   let S, ctx, gl = null, flat = null, raf = 0, ro = null, keyDown = null, keyUp = null, onBlur = null, onVis = null;
   let crafts = [], gotAt = 0, steerNow = 0, keys = new Set(), touch = null, countdownAt = 0, trackKey = '';
   // ⏱ lap splits and 👻 a ghost of your best lap so far this race (recorded in the browser)
+  let traces = [], traceA = -1;   // 📈 my laps on this track: {ms, s0, pts}, and the one being compared
   let laps = [], lapRun = null, ghost = null, lapFlash = 0, lapMsg = '';
   let prevMine = null, beeped = 0, missiles = [], mines = [], pk = [], warnAt = 0;
   let prevStage = '', goUntil = 0, wasBoost = false, boostEnd = 0, wasShield = false, shieldEnd = 0, wasDraft = false;
@@ -33,7 +34,7 @@ UI.rally = (() => {
         <div class="ra-cd" id="raCd" hidden><div class="ra-cd-fill" id="raCdFill"></div><div class="ra-cd-mark"></div></div>
         <div class="ra-half left">◀</div><div class="ra-half right">▶</div></div>
       <div class="sm-bar"><span class="hint">Hold a side to steer · swipe up to boost, down to use an item</span><button id="raFire" hidden>🎁</button><button id="raBoost" class="primary"><span id="raBoostTxt">⚡ Boost</span><span class="ra-bbar" id="raBoostBar" hidden></span></button></div></div>`;
-    side.innerHTML = '<div class="panel"><div id="raOrder"></div><div id="raSplits" class="ra-splits"></div><div id="raSectors" class="ra-splits"></div><div id="raDaily" class="ra-splits"></div><div id="raExtras" class="ra-extras"></div></div>';
+    side.innerHTML = '<div class="panel"><div id="raOrder"></div><div id="raSplits" class="ra-splits"></div><div id="raSectors" class="ra-splits"></div><div id="raTrace" class="ra-trace" hidden></div><div id="raDaily" class="ra-splits"></div><div id="raExtras" class="ra-extras"></div></div>';
     sect = null; sectBest = null; sectMsg = ''; raceWall = false; tipsShown = new Set(); extrasKey = '';
     main.querySelector('.ra').style.touchAction = 'none';
     $('raBoost').addEventListener('pointerdown', (e) => { e.preventDefault(); boost(); });
@@ -395,7 +396,68 @@ UI.rally = (() => {
   }
 
   const secs = (ms) => (ms / 1000).toFixed(1) + 's';
+  // 📈 the line of one lap against my best other lap: green where it gained time, red where it lost. Only my own
+  // laps, as this page flew them; nobody else's driving is in it.
+  const BINS = 40;
+  function lapTimes(tr) {   // the time into the lap at each 1/40th of the track
+    const L = S.rally.length, p = tr.pts, s0 = Math.floor(p[0][1] / L + 0.02) * L, out = [];
+    let k = 0;
+    for (let b = 0; b <= BINS; b++) {
+      const want = s0 + (L * b) / BINS;
+      while (k < p.length - 1 && p[k + 1][1] < want) k++;
+      const a = p[k], c = p[k + 1];
+      out.push(b === 0 ? 0 : b === BINS || !c ? tr.ms : a[1] >= want ? a[0] : a[0] + (c[0] - a[0]) * Math.min(1, (want - a[1]) / Math.max(1e-6, c[1] - a[1])));
+    }
+    return out;
+  }
+  function compareLaps(a, b) {   // seconds gained (−) or lost (+) in each 1/40th; they add up to the lap times' difference
+    const x = lapTimes(a), y = lapTimes(b);
+    return Array.from({ length: BINS }, (_, k) => ((x[k + 1] - x[k]) - (y[k + 1] - y[k])) / 1000);
+  }
+  function trace() {
+    const box = $('raTrace'); if (!box) return;
+    const ok = traces.filter((t) => t.pts.length > 5);
+    box.hidden = !ok.length; box.innerHTML = '';
+    if (!ok.length) return;
+    const a = traces[traceA]?.pts.length > 5 ? traces[traceA] : ok[ok.length - 1];
+    const b = ok.filter((t) => t !== a).sort((p, q) => p.ms - q.ms)[0];
+    const n = (t) => traces.indexOf(t) + 1, r = S.rally, diff = b ? compareLaps(a, b) : null;
+    box.append(ctx.el('b', '', b ? `📈 Lap ${n(a)} against lap ${n(b)}` : `📈 Lap ${n(a)}: your line`));
+    if (ok.length > 1) {
+      const row = ctx.el('div', 'ra-trace-laps');
+      for (const t of ok) { const q = ctx.el('button', 'btn small' + (t === a ? ' on' : ''), `Lap ${n(t)}`); q.setAttribute('aria-pressed', String(t === a)); q.onclick = () => { traceA = n(t) - 1; trace(); }; row.append(q); }
+      box.append(row);
+    }
+    const cv = document.createElement('canvas'); cv.width = cv.height = 440; box.append(cv);
+    const g = cv.getContext('2d');
+    if (g) {
+      const xs = r.track.map((q) => q[0]), ys = r.track.map((q) => q[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), span = Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0) + r.width * 2, k = 400 / span;
+      const P = (p) => [20 + (p.x - x0 + r.width) * k, 420 - (p.y - y0 + r.width) * k];
+      g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#3a3360'; g.lineWidth = Math.max(8, r.width * k); g.beginPath();
+      r.track.forEach((q, i) => { const [X, Y] = P({ x: q[0], y: q[1] }); i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath(); g.stroke();
+      const line = (t, colour, w, dash) => {
+        const s0 = Math.floor(t.pts[0][1] / r.length + 0.02) * r.length; g.lineWidth = w; g.setLineDash(dash);
+        for (let i = 1; i < t.pts.length; i++) {
+          const p = P(at(t.pts[i - 1][1], t.pts[i - 1][2])), q = P(at(t.pts[i][1], t.pts[i][2]));
+          g.strokeStyle = colour(Math.max(0, Math.min(BINS - 1, Math.floor((t.pts[i][1] - s0) / r.length * BINS)))); g.beginPath(); g.moveTo(...p); g.lineTo(...q); g.stroke();
+        }
+        g.setLineDash([]);
+      };
+      if (b) line(b, () => '#ffffff66', 2, []);
+      line(a, (i) => (!diff ? '#9be9ff' : diff[i] < -0.01 ? '#4ade80' : diff[i] > 0.01 ? '#ff6b6b' : '#ffe08a'), 5, []);
+    }
+    if (!diff) { box.append(ctx.el('p', 'hint left', 'Finish another lap to see where you gain and lose time.')); return; }
+    // in words too, so it doesn't rest on the colours: the best and the worst tenth of the lap
+    const tenth = Array.from({ length: 10 }, (_, i) => diff.slice(i * 4, i * 4 + 4).reduce((p, q) => p + q, 0));
+    const lo = tenth.indexOf(Math.min(...tenth)), hi = tenth.indexOf(Math.max(...tenth)), where = (i) => `${i * 10}–${i * 10 + 10}% of the lap`;
+    const all = (a.ms - b.ms) / 1000;
+    box.append(ctx.el('p', 'hint left', `${all <= 0 ? 'Faster' : 'Slower'} by ${Math.abs(all).toFixed(2)} s.`
+      + (tenth[hi] > 0.01 ? ` Lost most at ${where(hi)} (+${tenth[hi].toFixed(2)} s, red).` : '') + (tenth[lo] < -0.01 ? ` Gained most at ${where(lo)} (−${Math.abs(tenth[lo]).toFixed(2)} s, green).` : '')
+      + ' The pale line is the other lap.'));
+  }
+
   function splits() {
+    trace();
     const box = $('raSplits'); if (!box) return;
     box.innerHTML = '';
     if (!laps.length) { box.append(ctx.el('div', 'hint left', S.rally.me != null ? '⏱ Lap times show here. Beat your 👻 ghost!' : '')); return; }
@@ -462,6 +524,7 @@ UI.rally = (() => {
     if (c[5] !== lapRun.lap) {
       const ms = now - lapRun.t0, best = laps.length ? Math.min(...laps) : Infinity;
       laps.push(ms);
+      traces.push({ ms, pts: lapRun.pts }); traceA = traces.length - 1;
       if (ms < Math.min(best, ghost?.ms ?? Infinity)) { ghost = { ms, pts: lapRun.pts }; storeGhost(ghost); }
       lapMsg = `Lap ${laps.length}: ${secs(ms)}${ms < best && laps.length > 1 ? ' — best! ⭐' : ''}`;
       lapFlash = now + 1800;
@@ -492,7 +555,7 @@ UI.rally = (() => {
     if (!S?.rally) return;
     const r = S.rally, key = `${r.length} ${r.race}`, race = key;
     if (key !== trackKey && (gl || flat)) { trackKey = key; (gl || flat).build(); }
-    if (race !== trackLap.key) { trackLap.key = race; laps = []; lapRun = null; ghost = storedGhost(); splits(); }
+    if (race !== trackLap.key) { trackLap.key = race; laps = []; traces = []; traceA = -1; lapRun = null; ghost = storedGhost(); splits(); }
     trackLap(now);
     (gl || flat)?.draw(now);
     const mine = r.me != null ? crafts[r.me] : null;
@@ -1431,5 +1494,6 @@ UI.rally = (() => {
   const turnText = (s) => (s.phase === 'playing' ? (s.rally.elim ? '💥 Elimination' : `🛸 ${s.rally.laps} laps`) : null);
   const myMove = (s) => s.phase === 'playing' && s.rally.stage === 'race' && s.rally.me != null && !s.rally.c[s.rally.me][6];
 
-  return { mount, render, unmount, fast, turnText, myMove, focus: true, ghost: () => (S?.rally ? ghostAt(performance.now()) : null), laps: () => [...laps] };
+  return { mount, render, unmount, fast, turnText, myMove, focus: true, ghost: () => (S?.rally ? ghostAt(performance.now()) : null), laps: () => [...laps],
+    trace: { compareLaps, lapTimes, load: (s, t) => { S = s; traces = t; } } };
 })();

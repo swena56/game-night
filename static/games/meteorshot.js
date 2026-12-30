@@ -52,17 +52,25 @@ UI.meteorshot = (() => {
     const T = flightTime(s), hit = pos(s, T);
     const targetHit = targetAt(elapsedNow() + T);
     const miss = Math.hypot(hit[0] - targetHit[0], hit[1] - targetHit[1]);
-    const base = miss > 1.6 ? 0 : Math.max(1, 100 - Math.floor(miss * 22));   // (the server's rule: only through the ring, #972)
+    // the server's own walk along the path (along(): 90 steps, an asteroid stops it, a 🛡️ takes the first)
+    const rocks = field()[1]; let broke = null, spared = shieldOn && S?.shield ? null : -1;
+    for (let k = 1; k <= 90 && broke == null; k++) {
+      const q = pos(s, T * k / 90), at = rocks.findIndex((r, i) => i !== spared && Math.hypot(q[0] - r[0], q[1] - r[1], q[2] + r[2]) < 0.8);
+      if (at >= 0) { if (spared === null) spared = at; else broke = T * k / 90; }
+    }
+    const base = broke != null || miss > 1.6 ? 0 : Math.max(1, 100 - Math.floor(miss * 22));   // (the server's rule: only through the ring, #972)
     const me = S?.board?.find((b) => b.id === ctx?.me), streakBonus = base >= 80 ? Math.min(45, (me?.streak || 0) * 15) : 0;
     // without full aim help only the first part of the arc is drawn, and there's no estimate
     const full = S?.guide === 'full', shown = full ? T : T * 0.38;
     // #1702: the estimate counts a lucky ring's ×1.5 and the stars the arc would pass (20 each, 40 for them all), as the server does
     const [stars] = field(), STAR_PTS_EST = 20, STAR_CONST = 40, STAR_R_EST = 0.75;
     const left = stars.filter((_, i) => !taken(i));
-    const got = left.filter((st0) => { for (let k = 1; k <= 90; k++) { const q = pos(s, T * k / 90); if (Math.hypot(q[0] - st0[0], q[1] - st0[1], q[2] - -st0[2]) < STAR_R_EST) return true; } return false; }).length;
+    const got = left.filter((st0) => { for (let k = 1; k <= 90 && (broke == null || T * k / 90 < broke); k++) { const q = pos(s, T * k / 90); if (Math.hypot(q[0] - st0[0], q[1] - st0[1], q[2] - -st0[2]) < STAR_R_EST) return true; } return false; }).length;
     const starPts = got ? STAR_PTS_EST * got + (got === stars.length ? STAR_CONST : 0) : 0;
     const lucky = S?.twist === 'lucky' ? 1.5 : 1;
-    return { s, T, shown, full, hit, targetHit, points: Math.floor(base * (novaShot ? 1.5 : 1) * (S?.finale ? 2 : 1) * lucky) + streakBonus + starPts };
+    const verdict = broke != null ? 'rock' : miss <= 1.6 ? 'hit' : 'miss', near = broke != null ? pos(s, broke) : hit;
+    const says = verdict === 'rock' ? '🪨 Hits an asteroid' : verdict === 'hit' ? `✅ Through the ring, ${miss.toFixed(1)} from the centre` : `❌ Misses the ring by ${(miss - 1.6).toFixed(1)}`;
+    return { s, T, shown: broke != null && full ? broke : shown, full, hit, targetHit, miss, verdict, near, says, points: Math.floor(base * (novaShot ? 1.5 : 1) * (S?.finale ? 2 : 1) * lucky) + streakBonus + starPts };
   }
 
   function mount(main, side) {
@@ -237,6 +245,9 @@ UI.meteorshot = (() => {
     previewGeo.setAttribute('color', new T.BufferAttribute(pvCol, 3));
     const previewLine = new T.Line(previewGeo, new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8 }));
     previewLine.frustumCulled = false; scene.add(previewLine);
+    // the closest approach: from where the comet crosses to the ring's centre, green through it and red past it
+    const missGeo = new T.BufferGeometry(); missGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(6), 3));
+    const missLine = new T.Line(missGeo, new T.LineBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.9 })); missLine.frustumCulled = false; missLine.visible = false; scene.add(missLine);
     const landing = new T.Mesh(new T.SphereGeometry(0.14, 12, 8), new T.MeshBasicMaterial({ color: 0x53ddff })); scene.add(landing);
     const burst = new T.Mesh(new T.RingGeometry(0.3, 0.5, 32), new T.MeshBasicMaterial({ color: 0xffe08a, transparent: true, side: T.DoubleSide }));
     burst.visible = false; scene.add(burst);
@@ -330,11 +341,15 @@ UI.meteorshot = (() => {
       arrowGeo.attributes.position.needsUpdate = true;
       arrow.visible = !flight && !!ctx?.myTurn;
       previewLine.visible = arrow.visible; landing.visible = arrow.visible;
-      ghostTarget.visible = arrow.visible;
+      ghostTarget.visible = arrow.visible; missLine.visible = false;
       if (previewLine.visible) {
         const pv = preview(), arr = previewGeo.attributes.position.array;
         for (let i = 0; i < 48; i++) arr.set(pos(pv.s, pv.shown * i / 47), i * 3);
-        previewGeo.attributes.position.needsUpdate = true; landing.position.set(...pv.hit);
+        previewGeo.attributes.position.needsUpdate = true; landing.position.set(...pv.near);
+        const tint = { hit: 0x4ade80, miss: 0xff6b6b, rock: 0xffa94d }[pv.verdict];
+        landing.material.color.setHex(tint); landing.scale.setScalar(pv.verdict === 'hit' ? 1 : 1.5);
+        missLine.visible = pv.full && pv.verdict !== 'rock'; missLine.material.color.setHex(tint);
+        missGeo.attributes.position.array.set([...pv.near, ...pv.targetHit]); missGeo.attributes.position.needsUpdate = true;
         landing.visible = pv.full;   // #2173.9 where the ring will be when the comet gets there: always shown
         ghostTarget.material.opacity = pv.full ? 0.4 : 0.26;
         ghostTarget.position.set(...pv.targetHit); ghostTarget.rotation.z = ring.rotation.z;
@@ -497,7 +512,9 @@ UI.meteorshot = (() => {
         { const [gx, gy, gr] = P(pv.targetHit); g.strokeStyle = pv.full ? '#53ddff88' : '#53ddff55'; g.lineWidth = Math.max(1, gr * 0.06); g.setLineDash([4, 5]);
           g.beginPath(); g.arc(gx, gy, gr * 1.45, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }   // #2173.9 the ring on arrival
         if (pv.full) {
-        const q = P(pv.hit); g.fillStyle = '#53ddff'; g.beginPath(); g.arc(q[0], q[1], Math.max(4, q[2] * 0.14), 0, Math.PI * 2); g.fill();
+        const q = P(pv.near), ringAtHit = P(pv.targetHit), tint = { hit: '#4ade80', miss: '#ff6b6b', rock: '#ffa94d' }[pv.verdict];
+        if (pv.verdict !== 'rock') { g.strokeStyle = tint; g.lineWidth = 2; g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(ringAtHit[0], ringAtHit[1]); g.stroke(); }
+        g.fillStyle = tint; g.beginPath(); g.arc(q[0], q[1], Math.max(4, q[2] * 0.14), 0, Math.PI * 2); g.fill();
         }
       }
       const f = flight;
@@ -581,7 +598,7 @@ UI.meteorshot = (() => {
     const grav = S.gravity < 4 ? '🌕 Low-G' : S.gravity > 5.5 ? '🪨 Heavy-G' : '🪐 Standard-G';
     const mine = S.score != null;
     const pv = ctx?.myTurn && !flight && S.guide === 'full' ? preview() : null;
-    $('msHud').innerHTML = `${mine ? `<span>☄️ ${S.score}</span>` : ''}<span>${S.shootOff ? '⚔️ Shoot-off' : S.finale ? '🏁 FINALE ×2' : `Round ${Math.min(S.round, S.shotsMax)}/${S.shotsMax}`}</span><span>💨 ${wind}</span>${S.twist ? `<span>${S.twist === 'gale' ? '🌪️ GALE' : '🍀 LUCKY ×1.5'}</span>` : ''}<span>${grav}</span>${pv ? `<span>${novaShot ? '🌟' : '🎯'} Est. ${pv.points}${pv.points >= 80 ? ' 🔥' : ''}</span><span title="Seconds in the air before the ring's plane">⏱ ${pv.T.toFixed(1)} s</span>` : ''}`;
+    $('msHud').innerHTML = `${mine ? `<span>☄️ ${S.score}</span>` : ''}<span>${S.shootOff ? '⚔️ Shoot-off' : S.finale ? '🏁 FINALE ×2' : `Round ${Math.min(S.round, S.shotsMax)}/${S.shotsMax}`}</span><span>💨 ${wind}</span>${S.twist ? `<span>${S.twist === 'gale' ? '🌪️ GALE' : '🍀 LUCKY ×1.5'}</span>` : ''}<span>${grav}</span>${pv ? `<span>${novaShot ? '🌟' : '🎯'} Est. ${pv.points}${pv.points >= 80 ? ' 🔥' : ''}</span><span>${pv.says}</span><span title="Seconds in the air before the ring's plane">⏱ ${pv.T.toFixed(1)} s</span>` : ''}`;
     const turnName = S.board?.find((b) => b.id === ctx?.turn)?.name;
     const wait = $('msWait');
     wait.hidden = !!ctx?.myTurn || !!flight || !turnName;
@@ -662,6 +679,7 @@ UI.meteorshot = (() => {
 
   return {
     mount, render,
+    testPreview: (state, aim) => { S = state; clockSync = Date.now(); ringAt = state.target; Object.assign(aimOf, aim); shieldOn = !!aim.shield; return preview(); },
     unmount() { mount.off?.(); cancelAnimationFrame(frame); clearTimeout(pop.t); gl?.dispose(); flat?.dispose(); gl = flat = null; flight = null; seen = null; stage = null; novaShot = false; myLast = null; aimDrag = null; },
   };
 })();

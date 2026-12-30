@@ -33,6 +33,7 @@ class Mao(CardGame):
         "Miss a rule, or say something you didn't need to: draw a penalty card. The reason is announced.",
         "Down to one card? Always say \"Mao\".",
         "First to empty their hand wins.",
+        "🚨 Your penalties lists the ones you got, by reason. It never tells you a rule.",
     ]
     min_players, max_players = 2, 6
     badges = {**CardGame.badges, "clean": ("😇", "Clean sheet", "Win without a single penalty")}
@@ -88,6 +89,8 @@ class Mao(CardGame):
 
     def penalty(self, i, why, rule=None):
         self.pens[i] += 1
+        mine = self.__dict__.setdefault("own_pens", [{} for _ in range(self.n)])[i]
+        mine[why] = mine.get(why, 0) + 1
         self.draw(i)
         self.room.add_log(f"🚨 {self.nm(i)}: penalty card for {why}.", "power")
         # #665: a running list of penalty reasons, so the secret rules can be pieced together on a phone too
@@ -236,6 +239,14 @@ class Mao(CardGame):
             times = f" ×{c['n']}" if c["n"] > 1 else ""
             lines.append(f"{'🔎' if c['rule'] else '·'} {c['why']}{times}")
         return "\n\n🚨 Penalties seen (🔎 = a secret rule):\n" + "\n".join(lines)
+
+    def panels(self, p, i):
+        """Your own penalties, grouped. Only what you were already told: never the rules themselves."""
+        mine = getattr(self, "own_pens", [{} for _ in range(self.n)])[i] if i is not None else {}
+        if not mine:
+            return []
+        lines = [f"{why}: {n} time{'s' if n > 1 else ''}, {n} card{'s' if n > 1 else ''}" for why, n in sorted(mine.items(), key=lambda x: -x[1])]
+        return [{"title": "🚨 Your penalties", "lines": [*lines, f"In all: {sum(mine.values())} penalty card{'s' if sum(mine.values()) > 1 else ''}."]}]
 
     def table(self, p, i):
         info = [{"count": len(self.hands[k]), "tags": [f"🚨 {self.pens[k]}"] if self.pens[k] else []} for k in range(self.n)]

@@ -105,6 +105,7 @@ UI.midway = (() => {
         <div class="mw-watch" id="mwWatch" hidden></div>
         <div class="mw-count" id="mwCount" hidden></div>
         <div class="mw-pop" id="mwPop" hidden></div>
+        <div class="mw-demo" id="mwDemo" hidden><span id="mwDemoText" aria-live="polite"></span><button id="mwDemoSkip" class="btn small" type="button">✕ Skip</button></div>
         <div class="mw-done" id="mwDone" hidden><h3 id="mwDoneTitle"></h3><div id="mwStats" class="mw-stats" hidden></div><div id="mwStand"></div><div id="mwNextBooth" class="mw-next-booth" hidden></div><button id="mwReady" class="mw-ready" type="button" hidden>▶ Ready</button></div>
       </div>
       <div class="mw-ctl" id="mwCtl">
@@ -116,7 +117,10 @@ UI.midway = (() => {
         <button class="mw-token" id="mwToken" hidden title="Spend your ×2 token on the next throw (earned by a clean streak)">🎟️×2</button>
       </div>
       <div class="mw-basket-toast" id="mwBasketToast" role="status"></div>
-      <p id="mwHint" class="hint"></p></div>`;
+      <p id="mwHint" class="hint"></p>
+      <button id="mwShow" class="ghost-btn mw-show" type="button" hidden>❔ Show me a throw</button></div>`;
+    $('mwShow').onclick = () => (demo ? endDemo() : startDemo());
+    $('mwDemoSkip').onclick = () => endDemo();
     side.innerHTML = '<div class="panel"><div id="mwBalls" class="mw-balls mw-scoreboard-balls" hidden></div><h3 id="mwSideTitle">🎟 Tickets</h3><div id="mwRace" class="mw-race"></div><div id="mwPrizeShop" class="mw-prize-shop" hidden></div><h4 id="mwFeedTitle" class="mw-feed-title" hidden></h4><div id="mwFeed" class="mw-feed"></div></div>';
     $('mwCtl').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
@@ -203,6 +207,7 @@ UI.midway = (() => {
     $('mwReady').addEventListener('click', () => ctx.quiet(ctx.act('next')));   // #997
     stage.style.touchAction = 'none';
     stage.addEventListener('pointerdown', (e) => {
+      if (demo && !e.target.closest('button')) endDemo();   // a real touch takes over at once
       if (charge || swipe || e.button !== 0 || e.target.closest('button, .mw-done')) return;
       const basketball = V?.kind === 'hoops';
       if (basketball) pickUpBall(e);
@@ -299,6 +304,7 @@ UI.midway = (() => {
 
   let pausedFrame = 0, prevStreak = null, prevJackBy = null;
   function unmount() {
+    demo = null; removeEventListener('keydown', endDemo);
     cancelCharge?.();
     window.removeEventListener('blur', cancelCharge); cancelCharge = null;
     if (pageKeys) { window.removeEventListener('keydown', pageKeys); window.removeEventListener('keyup', pageKeys); pageKeys = null; }
@@ -379,8 +385,45 @@ UI.midway = (() => {
     return { set(l) { g.gain.setTargetAtTime(0.035 * l, A.currentTime, 0.8); }, stop() { try { src.stop(); } catch {} } };
   };
 
+  // ❔ the tutorial throw: the page moves the aim and the power by itself and the usual preview shows what each does.
+  // Nothing is sent, so it uses up no throw; a touch, a key or Skip ends it. Shown once a booth on this device.
+  let demo = null;
+  const HOW = { skee: 'Drag sideways to aim, pull back and hold to charge, let go to roll.', rings: 'Swipe up to toss.', cans: 'Swipe up to throw.', hoops: 'Tap a ball, then flick up to shoot.' };
+  const SHORT = { skee: 'Too soft: it stops short of the high rings.', rings: 'A short swipe drops on the near bottles.', cans: 'A short swipe goes in low.', hoops: 'Too soft: it drops short of the rim.' };
+  const RIGHT = { skee: 'More power climbs to the 50 ring.', rings: 'A longer swipe reaches the back rows.', cans: 'A longer swipe goes higher up the stack.', hoops: 'At the gold tick it reaches the rim.' };
+  const demoPower = () => { const m = V.geo.map; return clamp(V.kind === 'skee' ? (V.geo.cy - m[2]) / m[1] : V.kind === 'hoops' ? (V.geo.hoops[0][1] - m[2]) / m[1] : V.kind === 'rings' ? 0.75 : 0.6, 0.1, 1); };
+  const demoSeen = () => { try { return (localStorage.getItem('midway.shown') || '').split(','); } catch { return Object.keys(HOW); } };
+  const demoReady = () => !ctx?.readOnly && S?.phase === 'playing' && !S.paused && V?.me && (V.stage === 'count' || V.stage === 'play') && !V.booths[V.me]?.shots?.length && !pendingShots.length;
+  function startDemo() {
+    if (!demoReady() || swipe || charge) return;
+    demo = { t0: performance.now(), kind: V.kind, aim: 0, power: 0 };
+    addEventListener('keydown', endDemo);
+    try { localStorage.setItem('midway.shown', [...new Set([...demoSeen(), V.kind])].filter(Boolean).join(',')); } catch {}
+  }
+  function endDemo() {
+    if (!demo) return;
+    demo = null;
+    removeEventListener('keydown', endDemo);
+    if ($('mwDemo')) { $('mwDemo').hidden = true; meter(); }
+  }
+  function demoStep(now) {
+    const b = $('mwShow'); if (b) { b.hidden = !demo && !demoReady(); b.textContent = demo ? '✕ Stop showing' : '❔ Show me a throw'; }
+    if (!demo) { if (V && demoReady() && !demoSeen().includes(V.kind)) startDemo(); if (!demo) return; }
+    if (!demoReady() || demo.kind !== V.kind) return endDemo();
+    const t = (now - demo.t0) / 1700, best = demoPower(), ease = (x) => { const c = clamp(x, 0, 1); return c * c * (3 - 2 * c); }, move = motionOK() ? 2 : 1e6;
+    if (t >= 5) return endDemo();
+    const low = best * 0.45;
+    demo.power = t < 1 ? low * ease(t * move) : t < 2 ? low : low + (best - low) * ease((t - 2) * move);
+    demo.aim = t < 3 ? 0 : t < 4 ? 0.6 * ease((t - 3) * move) : 0.6 * (1 - ease((t - 4) * move));
+    const text = `👀 ${t < 1 ? HOW[V.kind] : t < 2 ? SHORT[V.kind] : t < 3 ? RIGHT[V.kind] : t < 4 ? 'Sideways moves where it lands.' : 'Your turn. This one didn’t count.'}`;
+    $('mwDemo').hidden = false;
+    if ($('mwDemoText').textContent !== text) $('mwDemoText').textContent = text;
+    if ($('mwPow')) $('mwPow').style.height = `${Math.round(demo.power * 100)}%`;
+  }
+
   function fire() {
     if (!canThrow()) return;
+    endDemo();
     lastThrow = performance.now();
     if (V.kind !== 'hoops') ctx.sfx?.('whoosh');
     ctx.buzz?.(12);
@@ -871,6 +914,7 @@ UI.midway = (() => {
   const spot = (a, p) => { const m = V.geo.map; return { x: a * m[0], y: p * m[1] + m[2] }; };
 
   function scene(now) {
+    demoStep(now);
     const b = watched();
     const fly = [], basketballs = [];
     const age = netStrike ? (now - netStrike.at) / 1000 : Infinity;
@@ -899,7 +943,7 @@ UI.midway = (() => {
     // accumulate a long history, so deduct just the unlanded scores.
     const pending = anims.filter(a => !a.hit);
     const shots = V.kind === 'rings' ? (b?.shots || []).filter(s => !pending.some(a => a.shot.id === s.id)) : [];
-    const preview = canThrow() || swipe ? { ...spot(aim, power), aim, spin: shotSpin, backspin: shotBackspin, mode: shotMode, startX: heldBall ? heldBallX : hoopHandX(aim) } : null;
+    const preview = demo ? { ...spot(demo.aim, demo.power), aim: demo.aim, spin: 0, backspin: 0, mode: '', startX: V.kind === 'hoops' ? hoopHandX(demo.aim) : 0 } : canThrow() || swipe ? { ...spot(aim, power), aim, spin: shotSpin, backspin: shotBackspin, mode: shotMode, startX: heldBall ? heldBallX : hoopHandX(aim) } : null;
     if (V.kind === 'hoops') {
       basketballs.push(...rackBalls.map((ball) => ({ ...ball, uid: ball.uid ??= ++ballUid })));
       if (heldBall) basketballs.push({ x: heldBallX, y: 1.17, z: hoopLaunchZ, spin: heldBall.spin ?? 0, uid: heldBall.uid ??= ++ballUid, held: true, money: moneyNext() });
@@ -1331,7 +1375,7 @@ UI.midway = (() => {
     window.Snd?.bed('mw.crowd', crowdBed).set(S.phase === 'playing' && !S.paused ? 1 : 0);
     // The clock is a DOM overlay. A fixed court with a sleeping rack can
     // keep its last frame while it ticks. Input, resize and fresh state wake it.
-    if (restingCourt && !heldBall && !swipe && !anims.length) return;
+    if (restingCourt && !heldBall && !swipe && !demo && !anims.length) return;
     const sc = scene(now);
     const balls = $('mwBalls');
     if (balls.hidden !== !hoopsClock) balls.hidden = !hoopsClock;
@@ -1355,7 +1399,7 @@ UI.midway = (() => {
     if (idle && !heldBall && now - lastDraw < 66) return;
     lastDraw = now;
     (gl || flat)?.draw(now, sc, idle);
-    restingCourt = !!(gl || flat) && hoopsClock && idle && !heldBall && !sc.hot && !sc.boardHit && !sc.rimBounce &&
+    restingCourt = !!(gl || flat) && hoopsClock && idle && !demo && !heldBall && !sc.hot && !sc.boardHit && !sc.rimBounce &&
       rackBalls.every(ball => ball.sleeping);
   }
 

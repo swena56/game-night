@@ -227,6 +227,7 @@ class Rally(Game):
         "hit a ramp at speed or you'll fall short.",
         "Bump rivals sideways. First across the line after the last lap wins.",
         "💥 Elimination (a lobby setting): each time the leader crosses the line, whoever is last is out. The last one flying wins.",
+        "📈 The lap trace draws your line and shows where you gained or lost time against your best other lap.",
     ]
     name = "Hover Rally"
     icon = "🏎️"

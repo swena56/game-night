@@ -37,6 +37,7 @@ class President(CardGame):
         "Go out first to be 👑 President, last is 🪣 Scum. Next hand the Scum hands over their two best cards and gets two back.",
         "Points each hand (President most). After the last hand, most points wins.",
         "💣 Fours clear (a setting): four of a kind beats anything and clears the pile.",
+        "🔁 The exchange panel says who gives what to whom, and picking cards to give back shows what they leave you.",
     ]
     min_players, max_players = 3, 6
     badges = {**CardGame.badges, "coup": ("✊", "Revolution", "Go from Scum to President in one hand"),
@@ -296,6 +297,39 @@ class President(CardGame):
 
     def final_scores(self):
         return {pid: self.scores[k] for k, pid in enumerate(self.seats)}
+
+    def panels(self, p, i):
+        """The exchange: who gives whom what, by finishing order. Cards are named only to the two who saw them."""
+        names, rows = titles(self.n), []
+        if self.stage == "score" and self.ranks is not None and self.hand_no < self.s["hands"]:
+            order = sorted(range(self.n), key=lambda k: self.ranks[k])
+            pairs = [(order[0], order[-1], 2)] + ([(order[1], order[-2], 1)] if self.n >= 4 else [])
+            for top, low, k in pairs:
+                rows.append(f"{names[self.ranks[low]]} {self.nm(low)} gives {k} best to {names[self.ranks[top]]} {self.nm(top)}, who picks {k} to give back.")
+            return [{"title": "🔁 Next exchange", "lines": rows, "open": True}]
+        if self.stage != "swap" or i is None:
+            return []
+        pair = next((x for x in self.swaps if i in x[:2]), None)
+        if not pair:
+            return [{"title": "🔁 The exchange", "lines": ["You finished in the middle: you keep your hand as dealt."]}]
+        top, low, k = pair
+        if i == top:
+            rows = [f"You finished {self.ranks[top] + 1} of {self.n}, so {self.nm(low)} gave you their best: {show(self.got.get(top, []))}.",
+                    f"Your {len(self.hands[i])} cards now: {self.shape(self.hands[i])}.",
+                    "Pick cards to give back and the button's note says what they leave you."]
+        else:
+            rows = [f"You finished {self.ranks[low] + 1} of {self.n}, so {self.nm(top)} took your best: {show(self.got.get(top, []))}.",
+                    f"Your {len(self.hands[i])} cards now: {self.shape(self.hands[i])}. {k} more to come from {self.nm(top)}."]
+        return [{"title": "🔁 The exchange", "lines": rows, "open": True}]
+
+    def shape(self, hand):
+        """A hand's strength in words: its top cards, and the fewest plays that would empty it."""
+        count = {}
+        for c in hand:
+            count[rank(c)] = count.get(rank(c), 0) + 1
+        tops = [f"{count[r]} {rname(r, count[r])}" for r in "2AK" if r in count]
+        sets = sum(1 for v in count.values() if v > 1)
+        return (", ".join(tops) if tops else "no king or better") + f"; {sets} set{'s' if sets != 1 else ''}; {len(count)} plays to empty it"
 
     def table(self, p, i):
         names = titles(self.n)

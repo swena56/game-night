@@ -40,6 +40,7 @@ class Speed(Game):
         "Tap a card in your hand to play it onto a centre pile one rank above or below the top card (suits don't matter; K and A wrap round). If it fits both piles, tap the pile you want.",
         "Your hand refills to 5 from your stock. When nobody can play, fresh cards flip onto both piles.",
         "Empty your hand and stock first to win the round.",
+        "🪞 Face to face suits two phones laid top to top: bigger piles, the piles in the same place on both, and your rival's side turned to face them.",
         "With 👯 Pairs on, a card of the same rank fits as well (a 7 on a 7).",
         "With 🔥 Streak on, play 3 cards in a row without your rival playing in between and you shed a bonus card from your stock.",
     ]
@@ -290,7 +291,7 @@ class Speed(Game):
             "run": list(self.streak),
             "seats": self.seats,
             "hand": self.hand[me] if i is not None else [],
-            "stock": [len(s) for s in self.stock],
+            "stock": [len(s) for s in self.stock], "stockFull": STOCK,
             "hands": [len(h) for h in self.hand],
             "side": [len(s) for s in self.side],
             "piles": [pile[-1] for pile in self.piles],

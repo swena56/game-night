@@ -285,6 +285,7 @@ class Stones(Game):
         "Scoring is real curling's: after the end's last stone, only the player with the stone nearest the button scores — one point for each of their stones in the house closer than anyone else's best. The gold ring measures it.",
         "🔥 One stone each end is a hot stone: if it counts, it scores double. Knock rivals out of the house; stones over the sides or the back line are out.",
         "Most points after the last end wins. The last stone of an end (the hammer) moves round the table.",
+        "🎞️ After each end, every stone is played back with the distances measured to the button.",
     ]
     name = "Ice Stones"
     icon = "🥌"
@@ -395,6 +396,7 @@ class Stones(Game):
             self.order = [i for i in here for _ in range(k)]
         self.stamina = {i: STAMINA for i in here}
         self.thrown = 0
+        self.end_paths = []                         # this end's throws, for the replay after it
         self.stones = []                            # {"o": seat, "x", "y", "hot", "id"}
         self.hot = self.rng.randrange(len(self.order)) if self.order and self.mode() == "match" else -1
         self.sid = 0
@@ -427,6 +429,7 @@ class Stones(Game):
             self.layout_for = i               # a new player's go: their own fresh sheet
             if self.thrown:
                 self.reset_layout()
+                self.end_paths = []
         r.begin_turn(self.seats[i])
         clock = self.s.get("clock", 0)
         if clock in (20, 40) and not r.settings.get("timer"):
@@ -611,7 +614,23 @@ class Stones(Game):
         self.shot = {"id": L["id"], "by": i, "hot": hot, "before": before, "after": self.stones,
                      "new": L["new"], "tracks": [{"k": k, **tr} for k, tr in tracks.items()], "hits": list(L["sl"].hits),
                      "aim": L["aim"], "curl": L["curl"], "sweep": sweep, "frames": frames, "swept": round(L["sl"].swept * DT, 1)}
+        self.note_paths(i, hot, before, tracks)
         self.next_turn(LAG + 0.6, now)
+
+    def note_paths(self, i, hot, before, tracks):
+        """Keep this throw's paths (thinned) for the end replay: what each stone did, as the server slid it."""
+        ids = [s["id"] for s in before]
+        kept = {s["id"] for s in self.stones}
+        paths = []
+        for k, tr in tracks.items():
+            new = k >= len(before)
+            f = tr["f"]
+            paths.append({"o": i if new else before[k]["o"], "hot": bool(hot if new else before[k].get("hot")), "new": new,
+                          "f": f[::4] + ([f[-1]] if (len(f) - 1) % 4 else []),
+                          "end": "short" if tr.get("short") else "out" if tr.get("out") else "in"})
+        # 🛡️ a guard takeout that was put back: the throw stands as a path, but the sheet went back to how it was
+        undone = any(not p["new"] and p["end"] == "out" and ids[k] in kept for k, p in zip(tracks, paths))
+        self.end_paths = [*getattr(self, "end_paths", []), {"by": i, "hot": bool(hot), "back": undone, "paths": paths}]
 
     def after_throw(self, i, L, before, landed):
         """#2171: the free guard zone, the guard bonus, and the scoring of the challenge modes."""
@@ -649,6 +668,13 @@ class Stones(Game):
     # -- ends
 
     def end_end(self, wait, now=None):
+        self.score_end(wait, now)
+        m = getattr(self, "end_measure", None) or {}
+        self.end_replay = {"end": self.end_no, "throws": getattr(self, "end_paths", []), "side": m.get("side"), "ring": m.get("ring"),
+                           "stones": [{"o": s["o"], "x": round(s["x"], 3), "y": round(s["y"], 3), "hot": bool(s.get("hot")),
+                                       "d": m.get("d", {}).get(str(s["id"])), "counts": s["id"] in self.end_counted} for s in self.stones]}
+
+    def score_end(self, wait, now=None):
         r = self.room
         now = time.time() if now is None else now
         m = self.mode()
@@ -829,6 +855,7 @@ class Stones(Game):
             "stones": self.stones, "shot": self.live_shot() if live else self.shot, "points": self.points, "endsLog": self.ends_log,
             "order": self.order, "thrown": self.thrown, "hot": self.hot, "next": nxt,
             "between": self.between, "counted": getattr(self, "end_counted", []) if self.between else [],
+            "endReplay": getattr(self, "end_replay", None) if self.between or self.room.phase != "playing" else None,
             "sliding": live["by"] if live else None, "extra": self.extra if self.end_no > self.s.get("ends", 4) else 0,
             "count": measure(self.stones), "endMeasure": getattr(self, "end_measure", None) if self.between else None,
             "phys": {"fric": FRICTION, "curl": CURL, "vc": V_CURL, "sweep": SWEEP, "from": SWEEP_FROM, "dt": DT, "fk": fk, "ck": ck,

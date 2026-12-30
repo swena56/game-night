@@ -21,3 +21,10 @@ body.focus .sm-stage { height: max(220px, calc(var(--room) - 155px)); }
 .sm-ko { font-size: 12px; opacity: .8; margin-right: 6px; }
 /* #1353 timed powers on the stage */
 .sm-pill { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); background: #0b1020cc; color: #fff; padding: .2rem .6rem; border-radius: 999px; font-weight: 700; font-size: .9rem; pointer-events: none; white-space: nowrap; z-index: 3; }
+
+/* 🧪 the last bump, over the ring */
+.sm-bump { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: #0b0818d9; padding: 8px; }
+.sm-bump[hidden] { display: none; }
+.sm .sm-bump canvas, .sm-stage .sm-bump canvas, .sm-bump canvas { position: static; width: min(300px, 80%); height: auto; flex: 0 1 auto; min-height: 0; object-fit: contain; }
+.sm-bump .btn { flex: none; pointer-events: auto; }
+.sm-bump p { margin: 0; text-align: center; font-size: 13px; color: #fff; }

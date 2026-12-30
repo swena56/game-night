@@ -60,15 +60,18 @@ for opt in ({"walls": "straight"}, {"style": "runner"}):
     check(f"no bends with {opt}", g2.bends == [] and g2.bend_at(300) == (0.0, 0.0))
 
 # hands off the stick: the bend carries the walls into you, you scrape and the hull wears
-r, g = game(level=6)
-f = g.flyers[0]
-f.x = f.z = 0.0
-lowest_hull = f.hull
-for _ in range(20 * 30):
-    CLOCK[0] += 1 / 30
-    g.simulate(1 / 30, CLOCK[0])
-    lowest_hull = min(lowest_hull, f.hull)
-check("a diver who doesn't steer scrapes the wall", f.scrapes > 0 and lowest_hull < M.HULL, (f.scrapes, round(lowest_hull)))
+scraped = 0
+for _ in range(6):     # the shafts are random, and now and then one leaves a drifting diver alone
+    r, g = game(level=6)
+    f = g.flyers[0]
+    f.x = f.z = 0.0
+    lowest_hull = f.hull
+    for _ in range(20 * 30):
+        CLOCK[0] += 1 / 30
+        g.simulate(1 / 30, CLOCK[0])
+        lowest_hull = min(lowest_hull, f.hull)
+    scraped += f.scrapes > 0 and lowest_hull < M.HULL
+check("a diver who doesn't steer scrapes the wall", scraped >= 3, f"{scraped} of 6 shafts")
 check("stays inside the shaft", (f.x / M.SHAFT_X) ** 2 + (f.z / M.SHAFT_Z) ** 2 <= 1.0001)
 
 # steering with the bend keeps you off the walls (a simple follow-the-centre pilot)

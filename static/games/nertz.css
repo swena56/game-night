@@ -1,2 +1,8 @@
 
 .nz-near-empty { outline: 3px solid #ffd166; border-radius: 8px; padding: 4px; }
+/* the newest card played to the middle, in words and in the player's colour */
+.nz-last { width: fit-content; margin: 4px auto 0; padding: 3px 10px; border-radius: 999px; font-size: 15px; font-weight: 700; color: #fff;
+  background: rgba(0, 0, 0, .45); border: 2px solid var(--pc, #888); pointer-events: none; }
+.nz-last.new { animation: nzLast .5s ease-out; }
+@keyframes nzLast { from { transform: scale(1.18); background: var(--pc, #888); } }
+@media (prefers-reduced-motion: reduce) { .nz-last.new { animation: none; } }

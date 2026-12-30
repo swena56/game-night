@@ -32,6 +32,7 @@ class Bezique(TrickGame):
         "When the stock is gone: take melds back, follow suit and win if you can, trump if you can't.",
         "Aces and tens taken score 10 each, the last trick 10. First to the target wins.",
         "An option: trump a plain ace or ten with a low trump (7, 8 or 9) for a bonus 10.",
+        "🎴 Melds this hand follows every meld: its points, and which of its cards were played or went back to a hand.",
     ]
     min_players, max_players = 2, 2
     order = "789JQKTA"
@@ -62,6 +63,7 @@ class Bezique(TrickGame):
         self.turned = cards[16]
         self.trump = suit(self.turned)
         self.stock = cards[17:] + [self.turned]
+        self.meld_log = []            # every meld of this hand, holding the same card entries as `laid`
         self.laid = [[], []]          # melded cards: {"card", "kinds"}
         self.sevens = [0, 0]
         self.phase = 1
@@ -92,7 +94,9 @@ class Bezique(TrickGame):
 
     def take_card(self, i, key):
         if key.startswith("t"):
-            return self.laid[i].pop(int(key[1:]))["card"]
+            e = self.laid[i].pop(int(key[1:]))
+            e["gone"] = sum(self.tricks) + 1      # the trick it was played to
+            return e["card"]
         self.hands[i].remove(key)
         return key
 
@@ -151,6 +155,8 @@ class Bezique(TrickGame):
         if not self.stock:
             self.phase = 2
             for k in (0, 1):
+                for e in self.laid[k]:
+                    e["back"] = True
                 self.hands[k] += [e["card"] for e in self.laid[k]]
                 self.laid[k] = []
             self.moment("📭 The stock is gone: the last eight tricks. Follow suit and win if you can!", "cool", "whoosh")
@@ -219,6 +225,9 @@ class Bezique(TrickGame):
             self.hands[i].remove(c)
             self.laid[i].append({"card": c, "kinds": {fam}})
         self.score[i] += pts
+        used = [self.laid[i][x] for x in tab] + self.laid[i][len(self.laid[i]) - len(hand):]
+        self.__dict__.setdefault("meld_log", []).append({"seat": i, "kind": kind, "pts": pts, "trick": sum(self.tricks), "cards": used,
+                                                         "held": len(tab)})
         cards = hand + [self.laid[i][x]["card"] for x in tab]
         what = f"four {rname(rank(cards[0]))}" if kind == "four" else KIND_NAME[kind]
         self.room.add_log(f"🎴 {self.nm(i)} declares {what}: {show(cards)} +{pts}.", "power")
@@ -378,6 +387,20 @@ class Bezique(TrickGame):
 
     def final_scores(self):
         return {pid: self.score[k] for k, pid in enumerate(self.seats)}
+
+    def panels(self, p, i):
+        """Every meld of this hand and where its cards are now. Melded cards lie face up, so all of it is public."""
+        lines = []
+        for m in reversed(getattr(self, "meld_log", [])):
+            cards = m["cards"]
+            what = f"four {rname(rank(cards[0]['card']))}" if m["kind"] == "four" else KIND_NAME[m["kind"]]
+            gone = [f"{pretty(e['card'])} played to trick {e['gone']}" for e in cards if e.get("gone")]
+            here = [e["card"] for e in cards if not e.get("gone") and not e.get("back")]
+            back = [e["card"] for e in cards if e.get("back") and not e.get("gone")]
+            where = ([f"{show(here)} on the table, playable any time"] if here else []) + gone + ([f"{show(back)} back in hand when the stock ran out"] if back else [])
+            lines.append(f"After trick {m['trick']}, {self.nm(m['seat'])}: {what} {show([e['card'] for e in cards])} +{m['pts']}"
+                         + (f" ({m['held']} already on the table)" if m["held"] else "") + ". Now: " + "; ".join(where) + ".")
+        return [{"title": "🎴 Melds this hand", "lines": lines}]
 
     def table(self, p, i):
         info = [{"count": len(self.hands[k]), "show": [e["card"] for e in self.laid[k]] if k != i else [],

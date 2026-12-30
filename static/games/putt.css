@@ -2,7 +2,7 @@
    the theme tokens live in static/style.css, which always loads first. */
 /* putt party */
 .pp { max-width: 640px; margin: 0 auto; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
-.pp-hud { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.pp-hud { flex-wrap: wrap; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
 .pp-drill { margin-bottom: 8px; }
 .pp-drill p { margin: 4px 0; }
 .pp-drill [role="status"] { min-height: 1.3em; color: var(--muted); }

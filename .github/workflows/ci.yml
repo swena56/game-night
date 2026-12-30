@@ -35,6 +35,9 @@ jobs:
           python3 tests/bridge_bid_grid.py
           python3 tests/fivehundred_bid_grid.py
           python3 tests/group_ideas_settings.py
+          python3 tests/card_panels.py
+          python3 tests/card_aids.py
+          python3 tests/action_looks.py
       - name: Run Node unit tests
         run: |
           npm ci --prefix tests --ignore-scripts

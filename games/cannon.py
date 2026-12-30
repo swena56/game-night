@@ -284,6 +284,7 @@ class Cannon(Game):
         "🌊 Sudden death (an option, on by default): after four turns each, the sea (or 🌋 lava) rises every turn. Get to high ground!",
         "🔥 Last stand (an option, on by default): the first time a cannon drops to 30 ❤️ or less in a round, it is handed a free Big Bang.",
         "Last cannon standing wins the round; most rounds wins. ⚡ All at once (an option): everyone aims in secret and the shells fly together.",
+        "With the full aim guide, the preview follows bounces, splits, drills and air strikes, with a ring as big as each blast.",
     ]
     name = "Cannon Hills"
     icon = "💥"

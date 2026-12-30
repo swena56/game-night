@@ -38,6 +38,7 @@ class Skat(TrickGame):
         "The declarer needs 61 of the 120 card points (A 11, 10 10, K 4, Q 3, J 2). The skat counts for them.",
         "Win: + the game's value. Lose or overbid: − twice that. Highest after all deals wins.",
         "An option: after a lost game the next deal is a Bock deal and every score in it counts double.",
+        "🍺 Game values (with hints on) works out what each game is worth with your cards.",
     ]
     min_players, max_players = 3, 3
     badges = {**TrickGame.badges, "grand": ("🍺", "Grand", "Win a grand")}
@@ -390,6 +391,23 @@ class Skat(TrickGame):
 
     def final_scores(self):
         return {pid: self.score[k] for k, pid in enumerate(self.seats)}
+
+    def panels(self, p, i):
+        """What each game is worth with your cards, step by step: base × (matadors + game + hand)."""
+        if i is None or self.stage not in ("bid", "skat", "discard", "name") or (self.stage != "bid" and i != self.declarer):
+            return []
+        held, open_ = self.hands[i] + self.put_away, self.stage in ("bid", "skat")
+        lines = []
+        for g in sorted("CSHDG", key=lambda g: -self.value(g, held, self.hand_game)):
+            m = self.matadors(held, g)
+            v = self.value(g, held, self.hand_game)
+            text = f"{GAME_NAME[g]}: {BASE[g]} × ({'with' if JACKS[0] in held else 'without'} {m} + game 1{' + hand 1' if self.hand_game else ''}) = {v}"
+            if open_:
+                text += f", or {self.value(g, held, True)} as a hand game"
+            lines.append(text + (f" · under the bid of {self.bid}" if self.bid and v < self.bid else ""))
+        lines.append(f"Null: {self.value('N', [], self.hand_game)}" + (f", or {self.value('N', [], True)} as a hand game" if open_ else "") + ", whatever your jacks.")
+        lines.append(("The skat can change your run of matadors, up or down. " if open_ else "") + "Schneider (90) and schwarz (every trick) add 1 each.")
+        return [{"title": "🍺 Game values", "hint": True, "lines": lines}]
 
     def table(self, p, i):
         info = []

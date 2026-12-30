@@ -29,6 +29,7 @@ class Nertz(CardGame):
         "Your four work piles build down in alternating colours; an empty one takes any card.",
         "Stuck? Flip three from your stock onto your waste pile and play its top card.",
         "The round stops when someone empties their Nertz pile. +1 per card of yours in the middle, −2 per card left in your Nertz pile.",
+        "The newest card in the middle is named for everyone, so you can follow a busy table.",
     ]
     min_players, max_players = 2, 6
     replayable = False
@@ -150,7 +151,7 @@ class Nertz(CardGame):
             else:
                 self.found[f].append((c, i))
             self.played[i] += 1
-            self.last = {"seat": i, "card": c}
+            self.last = {"seat": i, "card": c, "n": sum(self.played)}
         else:
             k = int(dst[1])
             if not self.fits_work(i, c, k, src):
@@ -292,6 +293,8 @@ class Nertz(CardGame):
              "scores": {"title": "Points", "rows": [{"seat": k, "value": self.scores[k], "sub": f"{self.gains[k]:+} last round" if hasattr(self, 'gains') else ""}
                                                     for k in sorted(range(self.n), key=lambda k: -self.scores[k])],
                         "hint": f"Game to {self.s['target']}. +1 per card in the middle, −2 per Nertz card left."}}
+        if self.stage == "play" and getattr(self, "last", None):
+            t["lastMove"] = {**self.last, "text": f"{'You' if self.last['seat'] == i else self.nm(self.last['seat'])} played {pretty(self.last['card'])}"}
         t["roundRecap"] = getattr(self, "round_recap", None)
         if self.stage == "play":
             left = max(0, int(self.ends - time.time()))

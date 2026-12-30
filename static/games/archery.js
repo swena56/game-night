@@ -66,7 +66,8 @@ UI.archery = (() => {
       </div>
       <p id="arLast" class="ar-last" role="status"></p>
       <p id="arHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel ar-darts-scorecard"><div id="arMode" class="hint left"></div><h3>Scoreboard</h3><div id="arCard" class="ar-card"></div><div id="arExtras" class="ar-extras"></div></div>';
+    side.innerHTML = '<div class="panel ar-darts-scorecard"><div id="arMode" class="hint left"></div><h3>Scoreboard</h3><div id="arCard" class="ar-card"></div><div id="arExtras" class="ar-extras"></div><details id="arHist" class="ar-hist" hidden><summary>📜 Shot history</summary><div id="arHistList"></div></details></div>';
+    $('arHist').ontoggle = () => { if ($('arHist').open) history(); };
     const stage = $('arStage');
     Kit.fit(stage);  // landscape: the range takes the window's height
     $('arCtl').addEventListener('click', (e) => {
@@ -340,6 +341,24 @@ UI.archery = (() => {
     $('arWindArrow').style.transform = `rotate(${(-Math.atan2(v.wind[1], v.wind[0]) * 180 / Math.PI).toFixed(0)}deg)`;
     $('arWind').classList.toggle('ar-strong', v.kmh >= 18);
     controls(); renderCard(); renderDone(); hint();
+    $('arHist').hidden = !v.history?.length;
+    if ($('arHist').open) history();
+  }
+
+  // 📜 each arrow: where it was aimed, what the wind did to it, what the target was doing, and what it scored. The
+  // newest is left out while it is still in the air on this page.
+  function history() {
+    const v = V(), box = $('arHistList'); if (!box || !v) return;
+    const flying = new Set(queue.map((q) => q.id)); if (busy() && v.shot) flying.add(v.shot.id);
+    const cm = (n, a, b) => (Math.abs(n) < 0.005 ? '' : `${Math.round(Math.abs(n) * 100)} cm ${n > 0 ? a : b}`);
+    const spot = (x, y) => [cm(x, '→', '←'), cm(y, '↑', '↓')].filter(Boolean).join(' ') || 'dead centre';
+    box.replaceChildren(...[...(v.history || [])].reverse().filter((s) => !flying.has(s.id)).map((s) => {
+      const p = ctx.el('p', 'ar-shot'), who = ctx.el('b', '', nameOf(s.o)); who.style.color = colorOf(s.o);
+      p.append(who, ` · ${s.so ? 'shoot-off' : `end ${s.end}`} · ${s.dist} m · `, ctx.el('b', '', s.so ? `${Math.round(Math.hypot(s.x, s.y) * 100)} cm out` : `${s.x10 ? '✖ 10' : s.ring || 'miss'} · +${s.pts}`));
+      p.append(ctx.el('small', '', `Aimed ${spot(s.ax, s.ay)}. The wind (${s.kmh} km/h${s.breath ? ', steady 🧘' : ''}) carried it ${spot(s.x - s.ax, s.y - s.ay).replace('dead centre', 'nowhere')}, so it landed ${spot(s.x, s.y)}.`
+        + (s.swing != null ? ` The target had swung ${cm(s.swing, '→', '←') || 'to the middle'}.` : '') + (s.fire ? ' 🔥 Fire arrow.' : '') + (s.prize ? ` 🎈 Prize +${s.prize}.` : '')));
+      return p;
+    }));
   }
 
   // #1446 the wind's up/down part: a lift raises the arrow, a downdraught drops it

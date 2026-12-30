@@ -156,6 +156,7 @@ class Rummy(Game):
         "Empty your hand to end it. Everyone else scores what they hold: 2–9 = 5, 10–K = 10, A = 15, joker = 25.",
         "Lowest total after the last hand wins.",
         "With 🙋 May I? on, before the next player draws you can buy the top discard out of turn; you take a penalty card from the deck with it (3 buys a hand).",
+        "➕ Once your contract is down, You can lay off (with hints on) lists the cards that fit the melds on the table.",
     ]
     name = "Contract Rummy"
     icon = "🀄"
@@ -404,6 +405,30 @@ class Rummy(Game):
         found = find_contract(self.hands[i], self.k, self.m)
         return {"groups": [{"kind": k, "cards": cs} for k, cs in found] if found else None}
 
+    def layoffs(self, i):
+        """➕ What this hand could add to each meld, in an order that works. Only once the contract is down."""
+        if i is None or not self.down[i] or self.room.phase != "playing":
+            return []
+        out = []
+        for idx, m in enumerate(self.melds):
+            left = [c for c in sorted(self.hands[i], key=self.sort_key) if not is_joker(c)]
+            jokers = [c for c in self.hands[i] if is_joker(c)]
+            cards, steps = list(m["cards"]), []
+            while True:
+                add = next(([c] for c in left if valid(m["kind"], cards + [c])), None)
+                if add is None and jokers and m["kind"] == "run":   # a joker that bridges to a real card
+                    add = next(([jokers[0], c] for c in left if valid("run", cards + [jokers[0], c])), None)
+                if add is None:
+                    break
+                for c in add:
+                    (jokers if is_joker(c) else left).remove(c)
+                cards = (run_order(cards + add) if m["kind"] == "run" else cards + add)
+                steps.append(add)
+            wild = bool(jokers) and valid(m["kind"], m["cards"] + [jokers[0]])
+            if steps or wild:
+                out.append({"meld": idx, "steps": steps, "joker": jokers[0] if wild else None})
+        return out
+
     def on_timeout(self):
         r = self.room
         i = self.seats.index(r.turn)
@@ -438,6 +463,7 @@ class Rummy(Game):
             "deck": len(self.deck), "melds": self.melds, "down": self.down, "scores": self.scores,
             "handNo": self.hand_no, "hands": self.s["hands"], "contract": [self.k, self.m],
             "contractText": contract_text(self.k, self.m), "drawn": self.drawn and mine, "last": self.last_hand,
+            "layoffs": self.layoffs(i) if self.room.hints_ok() else [],
             "recap": getattr(self, "recap", None), "mayi": bool(self.s.get("mayi")),
             "canBuy": bool(i is not None and self.can_buy(i)), "buysLeft": 3 - getattr(self, "buys", [0] * len(self.seats))[i] if i is not None else 0,
         }}

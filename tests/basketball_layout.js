@@ -23,6 +23,7 @@ const { chromium } = require('playwright-core');
     await page.locator('#name').fill('Hoops test');
     await page.evaluate(() => startSolo('basketball'));
     await page.waitForFunction(() => S?.basketball?.stage === 'play' && window.courtFrames > 0);
+    if (await page.locator('#mwDemoSkip').isVisible()) await page.locator('#mwDemoSkip').click();   // the first-visit demo throw
     const box = selector => page.locator(selector).boundingBox();
     const stage = await box('#mwStage');
     const score = await box('.mw-display');
@@ -38,6 +39,15 @@ const { chromium } = require('playwright-core');
     await page.waitForFunction(clock => document.querySelector('#mwClock').dataset.led !== clock, before.clock);
     const idleFrames = await page.evaluate(() => window.courtFrames);
     assert(idleFrames - before.frames <= 1, 'clock can tick without repainting the resting court');
+
+    // the demo throw wakes a resting court, and lets it rest again
+    await page.locator('#mwShow').click();
+    await page.waitForFunction(frames => window.courtFrames > frames + 5, idleFrames);
+    await page.locator('#mwDemoSkip').click();
+    await page.waitForTimeout(400);
+    const rested = await page.evaluate(() => window.courtFrames);
+    await page.waitForTimeout(1200);
+    assert(await page.evaluate(() => window.courtFrames) - rested <= 1, 'the court rests again after the demo');
 
     const x = phone.x + phone.width / 2, y = phone.y + phone.height * .83;
     await page.mouse.move(x, y);

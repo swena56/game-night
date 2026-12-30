@@ -1,4 +1,5 @@
 UI.lantern = (() => {
+  let reportOpen = false;
   let S, ctx, lit = false, seenRound = null, playing = [], wasWaiting = null;
   const GOODS = { 1: ['🥚', 'Eggs'], 2: ['🍋', 'Lemons'], 3: ['🧄', 'Garlic'], 4: ['🍯', 'Honey'], 5: ['🧶', 'Yarn'], 6: ['🫖', 'Teapot'], 7: ['🪁', 'Kite'],
     8: ['🏺', 'Vase'], 9: ['🪔', 'Oil lamp'], 10: ['🧭', 'Compass'], 11: ['🪞', 'Mirror'], 12: ['💍', 'Ring'], 13: ['👑', 'Crown'],
@@ -208,8 +209,18 @@ UI.lantern = (() => {
     const text = ctx.el('p', 'lm-outcome' + (fresh ? ' wait' : ''), x.text);
     box.append(lots, row, text);
     if (x.items) text.append(ctx.el('small', 'lm-items', ` (${x.items.join(' · ')})`));
+    // how each bid did against the winning and the clashing ones; it opens up once every bid has turned over
+    const report = ctx.el('details', 'lm-report');
+    report.append(ctx.el('summary', '', '📊 How each bid did'));
+    for (const [pid, b, why] of x.report || []) {
+      const p = ctx.player(pid), li = ctx.el('p', pid === S.me.id ? 'me' : '');
+      const who = ctx.el('b', '', `${p?.name ?? '?'} ${b}`); who.style.color = p?.color ?? 'inherit';
+      li.append(who, `: ${why}.`); report.append(li);
+    }
+    report.open = reportOpen; report.ontoggle = () => { reportOpen = report.open; };
     const done = () => {
       text.classList.remove('wait');
+      if (x.report?.length && !report.isConnected) box.append(report);
       if (fresh) {
         const winTag = tags.find((t) => t.classList.contains('win'));
         if (x.winner === S.me.id) { ctx.sfx('fanfare'); if (x.bids[S.me.id][1]) Kit.callout('🏮 DOUBLED!', 'gold'); }

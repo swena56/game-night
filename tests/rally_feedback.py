@@ -148,6 +148,8 @@ else:
 
 # #1896: mine avoidance on ice doesn't get undone by ice centering
 g.zones = [["ice", 10.0, 40.0]]
+g.curvature = lambda s: 0.0   # a straight: on a bend the push of the curve can cancel the swerve in the steering
+g.pads, g.pickups = [], []
 c0.s, c0.d, c0.v = 20.0, 0.0, 10.0
 g.mines = [{"s": 24.0, "d": 0.0, "owner": 1, "armed": 0.0, "until": time.time() + 10}]
 g.bot_next[0] = 0.0

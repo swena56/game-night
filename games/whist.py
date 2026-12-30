@@ -22,6 +22,7 @@ class Whist(TrickGame):
         "Each trick your team takes over six scores 1 point.",
         "👑 Honours: a partnership holding three of the four top trumps (A K Q J) between them scores 1 extra point, all four scores 2, counted after the tricks.",
         "First team to the target wins.",
+        "🎩 After each hand, a trick-by-trick review shows who won what and with which card.",
     ]
     min_players, max_players = 4, 4
     teams = True
@@ -54,6 +55,7 @@ class Whist(TrickGame):
         got = [self.tricks[0] + self.tricks[2], self.tricks[1] + self.tricks[3]]
         w = 0 if got[0] > got[1] else 1
         pts = got[w] - 6
+        self.set_review("🎩 Last hand, trick by trick", self.trick_lines())
         self.team_score[w] += pts
         self.hand_recap = {"tricks": got, "trickPoints": [pts if side == w else 0 for side in (0, 1)],
                            "honours": [0, 0], "honoursStatus": "pending"}
@@ -81,6 +83,17 @@ class Whist(TrickGame):
                     return self.finish_side(t, f"🏆 {self.team_name(t)} win Whist, {self.team_score[t]} to {self.team_score[1 - t]}!")
         self.stage = "score"
         self.pause(self.deal, 3.5)
+
+    def trick_lines(self):
+        """Who took each trick, and which ones scored: a side's seventh and on."""
+        lines, got = [], [0, 0]
+        for n, h in enumerate(getattr(self, "trick_log", []), 1):
+            side = h["winner"] % 2
+            got[side] += 1
+            card = next(c for s, c in h["cards"] if s == h["winner"])
+            lines.append(f"{n}. {'🔵' if side == 0 else '🟠'} {self.nm(h['winner'])} with {pretty(card)} ({got[0]}–{got[1]})"
+                         + (" · ⭐ scores 1" if got[side] > 6 else ""))
+        return lines
 
     def team_name(self, t):
         return f"{self.nm(t)} & {self.nm(t + 2)}"

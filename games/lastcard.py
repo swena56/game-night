@@ -36,7 +36,7 @@ class LastCard(Game):
         '7 = next player draws 2 (stack 7s!), 8 = skip, Q = reverse, J = wild suit.',
         'With 2 or fewer cards, tap “Last card!” — anyone can catch you for +2 if you forget.',
         'First to empty their hand wins.',
-        "With ⚡ Jump-in on, when the top card's twin (same rank, same colour, like 5♥ on 5♦) is in your hand, play it out of turn: play carries on from you.",
+        "With ⚡ Jump-in on, when the top card's twin (same rank, same colour, like 5♥ on 5♦) is in your hand, play it out of turn: play carries on from you. A line by the pile says what would fit and why.",
     ]
     name = "Last Card"
     icon = "🃏"
@@ -179,6 +179,30 @@ class LastCard(Game):
             return f"Right rank, wrong colour: the twin of {pretty(top)} must be {colour}."
         return "Wild Jacks can't jump in."
 
+    def jump_note(self, p):
+        """⚡ Jump-in in words for this player: what would fit now, and why their near misses don't."""
+        hand = getattr(p.g, "hand", None)
+        if not self.s.get("jumpin") or not hand or p.eliminated or self.room.phase != "playing":
+            return None
+        if self.room.turn == p.id:
+            return "⚡ It's your turn, so just play. Jumping in is for other players' turns."
+        top = self.top()
+        if self.penalty:
+            return "⚡ " + self.why_not_twin(next((c for c in hand if c != top), hand[0]))
+        if self.s["actions"] and rank(top) == "J":
+            return "⚡ No jumping in on a wild Jack."
+        other = {"H": "D", "D": "H", "S": "C", "C": "S"}[suit(top)]
+        twin = rank(top) + other
+        rule = f"only {pretty(twin)} jumps in on {pretty(top)}: same rank, same colour"
+        if twin in hand:
+            return f"⚡ You can jump in: {rule}. Play then carries on from you."
+        near = [c for c in hand if rank(c) == rank(top)]
+        if near:
+            return f"⚡ Can't jump in: {rule}. Your {pretty(near[0])} is the wrong colour."
+        if any(self.playable(c) for c in hand):
+            return f"⚡ Can't jump in: {rule}. Matching the current suit ({SUIT_NAME[self.suit]}) only counts on your turn."
+        return f"⚡ Can't jump in: {rule}."
+
     def jump_in(self, p, card):
         if not self.s.get("jumpin"):
             raise GameError("Jump-in is off in this game.")
@@ -309,6 +333,7 @@ class LastCard(Game):
             "exposed": [i for i in self.seats if i in self.room.players and getattr(self.room.players[i].g, "exposed_at", None)],
             "seats": self.seats, "lastBy": getattr(self, "last_by", None), "jumpin": bool(self.s.get("jumpin")),
             "counts": {i: len(self.room.players[i].g.hand) for i in self.seats if i in self.room.players and hasattr(self.room.players[i].g, "hand")},
+            "jumpNote": self.jump_note(p),
             "twins": [c for c in (hand or []) if not my_turn and self.room.phase == "playing" and not p.eliminated and self.twin(c)],
         }}
 

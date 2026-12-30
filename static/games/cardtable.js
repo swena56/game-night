@@ -21,10 +21,10 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
           <div class="ct-mid"><div class="ct-banner"></div><div class="ct-piles"></div></div><div class="ct-corner"></div></div>
         <div class="ct-note"></div><div class="ct-rows"></div><div class="ct-handbar"><button type="button" class="ct-sort" hidden></button></div><div class="ct-hand"></div>
         <div class="ct-choice"></div><div class="ct-btns"></div></div>`;
-      side.innerHTML = '<div class="panel"><h3 class="ct-st">Scores</h3><div class="ct-scores"></div><p class="hint left ct-hint"></p><details class="ct-recap" hidden><summary>📋 Last hand</summary><ul></ul></details></div>';
+      side.innerHTML = '<div class="panel"><h3 class="ct-st">Scores</h3><div class="ct-scores"></div><p class="hint left ct-hint"></p><details class="ct-recap" hidden><summary>📋 Last hand</summary><ul></ul></details><div class="ct-panels"></div></div>';
       for (const k of ['table', 'seats', 'trick', 'mid', 'banner', 'piles', 'corner', 'note', 'rows', 'hand', 'choice', 'btns', 'sort'])
         R[k] = main.querySelector('.ct-' + k);
-      for (const k of ['st', 'scores', 'hint', 'recap']) R[k] = side.querySelector('.ct-' + k);
+      for (const k of ['st', 'scores', 'hint', 'recap', 'panels']) R[k] = side.querySelector('.ct-' + k);
       if (!keysOn) {   // #668: a game may map keys to actions (Space to slap in Ratscrew); one listener per screen
         keysOn = true;
         addEventListener('keydown', (e) => {
@@ -65,7 +65,7 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
       if (!t) return;
       const key = JSON.stringify([t.stage, t.hand, t.pick?.act, t.rows, t.handTags]);
       if (key !== pickKey) { picked = []; pickKey = key; choice = null; }
-      seatsView(); middle(); handView(); buttons(); scores();
+      seatsView(); middle(); handView(); buttons(); scores(); panels();
       R.note.textContent = t.note || '';
       hooks.decorate?.(t, R, ctx);
     }
@@ -352,6 +352,22 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
         cb.onchange = () => { try { localStorage.setItem('cardtable.bidConfirm', cb.checked ? '1' : '0'); } catch {} pendingBid = null; ctx.rerender(); };
         tog.append(cb, ' Confirm bids before sending'); R.btns.append(tog);
       }
+    }
+
+    // folding side panels from the server ({ title, lines, open }): what you opened or closed stays that way
+    function panels() {
+      const want = t.panels || [], have = new Map([...R.panels.children].map((d) => [d.dataset.title, d]));
+      R.panels.replaceChildren(...want.map((p) => {
+        let d = have.get(p.title);
+        if (!d) {
+          d = ctx.el('details', 'ct-recap ct-panel');
+          d.dataset.title = p.title; d.open = !!p.open;
+          d.append(ctx.el('summary', '', p.title), ctx.el('ul'));
+        }
+        const key = JSON.stringify(p.lines);
+        if (d.dataset.key !== key) { d.dataset.key = key; d.lastElementChild.replaceChildren(...p.lines.map((x) => ctx.el('li', '', x))); }
+        return d;
+      }));
     }
 
     function scores() {

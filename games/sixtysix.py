@@ -32,6 +32,7 @@ class SixtySix(TrickGame):
         "Once the stock is gone or closed: follow suit, win the trick if you can, trump if you can't follow.",
         "Win the hand for 1 game point, 2 if they have under 33, 3 if they took no tricks. First to 7.",
         "Close the stock and miss 66: your rival scores 2, or 3 if they hadn't taken a trick when you closed.",
+        "🔒 Close the stock? (with hints on) adds up what you would surely take, from the cards you know.",
     ]
     min_players, max_players = 2, 2
     order = "9JQKTA"
@@ -282,6 +283,40 @@ class SixtySix(TrickGame):
 
     def final_scores(self):
         return {pid: self.score[k] for k, pid in enumerate(self.seats)}
+
+    def closing(self, i):
+        """What seat i would surely take from here if the stock were closed with them on lead: (points, trumps out).
+        Only their own cards and the cards already played count as known."""
+        hand, t = self.hands[i], self.trump
+        seen = set(hand) | self.played | {self.turned} | {c for _, c in self.trick}
+        out = [c for c in self.make_deck() if c not in seen]
+        trumps_out = [c for c in out if suit(c) == t]
+        top = lambda s: [c for c in sorted(hand, key=self.power, reverse=True) if suit(c) == s
+                         and not any(suit(x) == s and self.power(x) > self.power(c) for x in out)]
+        sure = top(t)
+        if len(sure) >= len(trumps_out):       # every trump they could hold is drawn, so side winners stand up too
+            sure += [c for s in "CDHS" if s != t for c in top(s)]
+        gain = sum(pts(c) for c in sure)
+        if sure or self.taken[i]:              # a marriage counts once there is a trick to go with it
+            pairs = [s for s in "CDHS" if "K" + s in hand and "Q" + s in hand]
+            gain += sum(40 if s == t else 20 for s in pairs) + self.held[i]
+        return gain, trumps_out
+
+    def panels(self, p, i):
+        if i is None or self.stage != "play" or self.strict():
+            return []
+        gain, out = self.closing(i)
+        have, them = self.points[i], 1 - i
+        total = have + gain
+        cost = 2 if self.taken[them] else 3
+        lines = [f"You have {have}. If you lead with the stock closed, your sure winners and marriages add at least {gain}: {total} of 66.",
+                 "✅ Safe to close: that reaches 66 whatever they hold." if total >= 66 else
+                 f"⚠️ Risky: {66 - total} more would have to come from their cards or a lucky trick. Miss 66 and {self.nm(them)} scores {cost}.",
+                 "Trumps you haven't seen: " + (f"{show(out)} (their hand or the stock)." if out else "none."),
+                 f"Known: your cards, the turned card and every card played. Unknown: {self.nm(them)}'s hand and the stock."]
+        if not self.can_close(i) and len(self.stock) < 3:
+            lines.append("The stock is too low to close now.")
+        return [{"title": "🔒 Close the stock?", "hint": True, "lines": lines}]
 
     def table(self, p, i):
         info = [{"count": len(self.hands[k]), "tags": [f"{self.taken[k]} tricks"] + (["🔒 closed"] if self.closed == k else [])} for k in range(2)]

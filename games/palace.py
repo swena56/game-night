@@ -10,7 +10,7 @@ with it. First to get rid of every card wins."""
 import functools
 import random
 
-from .cardbase import CardGame, GameError, deck, rank, suit, pretty, show, rname
+from .cardbase import CardGame, GameError, RANKS, deck, rank, suit, pretty, show, rname
 
 ORDER = "3456789JQKA"          # 2 and 10 are wild
 SORT = lambda c: ("3456789JQKA2T".index(rank(c)), suit(c))
@@ -37,6 +37,7 @@ class Palace(CardGame):
         "Can't play? Pick up the whole pile.",
         "An 8 skips the next player (an option).",
         "Hand and stock gone: play your face-ups, then your face-downs blind. First with no cards wins.",
+        "🂠 The face-down planner (with hints on) counts the ranks you haven't seen, so you can judge a blind flip.",
     ]
     min_players, max_players = 2, 6
     badges = {**CardGame.badges, "blind": ("🙈", "Blind luck", "Win by playing your last face-down card")}
@@ -54,6 +55,8 @@ class Palace(CardGame):
         self.pile = []
         self.burned = 0
         self.last_burn = None
+        self.burnt = []                                # every burned card, and what the table knows is in each hand
+        self.known = [[] for _ in range(self.n)]
         self.flash = None
         self.room.add_log("🏰 Palace: swap your face-up cards, then shed everything. 2 resets, 10 burns.", "big")
         self.stage = "swap"
@@ -64,8 +67,43 @@ class Palace(CardGame):
     def swap(self, i, h, u):
         self.hands[i][self.hands[i].index(h)] = u
         self.up[i][self.up[i].index(u)] = h
+        self.learn(i, [u])
+        self.forget(i, [h])
         self.hands[i].sort(key=SORT)
         self.up[i].sort(key=SORT)
+
+    def learn(self, i, cards):
+        if hasattr(self, "known"):     # (games saved before the planning strip have none)
+            self.known[i] += cards
+
+    def forget(self, i, cards):
+        for c in cards:
+            if hasattr(self, "known") and c in self.known[i]:
+                self.known[i].remove(c)
+
+    def unseen(self, i):
+        """How many cards of each rank seat i can't place: in the stock, a rival's hand or a face-down card (mine too)."""
+        left = {r: 4 * (2 if self.n > 4 else 1) for r in RANKS}
+        for c in [*self.hands[i], *self.pile, *self.burnt, *(c for up in self.up for c in up),
+                  *(c for k in range(self.n) if k != i for c in self.known[k])]:
+            left[rank(c)] -= 1
+        return left
+
+    def panels(self, p, i):
+        if i is None or not self.down[i] or not hasattr(self, "known"):
+            return []
+        left = self.unseen(i)
+        total = sum(left.values())
+        n = len(self.down[i])
+        lines = [f"Your {n} face-down card{'s are' if n > 1 else ' is'} among {total} you haven't seen.",
+                 " · ".join(f"{'10' if r == 'T' else r} ×{left[r]}" for r in RANKS if left[r]) or "Everything has been seen."]
+        gone = [("10" if r == "T" else r) for r in RANKS if not left[r]]
+        if gone:
+            lines.append("Can't be face down: " + " ".join(gone) + ".")
+        if self.stage == "play" and self.pile and total:
+            fits = sum(k for r, k in left.items() if self.ok(r + "S"))
+            lines.append(f"A blind card would go on this pile about {round(100 * fits / total)}% of the time.")
+        return [{"title": "🂠 Face-down planner", "hint": True, "lines": lines}]
 
     def ready(self, i):
         self.waiting.discard(i)
@@ -115,6 +153,8 @@ class Palace(CardGame):
         if not blind:
             for c in cards:
                 (self.hands[i] if src == "hand" else self.up[i]).remove(c)
+            if src == "hand":
+                self.forget(i, cards)
         self.pile += cards
         self.room.add_log(f"🃏 {self.nm(i)} plays {show(cards)}" + (" blind" if blind else "") + ".")
         while len(self.hands[i]) < 3 and self.stock:
@@ -130,6 +170,8 @@ class Palace(CardGame):
             cause = "ten and four equal ranks" if r == "T" and four else "ten" if r == "T" else "four equal ranks"
             self.last_burn = {"name": self.nm(i), "cause": cause, "count": len(self.pile)}
             self.burned += len(self.pile)
+            if hasattr(self, "burnt"):
+                self.burnt += self.pile
             self.pile = []
             self.flash = "🔥"
             self.moment(f"🔥 {self.nm(i)} burns the pile!", "bad", "boom")
@@ -145,6 +187,7 @@ class Palace(CardGame):
     def pick_up(self, i, extra=()):
         got = self.pile + list(extra)
         self.hands[i] += got
+        self.learn(i, got)
         self.hands[i].sort(key=SORT)
         self.pile = []
         self.flash = None

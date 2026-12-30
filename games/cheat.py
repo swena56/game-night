@@ -34,6 +34,7 @@ class Cheat(CardGame):
         "Caught lying? You take the whole pile. Called but honest? The caller takes it.",
         "First to empty their hand, and survive the call on that last play, wins.",
         "🎲 Free claims: claim the same rank as the last play, or one above or below it.",
+        "🕵️ Calls so far looks back at each challenge: the claim, the truth, and how likely a bluff looked from your seat.",
     ]
     min_players, max_players = 3, 6
     badges = {**CardGame.badges, "liar": ("🎭", "Smooth liar", "Win with a bluff nobody called"),
@@ -86,6 +87,7 @@ class Cheat(CardGame):
         i = c["seat"]
         lie = any(rank(x) != c["rank"] for x in c["cards"])
         loser = i if lie else k
+        self.note_call(k, lie)
         self.hands[loser] += self.pile
         self.known[loser] |= set(c["cards"])
         self.mine_in_pile = [[] for _ in range(self.n)]
@@ -103,6 +105,32 @@ class Cheat(CardGame):
             self.moment(f"😇 {self.nm(i)} told the truth ({show(c['cards'])}). {self.nm(k)} takes {self.reveal['n']}.", "good", "good")
         self.stage = "reveal"
         self.pause(functools.partial(self.after_call, i), 3.0)   # not a lambda: the room is saved meanwhile
+
+    def note_call(self, caller, lie):
+        """What each seat could tell about this claim before the cards were turned: their own cards and what
+        earlier calls turned up, never the pile or another hand."""
+        c = self.claim
+        i, told = c["seat"], "a lie" if lie else "the truth"
+        books = self.__dict__.setdefault("call_notes", [[] for _ in range(self.n)])
+        for k in range(self.n):
+            said = f"{self.nm(i) if k != i else 'You'} claimed {word(c['n'], c['rank'])}: {told}."
+            if k != i:
+                held = sum(1 for x in self.hands[k] + self.mine_in_pile[k] if rank(x) == c["rank"])
+                chance = round(100 * (1 - self.odds_true(k, "hard")))
+                said += (f" You knew of {held} yourself, so it had to be a lie." if held + c["n"] > 4 else
+                         f" From your seat (you knew of {held}) a bluff looked about {chance}% likely.")
+            books[k] = [said, *books[k]][:5]
+        tally = self.__dict__.setdefault("tally", [{"called": 0, "lies": 0} for _ in range(self.n)])
+        tally[i]["called"] += 1
+        tally[i]["lies"] += lie
+
+    def panels(self, p, i):
+        tally = getattr(self, "tally", None)
+        if not tally:
+            return []
+        lines = list(self.call_notes[i]) if i is not None else []
+        lines.append("Called so far: " + " · ".join(f"{self.nm(k)} {v['lies']} of {v['called']} were lies" for k, v in enumerate(tally) if v["called"]) + ".")
+        return [{"title": "🕵️ Calls so far", "lines": lines}]
 
     def after_call(self, i):
         self.reveal = None

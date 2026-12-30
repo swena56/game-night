@@ -40,6 +40,7 @@ def load_file(path):
 def play(game_id, players, settings, levels):
     room = server.Room("SIM")
     host = room.add_player("Host")
+    host.unlocked_games = [game_id]   # the XP unlocks are not what is being tested
     room.settings = server.default_settings(game_id)
     room.settings.update(settings)
     for i in range(players - 1):
@@ -65,6 +66,8 @@ def play(game_id, players, settings, levels):
             if hasattr(p.g, "next_at"):
                 p.g.next_at = 0
         room.bot_at = 0
+        if hasattr(room.game, "watch_until"):   # bots waiting for a shot to roll out
+            room.game.watch_until = 0
         with room.cond:  # as on the live server (ticker); push_fast from a bot move needs the lock
             if room.game.bot_ready():
                 room.game.bot_tick()

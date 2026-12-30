@@ -60,6 +60,7 @@ POWER_SECS = 5.0
 HEAVY_MASS = 2.0       # 🪨 on top of DASH_MASS
 TURBO_COOL = 0.6       # 🔁 dash cooldown
 SHOCK_R, SHOCK_SPEED = 4.0, 11.0   # ⚡ reach, and the speed it gives a saucer right next to it
+BUMP_BEFORE, BUMP_AFTER = 1.0, 0.9    # 🧪 seconds of the last bump kept either side of the hit
 # 👻 ghosts
 GHOST_SPEED = 9.0
 METEOR_COOL, METEOR_DELAY = 4.0, 1.0
@@ -120,6 +121,7 @@ class Sumo(Game):
         "🍩 The ring arena has a pit in the middle: that's an edge too.",
         "The platform shrinks as the round goes on (the rim glows red first). After 75 s it's sudden death.",
         "Orbs: 🪨 heavy, ⚡ shockwave, 🔁 quick dashes, 🛡️ one save at the edge.",
+        "🧪 In practice, ↺ Last bump shows the latest collision again in slow motion: who hit whom, and which way it pushed.",
         "👻 Knocked out? Steer your ghost and tap to drop ☄️ meteors on the others.",
         "🛡️ Comeback: anyone two or more rounds behind the leader starts the round with a free shield.",
         "Last saucer standing wins the round; first to the target wins.",
@@ -215,6 +217,8 @@ class Sumo(Game):
             if shielded:   # #2059 one callout for everyone who gets one
                 self.moment(f"🛡️ {' & '.join(shielded)} start{'s' if len(shielded) == 1 else ''} with a comeback shield", "cool", "good")
         self.orbs, self.meteors = [], []
+        self.finish_bump()      # the last bump of a round stays there to look at in the next
+        self.tape = []
         if not isinstance(self.events, list):
             self.events = []
         self.warned = self.squeeze = False
@@ -350,6 +354,8 @@ class Sumo(Game):
         self.pickups(now)
         self.land_meteors(now)
         changed = self.check_falls(now)
+        if self.frames % 2 == 0:
+            self.record_bump(now)
         if self.frames % 2 == 0 or changed:
             self.broadcast(now)
         return changed
@@ -562,6 +568,7 @@ class Sumo(Game):
                 q.hit_by, q.hit_at = i, now
                 p.hit_by, p.hit_at = j, now
                 if imp > HIT_EVENT:
+                    self.note_bump(now, i, j, shover, p.x + nx * SAUCER, p.y + ny * SAUCER, nx if shover == i else -nx, ny if shover == i else -ny, imp)
                     self.event(now, "h", round(p.x + nx * SAUCER, 2), round(p.y + ny * SAUCER, 2), round(imp, 1), i, j)
         if len(live) >= 3:   # #2077 a pile-up: one more push-apart pass so the first pass's moves don't leave overlaps
             for a in range(len(live)):
@@ -578,6 +585,42 @@ class Sumo(Game):
                     p.y -= ny * over * mq / (mp + mq)
                     q.x += nx * over * mp / (mp + mq)
                     q.y += ny * over * mp / (mp + mq)
+
+    # -- 🧪 practice: the last bump, to look at again. Recorded positions only: nothing reads them back into the game.
+
+    def note_bump(self, now, i, j, shover, x, y, nx, ny, imp):
+        if self.s.get("mode") != "practice":
+            return
+        self.finish_bump()     # a new hit ends the recording of the one before
+        self.bump_rec = {"at": now, "round": self.round, "hit": [i, j], "by": shover, "x": round(x, 2), "y": round(y, 2),
+                         "dir": [round(nx, 3), round(ny, 3)], "imp": round(imp, 1), "R": round(self.radius, 2), "pit": self.pit,
+                         "frames": [list(f) for f in getattr(self, "tape", [])]}
+
+    def record_bump(self, now):
+        if self.s.get("mode") != "practice":
+            return
+        f = [now, [[round(s.x, 2), round(s.y, 2), 2 if s.out else 1 if s.fall else 0] for s in self.saucers]]
+        self.tape = [x for x in getattr(self, "tape", []) if now - x[0] <= BUMP_BEFORE] + [f]
+        rec = getattr(self, "bump_rec", None)
+        if rec:
+            rec["frames"].append(f)
+            if now - rec["at"] >= BUMP_AFTER:
+                self.finish_bump()
+
+    def finish_bump(self):
+        rec = getattr(self, "bump_rec", None)
+        if rec and len(rec["frames"]) > 1:
+            t0 = rec["at"]
+            self.bump_last = {**{k: v for k, v in rec.items() if k != "at"}, "frames": [[round(t - t0, 3), s] for t, s in rec["frames"]]}
+        self.bump_rec = None
+
+    def peek(self, p, a):
+        if a.get("what") != "bump" or self.s.get("mode") != "practice":
+            raise GameError("The bump replay is for practice rounds.")
+        bump = getattr(self, "bump_last", None)
+        if not bump:
+            raise GameError("No bump to show yet: go and hit someone!")
+        return bump
 
     def segment(self, x, y):
         return int((math.atan2(y, x) % math.tau) / math.tau * BUMPERS) % BUMPERS

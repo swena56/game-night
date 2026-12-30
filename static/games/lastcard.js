@@ -85,6 +85,7 @@ UI.lastcard = (() => {
       const pen = ctx.el('div', 'penalty', `${player}: draw ${g.penalty} or stack a 7`);
       pen.style.setProperty('--sz', Math.min(1.6, 1 + g.penalty / 12)); info.append(pen);
     }
+    if (g.jumpNote) info.append(ctx.el('div', 'hint lc-jump' + ((g.twins || []).length ? ' on' : ''), g.jumpNote));
     info.append(ctx.el('div', 'hint lc-dir' + (g.direction === 1 ? '' : ' rev'), g.direction === 1 ? '↻ clockwise' : '↺ reversed'));
 
     // a fanned hand: one swipeable row, each card turned a little more the further it is from the middle

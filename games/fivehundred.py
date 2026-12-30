@@ -48,6 +48,7 @@ class FiveHundred(TrickGame):
         "Trumps: joker, then the trump jack, then the other jack of that colour, then A K Q 10…",
         "Make it: score the bid (6♠ 40 up to 10NT 520). Miss: lose it. Opponents get 10 a trick. First to 500.",
         "An option, Contra: after the discard an opponent may double the bid, so making or missing it counts twice.",
+        "⚖️ The bid at stake (with hints on) says how many tricks a bid needs and what making or missing it does to the score.",
     ]
     min_players, max_players = 3, 4
     doubled = None      # seat that doubled this hand's contract (Contra option)
@@ -359,6 +360,48 @@ class FiveHundred(TrickGame):
 
     def final_scores(self):
         return {pid: self.score[self.side(k)] for k, pid in enumerate(self.seats)}
+
+    def stakes(self, b, s):
+        """A bid laid out for side s: tricks needed, and the score made or missed."""
+        v = bid_value(b) * (2 if self.doubled is not None else 1)
+        now = self.score[s]
+        need = "no tricks at all" if b == "M" else f"{b[:-1]} of 10 tricks"
+        text = f"{bid_name(b)}: needs {need}. Make it {now} → {now + v}, miss it {now} → {now - v}."
+        if b != "M":
+            text += f" Others set it with {11 - int(b[:-1])}, and score 10 a trick."
+        return text
+
+    def panels(self, p, i):
+        if self.stage not in ("bid", "kitty", "contra", "play") or (self.stage == "play" and not self.contract):
+            return []
+        lines = []
+        if self.contract:
+            lines.append(f"{self.nm(self.bidder)}'s {self.stakes(self.contract, self.side(self.bidder))}")
+        if i is not None and self.stage == "bid" and not self.passed[i] and self.bidder != i:
+            opts = self.bid_options()
+            best = max("SCDHN", key=lambda s: self.est(i, s))
+            mine = next((b for b in opts if b != "M" and b[-1] == best), None)
+            if mine:
+                lines.append(f"Your cheapest in your best suit: {self.stakes(mine, self.side(i))} Your own hand looks good for about {self.est(i, best):.0f}, before the kitty"
+                             + (" and your partner." if self.teams else "."))
+            if "M" in opts:
+                high = [c for c in self.hands[i] if c == JOKER or rank(c) in "AKQJ"]
+                lines.append(self.stakes("M", self.side(i)) + (f" You hold {len(high)} high card{'s' if len(high) != 1 else ''} ({show(high)}) that could be forced to win." if high else " You hold nothing above a 10."))
+        elif i is not None and i == self.bidder and self.stage == "kitty":
+            high = [c for c in self.hands[i] if c == JOKER or rank(c) in "AKQJ"]
+            if self.contract == "M":
+                lines.append(f"With the kitty you hold {len(high)} high card{'s' if len(high) != 1 else ''}; you can bury three.")
+            else:
+                keep = [c for c in self.hands[i] if c not in self.bot_drop(i, "normal")]
+                lines.append(f"With the kitty, your best ten look good for about {self.est(i, 'N' if self.trump == 'X' else self.trump, keep):.0f} tricks"
+                             + (" before your partner's." if self.teams else "."))
+        elif self.stage == "play" and self.contract:
+            took = sum(self.tricks[k] for k in range(self.n) if self.side(k) == self.side(self.bidder))
+            left = max((len(self.hands[k]) for k in self.in_hand()), default=0)
+            need = 0 if self.contract == "M" else max(0, int(self.contract[:-1]) - took)
+            lines.append(f"They have taken {took}. " + (("Already down." if took else "Still clean.") if self.contract == "M" else
+                         "Made." if not need else f"{need} more needed from {left} tricks." if need <= left else "It can't be made now."))
+        return [{"title": "⚖️ The bid at stake", "hint": True, "lines": lines}]
 
     def table(self, p, i):
         info = []

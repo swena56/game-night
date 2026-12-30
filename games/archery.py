@@ -106,6 +106,9 @@ def kmh(wind):
     return round(math.hypot(*wind) * 3.6)
 
 
+SHOT_LOG = 24       # 📜 how many arrows the shot history keeps
+
+
 class Archery(Game):
     id = "archery"
     solo_bots = 2
@@ -126,6 +129,7 @@ class Archery(Game):
         "Each end is a different course: 🍎 an apple (+5), 🎈 balloons (+3, the gold one on the edge +6), then a 🪝 swinging target you have to lead.",
         "🔥 Once an end, loose a fire arrow: the gold (9 or 10) scores double, anything else scores nothing. ✨ From your third gold in a row, every gold is +1.",
         "🧘 Once a game, take a steady breath: no sway and no gust on that arrow. Most points after the last end wins; a tie goes to a one-arrow 🏹 shoot-off, closest to the middle.",
+        "📜 In Wind Archery, the shot history keeps each arrow's aim, wind drift, landing spot and score.",
     ]
     name = "Darts"
     icon = "🎯"
@@ -503,6 +507,11 @@ class Archery(Game):
                      "apple": next(({"x": q["x"], "y": q["y"]} for q in hit if q["k"] == "apple"), None),
                      "breath": breath, "fire": fire, "bonus": bonus, "streak": self.streak[i], "t": t, "fly": fly, "slow": slow,
                      "ph": round(age, 3) if self.swing else None, "so": so}
+        # 📜 the shot history: this arrow as it was scored, with the wind it met and where the face had swung to
+        self.shot_log = [*getattr(self, "shot_log", []), {
+            "id": self.shot_id, "o": i, "end": self.end_no, "so": so, "kind": self.kind, "dist": self.dist, "ax": arrow["ax"], "ay": arrow["ay"],
+            "x": arrow["x"], "y": arrow["y"], "ring": ring, "x10": is_x, "pts": pts, "kmh": kmh(self.wind),
+            "swing": round(cx, 2) if self.swing else None, "breath": breath, "fire": fire, "prize": prize_pts}][-SHOT_LOG:]
         if hit:
             ids = {q["id"] for q in hit}
             self.prizes = [q for q in self.prizes if q["id"] not in ids]
@@ -516,6 +525,11 @@ class Archery(Game):
 
     def visible_arrows(self, i):
         return [a for a in self.arrows if a["o"] == i] if self.covered() else self.arrows
+
+    def shot_history(self, i):
+        """The arrows seat i may look back at: a covered shoot-off arrow stays out until it is uncovered."""
+        log = getattr(self, "shot_log", [])
+        return [s for s in log if s["o"] == i or not (self.covered() and s["so"] and s["end"] == self.end_no)]
 
     def shot_visible(self, i):
         return not self.covered() or (self.shot is not None and self.shot.get("o") == i)
@@ -694,6 +708,7 @@ class Archery(Game):
             "swing": {**self.swing, "age": round(self.swing_age(), 3)} if self.swing else None,
             "shootoff": self.shootoff if self.kind == "shootoff" else None,
             "arrows": self.visible_arrows(i), "shot": self.shot if self.shot_visible(i) else None, "points": self.points, "xs": self.xs,
+            "history": self.shot_history(i),
             "endPts": self.end_pts, "endsLog": self.ends_log, "breath": self.breath,
             "order": self.order, "done": self.shots_done, "next": nxt, "between": self.between,
             "readyIn": max(0.0, round(self.ready_at - time.time(), 2)),

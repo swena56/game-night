@@ -28,6 +28,7 @@ class Ranter(CardGame):
         "Cards up: the lowest (ace is low) loses a life. Ties all lose one.",
         "Last player with a life wins.",
         "An option, Ace of Doom: if the lowest card is an ace, its holders lose two lives.",
+        "After the showdown, the recap tells how the lowest card ended up where it did.",
     ]
     min_players, max_players = 3, 6
     badges = {**CardGame.badges, "escape": ("🏃", "Great escape", "Swap away an ace")}
@@ -54,6 +55,8 @@ class Ranter(CardGame):
             if not self.is_out(k):
                 self.card[k] = cards.pop()
         self.deck = cards
+        self.dealt = list(self.card)   # who was dealt what, and every change since, told only at the showdown
+        self.moves = []
         self.shown = set()           # kings shown, and cards everyone has seen
         self.seen = [set() for _ in range(self.n)]   # what each seat has seen (cards passed to them)
         self.reveal = None
@@ -81,6 +84,7 @@ class Ranter(CardGame):
             self.__dict__.setdefault("did", {})[i] = "drew from the deck"
             if self.pl(i):
                 self.room.add_log(f"Your new card is {pretty(c)}.", "private", to=self.seats[i])
+            self.__dict__.setdefault("moves", []).append((i, None, self.card[i], c))
             self.card[i] = c
             return self.advance(i)
         j = self.left(i)
@@ -89,11 +93,13 @@ class Ranter(CardGame):
             self.block_note = f"{self.nm(j)} showed a king, so {self.nm(i)} could not swap and kept their card."
             self.room.add_log(f"👑 {self.nm(j)} shows a king: no swap for {self.nm(i)}!", "power")
             self.__dict__.setdefault("did", {})[i] = f"blocked by {self.nm(j)}'s king"
+            self.__dict__.setdefault("moves", []).append((i, j, self.card[i], None))
             return self.advance(i)
         mine, theirs = self.card[i], self.card[j]
         if rank(mine) == "A" and self.pl(i):
             self.award(self.pl(i), "escape")
         self.card[i], self.card[j] = theirs, mine
+        self.__dict__.setdefault("moves", []).append((i, j, mine, theirs))
         self.seen[j].add(mine)
         self.seen[i].add(theirs)
         self.room.add_log(f"🔄 {self.nm(i)} swaps with {self.nm(j)}.")
@@ -104,6 +110,24 @@ class Ranter(CardGame):
         if i == self.dealer:
             return self.showdown()
         self.to(self.next_seat(i))
+
+    def story(self, k):
+        """How the lowest card came to rest with seat k."""
+        card, steps = self.card[k], []
+        for i, j, had, got in getattr(self, "moves", []):
+            if j is None and got == card:
+                steps.append(f"{self.nm(i)} drew it from the deck in place of {pretty(had)}")
+            elif j is not None and got is None and had == card:
+                steps.append(f"{self.nm(j)}'s king stopped {self.nm(i)} passing it on")
+            elif j is not None and got is not None and card in (had, got):
+                giver, taker = (i, j) if had == card else (j, i)
+                steps.append(f"{self.nm(giver)} passed it to {self.nm(taker)}" if had == card else f"{self.nm(taker)} swapped into it from {self.nm(giver)}")
+        start = getattr(self, "dealt", None)
+        if start and start[k] == card and not steps:
+            steps = [f"dealt to {self.nm(k)} and never moved"]
+        elif start and card in start:
+            steps.insert(0, f"dealt to {self.nm(start.index(card))}")
+        return f"Lowest card {pretty(card)}: " + ", then ".join(steps) + "." if steps else ""
 
     def showdown(self):
         alive = [k for k in range(self.n) if not self.is_out(k)]
@@ -119,6 +143,9 @@ class Ranter(CardGame):
         for k in alive:
             self.recap_line(f"{self.nm(k)}: {pretty(self.card[k])}" + (f" · {did[k]}" if k in did else "")
                             + (f" · −{2 if doom else 1} ❤️ ({self.lives[k]} left)" if k in losers else ""))
+        for k in losers:
+            if story := self.story(k):
+                self.recap_line(story)
         if len(losers) > 1:
             self.recap_line(f"Tied for lowest: {who} all lose.")
         if doom:

@@ -55,6 +55,7 @@ class Canasta(CardGame):
         "Seven cards make a canasta: 500 natural, 300 mixed. End each turn with a discard.",
         "Go out once you have a canasta (+100). Melded cards score; cards left in hand count against you.",
         "An option: the first side to complete a natural canasta in a hand earns a +100 race bonus.",
+        "🧺 The Canastas panel keeps each side's natural and mixed canastas, melds on the way and red threes.",
     ]
     min_players, max_players = 2, 4
     badges = {**CardGame.badges, "natural": ("🌿", "Natural", "Build a canasta without wild cards")}
@@ -432,6 +433,32 @@ class Canasta(CardGame):
 
     def final_scores(self):
         return {pid: self.score[self.side(k)] for k, pid in enumerate(self.seats)}
+
+    def panels(self, p, i):
+        """Each side's canastas and melds on the way, its red threes and what its first meld must be worth. All public."""
+        lines = []
+        my = self.side(i) if i is not None else 0
+        for s in [my] + [x for x in range(self.sides) if x != my]:
+            kinds = {"natural": [], "mixed": [], "building": []}
+            for r, m in sorted(self.melds[s].items(), key=lambda x: -len(x[1])):
+                wild = sum(1 for c in m if wildc(c))
+                if len(m) >= 7:
+                    kinds["mixed" if wild else "natural"].append(rname(r))
+                else:
+                    kinds["building"].append(f"{rname(r)} {len(m)} of 7" + (f" with {wild} wild" if wild else ""))
+            bits = [f"{len(v)} {k} ({', '.join(v)}) +{len(v) * (500 if k == 'natural' else 300)}" for k, v in kinds.items() if v and k != "building"]
+            bits = bits or ["no canasta yet"]
+            if kinds["building"]:
+                bits.append("building " + ", ".join(kinds["building"]))
+            n3 = len(self.red3s[s])
+            if n3:
+                worth = 100 * n3 * (2 if n3 == 4 else 1)
+                bits.append(f"{n3} red three{'s' if n3 > 1 else ''} " + (f"+{worth}" if self.opened(s) else f"−{worth} until they meld"))
+            if not self.opened(s):
+                bits.append(f"first meld needs {self.need(s)}+")
+            lines.append(f"{self.side_name(s)}: " + "; ".join(bits) + ".")
+        lines.append("The pile is always frozen here: it takes two natural cards of the top card's rank. No canasta, no going out.")
+        return [{"title": "🧺 Canastas", "lines": lines}]
 
     def table(self, p, i):
         info = [{"count": len(self.hands[k]), "tags": ([f"🔴×{len(self.red3s[self.side(k)])}"] if self.red3s[self.side(k)] and (not self.teams or k < 2) else []) +

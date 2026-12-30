@@ -27,6 +27,7 @@ class Truc(CardGame):
         "They can raise you back. A tied trick counts for nobody.",
         "Truc: first to 12. Put: a call means the hand decides the game; first to 5.",
         "An option: a sweep (winning the first two tricks outright) scores one extra point in Truc.",
+        "🗡️ The stake panel keeps every raise, answer and fold of the hand.",
     ]
     min_players, max_players = 2, 2
     badges = {**CardGame.badges, "bluff": ("🃏", "Bluffer", "Win a hand by a fold while holding no 3, 2 or ace")}
@@ -59,6 +60,7 @@ class Truc(CardGame):
         for k in (0, 1):
             self.hands[k].sort(key=pw)
         self.stake = 1
+        self.calls = []              # this hand's raises, for the stake timeline
         self.raiser = None           # who made the last call (can't raise their own)
         self.pending_call = None
         self.trick = []
@@ -84,11 +86,15 @@ class Truc(CardGame):
         self.stage = "answer"
         word = "Put!" if self.put() else "Truc!"
         self.moment(f"🗡️ {self.nm(i)}: {word}", "cool", "whoosh")
+        self.__dict__.setdefault("calls", []).append({"by": i, "trick": len(self.history) + 1, "from": self.stake,
+                                                      "to": self.target() if self.put() else self.stake + 1, "taken": None})
         self.room.add_log(f"🗡️ {self.nm(i)} calls {word}" + ("" if self.put() else f" (for {self.stake + 1})"), "power")
         self.to(1 - i)
 
     def answer(self, i, yes):
         caller = self.pending_call
+        if getattr(self, "calls", None):
+            self.calls[-1]["taken"] = bool(yes)
         self.pending_call = None
         if not yes:
             self.room.add_log(f"🏳️ {self.nm(i)} folds: {self.nm(caller)} takes {self.stake}.", "power")
@@ -158,12 +164,25 @@ class Truc(CardGame):
         return (self.s.get("sweep", False) and not self.put() and len(self.history) == 2
                 and all(h["winner"] == w for h in self.history))
 
+    def timeline(self):
+        """How the stake grew, call by call. A fold shows no cards, so none are named."""
+        lines = ["Dealt: worth 1."]
+        for c in getattr(self, "calls", []):
+            text = f"Trick {c['trick']}: {self.nm(c['by'])} raises {c['from']} → {c['to']}" + (" (the game)" if self.put() else "")
+            lines.append(text + ("; waiting for an answer." if c["taken"] is None else f"; {self.nm(1 - c['by'])} accepts." if c["taken"]
+                                 else f"; {self.nm(1 - c['by'])} folds, so it stays at {c['from']}."))
+        return lines
+
+    def panels(self, p, i):
+        return [{"title": "🗡️ Stake this hand", "lines": self.timeline()}] if self.stage in ("play", "answer") and getattr(self, "calls", None) else []
+
     def hand_over(self, w, why):
         extra = 0
         if why == "two tricks" and self.swept(w):
             extra = 1
             self.moment(f"🧹 {self.nm(w)} sweeps: +1!", "good", "cheer")
         self.score[w] += self.stake + extra
+        self.set_review("🗡️ Stake, last hand", [*self.timeline(), f"{self.nm(w)} scores {self.stake + extra} ({why}{', +1 sweep' if extra else ''})."])
         self.trick_recap()
         self.recap_line(f"{self.nm(w)} wins the hand ({why}): stake {self.stake}" + (" +1 sweep" if extra else "")
                         + (" (Put: an accepted call plays for the game)" if self.put() and self.stake > 1 else ""))

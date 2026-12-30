@@ -8,7 +8,7 @@ the last player standing wins. Grab first without four of a kind and you take a 
 import random
 import time
 
-from .cardbase import CardGame, GameError, deck, rank, suit, show, rname, by_suit
+from .cardbase import CardGame, GameError, deck, rank, RANKS, suit, show, rname, by_suit
 
 SORT = by_suit("A23456789TJQK")
 REACT = {"easy": (1.8, 3.5), "normal": (1.1, 2.2), "hard": (0.7, 1.4)}   # seconds to notice a grab
@@ -27,21 +27,32 @@ class Spoons(CardGame):
         "As soon as a spoon is gone, everyone else can grab too. There's one spoon fewer than players.",
         "Left without a spoon? Take a letter. Spell PIG (or SPOON) and you're out. Last one in wins.",
         "Grab first without four of a kind and you take a letter.",
+        "🧪 Practice (under Play) runs three rounds at the real speed, with no letters and nobody out.",
     ]
     min_players, max_players = 3, 6
     badges = {**CardGame.badges, "quick": ("⚡", "Quick hands", "Grab the first spoon three times in one game")}
     settings_schema = {"word": ("Letters", [("PIG", "P-I-G (quick)"), ("SPOON", "S-P-O-O-N")], "PIG"),
                        # #194 a red button and an alarm give the first grab away: by default you have to spot it
                        "alert": ("When a spoon goes", [("quiet", "🤫 Quiet: watch the spoons"), ("loud", "📢 Alarm and a red Grab button")], "quiet")}
-    record_defaults = {"alert": "quiet"}
+    settings_schema["mode"] = ("Play", [("game", "Last one in wins"), ("practice", "🧪 Practice: 3 rounds, nobody is out")], "game")
+    record_defaults = {"alert": "quiet", "mode": "game"}
+    PRACTICE_ROUNDS = 3
 
     def start(self, seated, rng):
         self.seat_up(seated, rng)
         self.letters = [0] * self.n
         self.firsts = [0] * self.n
         self.dealer = 0
-        self.room.add_log(f"🥄 Spoons: collect four of a kind, then grab! Spell {self.s['word']} and you're out.", "big")
+        self.round = 0
+        self.grab_times = {}
+        if self.practice():
+            self.room.add_log(f"🧪 Spoons practice: {self.PRACTICE_ROUNDS} rounds at the real speed, on a short deck so fours come sooner. No letters, nobody is out.", "big")
+        else:
+            self.room.add_log(f"🥄 Spoons: collect four of a kind, then grab! Spell {self.s['word']} and you're out.", "big")
         self.deal()
+
+    def practice(self):
+        return self.s.get("mode") == "practice"
 
     def word(self):
         return self.s.get("word", "PIG")
@@ -53,7 +64,9 @@ class Spoons(CardGame):
         return [k for k in range(self.n) if not self.is_out(k)]
 
     def deal(self):
-        cards = deck()
+        self.round = getattr(self, "round", 0) + 1
+        self.grab_times = {}
+        cards = deck(RANKS[-(len(self.alive()) + 2):]) if self.practice() else deck()
         self.rng.shuffle(cards)
         self.hands = [[] for _ in range(self.n)]
         for k in self.alive():
@@ -118,7 +131,7 @@ class Spoons(CardGame):
                 if not hasattr(self, "false_grabs"):
                     self.false_grabs = []  # game restored from an older save
                 self.false_grabs.append(i)
-                self.room.add_log(f"🙈 {self.nm(i)} grabbed a spoon without four of a kind: a letter!", "power")
+                self.room.add_log(f"🙈 {self.nm(i)} grabbed a spoon without four of a kind: " + ("in a real game, a letter." if self.practice() else "a letter!"), "power")
                 self.moment(f"🙈 False grab by {self.nm(i)}!", "bad", "wrong")
                 self.letter(i)
                 if self.is_out(i):
@@ -128,10 +141,11 @@ class Spoons(CardGame):
                         self.pause(self.next_round, 3.5)
                 return
             self.firsts[i] += 1
-            if self.firsts[i] == 3 and self.pl(i):
+            if self.firsts[i] == 3 and self.pl(i) and not self.practice():
                 self.award(self.pl(i), "quick")
             self.stage = "grab"
             self.grab_at = now
+            self.grab_times = {i: 0.0}
             self.grabbed = [i]
             self.spoons -= 1
             if self.spoons <= 0:          # two left: one spoon, and it's gone
@@ -147,6 +161,7 @@ class Spoons(CardGame):
         if self.stage != "grab" or i in self.grabbed:
             raise GameError("No spoon to grab.")
         self.grabbed.append(i)
+        self.grab_times[i] = now - self.grab_at
         self.waiting.discard(i)
         self.spoons -= 1
         if self.spoons <= 0:
@@ -164,13 +179,15 @@ class Spoons(CardGame):
         first = self.grabbed[0]
         self.result = {"kind": "missed", "first": first, "loser": loser, "order": self.grabbed[:]}
         self.room.add_log(f"🥄 {self.nm(first)} grabbed first ({show([c for c in self.hands[first]])}). {self.nm(loser)} is left without a spoon!", "big")
-        self.moment(f"🥄 {self.nm(loser)} missed out: {self.word()[:self.letters[loser] + 1]}", "bad", "groan")
+        self.moment(f"🥄 {self.nm(loser)} missed out" + ("" if self.practice() else f": {self.word()[:self.letters[loser] + 1]}"), "bad", "groan")
         self.letter(loser)
         self.stage = "result"
         if self.room.phase == "playing":
             self.pause(self.next_round, 3.5)
 
     def letter(self, i):
+        if self.practice():      # a missed spoon costs nothing here
+            return
         self.letters[i] += 1
         if self.is_out(i):
             self.room.add_log(f"🐷 {self.nm(i)} spelled {self.word()} and is out.", "big")
@@ -179,6 +196,8 @@ class Spoons(CardGame):
             self.room.finish(self.pl(alive[0]), f"🏆 {self.nm(alive[0])} is the last one in and wins Spoons!")
 
     def next_round(self):
+        if self.practice() and self.round >= self.PRACTICE_ROUNDS:
+            return self.room.finish(None, "🧪 Practice over. Switch Play back to a real game when you're ready.")
         self.dealer = self.next_seat(self.dealer)
         self.deal()
 
@@ -263,6 +282,23 @@ class Spoons(CardGame):
     def final_scores(self):
         return {pid: -self.letters[k] for k, pid in enumerate(self.seats)}
 
+    def panels(self, p, i):
+        if not self.practice() or i is None:
+            return []
+        times = getattr(self, "grab_times", {})
+        if self.stage == "pass":
+            lines = ["Each turn everyone passes one card to the left at the same moment, within 12 seconds.",
+                     "Keep the rank you hold most of and pass the rest." if not self.quads(i) else "You have four of a kind: grab a spoon now!",
+                     "Watch the spoon count too: once someone grabs, you may grab with any cards."]
+        elif self.stage == "grab":
+            lines = [f"The scramble is on: everyone has {GRAB_SECS:g} seconds, and there is one spoon too few.",
+                     "You have yours." if i in self.grabbed else "Grab, whatever you hold!"]
+        else:
+            mine = f"You grabbed {times[i]:.1f} s after the first spoon went." if times.get(i) else "You grabbed first." if i in times else "You had no spoon this round. In a real game that is a letter."
+            lines = [mine, "Bots notice after " + ", ".join(f"{lo:g}–{hi:g} s ({lvl})" for lvl, (lo, hi) in REACT.items()) + ".",
+                     f"Practice round {self.round} of {self.PRACTICE_ROUNDS}. Nobody loses a letter."]
+        return [{"title": "🧪 Practice", "lines": lines, "open": True}]
+
     def table(self, p, i):
         w = self.word()
         info = [{"tags": [("🐷 " + w[:self.letters[k]]) if self.letters[k] else "no letters"]
@@ -278,6 +314,8 @@ class Spoons(CardGame):
              "scores": {"title": "Letters", "rows": [{"seat": k, "value": w[:self.letters[k]] or "–", "sub": "out" if self.is_out(k) else ""}
                                                      for k in sorted(range(self.n), key=lambda k: self.letters[k])],
                         "hint": f"Spell {w} ({len(w)} letters) and you're out. {max(0, len(self.alive()) - 1)} spoons for {len(self.alive())} players."}}
+        if self.practice():
+            t["scores"]["hint"] = f"Practice round {self.round} of {self.PRACTICE_ROUNDS}: no letters. {max(0, len(self.alive()) - 1)} spoons for {len(self.alive())} players."
         if self.stage == "grab":
             # The base table's waiting-seat highlights otherwise identify who grabbed first.
             t["waiting"] = []

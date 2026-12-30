@@ -26,6 +26,7 @@ class Ecarte(TrickGame):
         "Three tricks score 1, all five score 2. Lose after playing as dealt, or after refusing, and they score 2.",
         "An option: Bold, play as dealt and win the hand and you score 1 extra.",
         "First to five points wins.",
+        "Picking cards to swap says which trumps you keep and how many you can't see.",
     ]
     min_players, max_players = 2, 2
     order = "789TAJQK"

@@ -42,7 +42,7 @@ else:
     snapshots = []
     for seed, zone in (('1', 'Pacific/Honolulu'), ('2', 'Pacific/Kiritimati')):
         env = dict(os.environ, DAILY_PROBE='1', PYTHONHASHSEED=seed, TZ=zone)
-        snapshots.append(subprocess.run([sys.executable, __file__], cwd=ROOT, env=env,
-                                        capture_output=True, text=True, check=True).stdout.splitlines())
+        out = subprocess.run([sys.executable, __file__], cwd=ROOT, env=env, capture_output=True, text=True, check=True).stdout
+        snapshots.append([x for x in out.splitlines() if not x.startswith('[slow]')])   # the server's own timing notes
     assert len(snapshots[0]) == 10 and snapshots[0] == snapshots[1], snapshots
     print('Daily content matches across timezones and independent hash seeds')

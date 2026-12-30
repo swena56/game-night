@@ -175,6 +175,7 @@ UI.hockey = (() => {
   function goalText(h) {
     const lg = h.lastGoal; if (!lg) return '🚨 Goal';
     return `🚨 ${ctx.player(h.seats[lg.by])?.name ?? '?'} scores` + (h.two ? ` with puck ${lg.puck} ${lg.puck === 1 ? '●' : '✚'}` : '')
+      + (lg.touch && lg.touch[0] !== lg.by ? ' · own goal' : '')
       + (lg.bank && lg.worth === 2 ? ' · 💥 bank shot ×2' : '') + ` · ${lg.score[0]} : ${lg.score[1]}`;
   }
 
@@ -186,7 +187,18 @@ UI.hockey = (() => {
     const frame = still ? f.at(-1) : f.findLast((x) => x.t <= t) || f[0];
     g2.clearRect(0, 0, canvas.width, canvas.height);
     if (table) g2.drawImage(table, 0, 0);
-    const u = canvas.width / h.W;
+    const u = canvas.width / h.W, lg = h.lastGoal, n = (lg?.puck || 1) - 1;
+    // the scoring puck's path so far, and a ring where a mallet last touched it, in that player's colour
+    g2.strokeStyle = '#ffd166cc'; g2.lineWidth = u * 0.012; g2.beginPath();
+    f.filter((x) => still || x.t <= t).forEach((x, k) => { if (!x.pk[n]) return; const [sx, sy] = toScreen(x.pk[n][0], x.pk[n][1]); k ? g2.lineTo(sx, sy) : g2.moveTo(sx, sy); });
+    g2.stroke();
+    const lastTouch = () => {
+      if (!lg?.touch) return;
+      const [sx, sy] = toScreen(lg.touch[1], lg.touch[2]), who = ctx.player(h.seats[lg.touch[0]]);
+      g2.strokeStyle = who?.color ?? '#fff'; g2.lineWidth = u * 0.014; g2.beginPath(); g2.arc(sx, sy, h.puck * u * 1.7, 0, 7); g2.stroke();
+      g2.fillStyle = '#fff'; g2.font = `700 ${Math.max(11, u * 0.045)}px sans-serif`; g2.textAlign = sx < canvas.width / 2 ? 'left' : 'right';
+      g2.fillText(`Last touch: ${who?.name ?? '?'}`, sx + (sx < canvas.width / 2 ? 1 : -1) * h.puck * u * 2.2, sy);
+    };
     frame.pk.forEach((pk, i) => {
       const [sx, sy] = toScreen(pk[0], pk[1]);
       g2.fillStyle = '#111'; g2.strokeStyle = '#ffd166'; g2.lineWidth = u * 0.01;
@@ -198,7 +210,8 @@ UI.hockey = (() => {
       g2.fillStyle = ctx.player(h.seats[i])?.color ?? '#888';
       g2.beginPath(); g2.arc(sx, sy, h.mallet * u, 0, 7); g2.fill();
     });
-    g2.fillStyle = '#0008'; g2.fillRect(0, 0, canvas.width, canvas.height);  // dim it so it reads as a replay
+    g2.fillStyle = '#0006'; g2.fillRect(0, 0, canvas.width, canvas.height);  // dim it so it reads as a replay
+    lastTouch();
     const banner = $('hkBanner');
     banner.hidden = false; banner.textContent = (still ? '' : '⏪ Replay · ') + goalText(h);
     return true;

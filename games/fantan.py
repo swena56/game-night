@@ -30,6 +30,7 @@ class FanTan(CardGame):
         "First to empty their hand wins the round. Cards left count against you; after the last round, lowest total wins.",
         "🪙 Pay or Play: each pass puts a chip in the pot, and the round's winner takes it (+ 1 point off per chip).",
         "🛑 Hold back: once a round you may pass even with a playable card, to keep a blocker. It costs you 2 penalty points.",
+        "🪭 Your roads out (with hints on) shows, for each run you wait on, how many cards others must play first. The turns are a rough guess.",
     ]
     min_players, max_players = 3, 6
     badges = {**CardGame.badges, "blocker": ("🧱", "Blocker", "Win a round without ever passing")}
@@ -194,6 +195,36 @@ class FanTan(CardGame):
 
     def final_scores(self):
         return {pid: -self.scores[k] for k, pid in enumerate(self.seats)}
+
+    def roads(self, i):
+        """Each run out from the sevens that my cards wait on: my cards, those others must play first, a turn estimate."""
+        out = []
+        for s in "SHDC":
+            mine = {IDX[rank(c)] for c in self.hands[i] if suit(c) == s}
+            seven = IDX["7"]
+            lo, hi = self.lo.get(s, seven + 1), self.hi.get(s, seven - 1)
+            for way, road in (("up to", range(hi + 1, len(ORDER))), ("down to", range(lo - 1, -1, -1))):
+                if s not in self.lo and way == "down to":
+                    road = range(seven - 1, -1, -1)
+                held = [k for k in road if k in mine]
+                if not held or (s not in self.lo and way == "down to" and held == [seven]):
+                    continue
+                need = [k for k in road if k not in mine and (k < held[-1] if way == "up to" else k > held[-1])]
+                if s not in self.lo and way == "down to" and seven not in mine:
+                    need.append(seven)
+                # others can lay at most one card each between my turns, and I lay one a turn
+                turns = max(len(held), -(-len(need) // max(1, self.n - 1)))
+                out.append({"suit": s, "way": way, "end": ORDER[held[-1]], "mine": len(held), "need": len(need), "turns": turns})
+        return out
+
+    def panels(self, p, i):
+        if i is None or self.stage != "play" or not self.hands[i]:
+            return []
+        name = lambda r: "10" if r == "T" else r
+        lines = [f"{GLYPH[r['suit']]} {r['way']} {name(r['end'])}: {r['mine']} of yours"
+                 + (f", {r['need']} from others first" if r["need"] else ", nothing in the way") + f" · about {r['turns']} turn{'s' if r['turns'] != 1 else ''}"
+                 for r in sorted(self.roads(i), key=lambda r: -r["turns"])]
+        return [{"title": "🪭 Your roads out", "hint": True, "lines": [*lines, f"A rough guess at best: you have {len(self.hands[i])} to play, one a turn, and rivals may hold cards back."]}]
 
     def table(self, p, i):
         runs = []
