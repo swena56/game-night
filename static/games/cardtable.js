@@ -47,14 +47,15 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
       const k = (i - (t.me ?? 0) + t.n) % t.n, a = (k * 2 * Math.PI) / t.n;
       return { k, x: -Math.sin(a), y: Math.cos(a) };
     }
-    const send = (a) => {
+    const send = (a, refused) => {
       if (!a) return;
       const table = t, screen = R.table, actionCtx = ctx;
-      const dispatch = () => { const { type, ...rest } = a; actionCtx.quiet(actionCtx.act(type, rest)); };
+      const dispatch = () => { const { type, ...rest } = a; actionCtx.quiet(Promise.resolve(actionCtx.act(type, rest)).catch((e) => { refused?.(); throw e; })); };
       const confirmation = hooks.confirmAction?.(a, table, actionCtx);
       if (confirmation == null) return dispatch();
       Promise.resolve(confirmation).then(ok => {
         if (ok && screen?.isConnected && (t === table || hooks.confirmStillValid?.(a, table, t))) dispatch();
+        else refused?.();
       });
     };
     const place = (node, at) => { node.style.setProperty('--x', at.x.toFixed(3)); node.style.setProperty('--y', at.y.toFixed(3)); };
@@ -286,13 +287,24 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
     }
     const pickedRank = () => (keyCard.get(picked[0]) || '').slice(0, -1);
 
+    // send the picked cards; a refused play gets them back, and a second tap before the answer sends nothing
+    function sendPicked(to, min = 1) {
+      if (picked.length < min) return;
+      const cards = picked.slice(), key = pickKey;
+      picked = []; ctx.sfx('card');
+      send({ type: to.act, cards, ...(to.extra || {}) }, () => {
+        if (pickKey !== key || picked.length || !R.btns?.isConnected) return;
+        picked = cards; handView(); buttons();
+      });
+    }
+
     function buttons() {
       R.btns.innerHTML = '';
       const pick = t.pick;
       if (pick) {
         const b = ctx.el('button', 'primary big', `${pick.label}${pick.max > 1 ? ` (${picked.length})` : ''}`);
         b.disabled = picked.length < (pick.min ?? 1) || picked.length > pick.max;
-        b.onclick = () => { const cards = picked.slice(); picked = []; ctx.sfx('card'); send({ type: pick.act, cards, ...(pick.extra || {}) }); };
+        b.onclick = () => sendPicked(pick, pick.min);
         R.btns.append(b);
         // a game can name what's picked before it's sent (Big Two: "Full house: beats the straight")
         const said = picked.length && hooks.pickNote?.(picked.map((k) => keyCard.get(k)).filter(Boolean), t);
@@ -301,7 +313,7 @@ var CardTable = window.CardTable || (() => {   // var: several games load this h
         for (const alt of pick.alts || []) {
           const a = ctx.el('button', 'primary big alt', alt.label);
           a.disabled = picked.length < (alt.min ?? 1) || picked.length > (alt.max ?? pick.max);
-          a.onclick = () => { const cards = picked.slice(); picked = []; ctx.sfx('card'); send({ type: alt.act, cards, ...(alt.extra || {}) }); };
+          a.onclick = () => sendPicked(alt, alt.min);
           R.btns.append(a);
         }
       }

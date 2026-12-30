@@ -34,6 +34,8 @@ def straight_top(cards):
 def judge(cards):
     """(size, kind rank, key) for a legal combination, or None."""
     n = len(cards)
+    if not n:
+        return None
     rs = [rank(c) for c in cards]
     top = max(cards, key=val)
     if n in (1, 2, 3):
