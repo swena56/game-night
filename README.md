@@ -90,6 +90,8 @@ python3 droplet.py start --noip your-game-night.ddns.net --no-ssl
 ```
 
 Set `NOIP_HOSTNAME` to make `--noip` the default, so a bare `python3 droplet.py` deploys to it.
+No-IP asks update clients to give a contact email. Set `NOIP_CONTACT` to send one with the update;
+without it, only the client name is sent.
 
 `--no-ssl` serves plain HTTP on port 80 (`Caddyfile.http`) with no certificate, so only TCP 80
 needs to be open. It also works without `--noip`, using the Droplet's IPv4 address.
