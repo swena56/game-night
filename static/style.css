@@ -1400,19 +1400,6 @@ body.calm .pt-slot .pc.pt-hint, body.calm .pt-slot.pt-hint, body.calm .pt-tools 
 .seat-row.out { opacity: .45; }
 @keyframes lr-flash { from { background: #ffd16655; } to { background: var(--panel); } }  /* also Ship, Captain & Crew */
 
-/* lucky letters */
-.lucky { max-width: 680px; margin: 0 auto; --lk-th: clamp(30px, 8.5vw, 46px); }
-/* phones: the wheel gives up height so the board and the spin / letter controls fit under it */
-#lkSvg { position: absolute; inset: 6%; display: flex; justify-content: center; }
-/* room for three lines of tiles, so a new phrase doesn't move what's below (#61) */
-#lkScores tr.now td { background: #ffb7031a; }
-/* fixed-height status and action area, so buttons and letter keys appearing don't shift the page */
-#lkStatus { min-height: 2.6em; }
-/* the letter clock (#63) */
-.lk-clock .dd-bar { margin: 0 0 2px; width: 100%; }
-/* a phone on its side (#64): the wheel sits beside the phrase board */
-@media (orientation: landscape) and (max-height: 540px) and (min-width: 600px) { .lucky { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 10px; align-items: start;
-    --lk-th: clamp(22px, 3.2vw, 38px); } }
 /* #97: perks between boards, the ⚡ turbo button */
 /* mia: the call on the table, a leather cup that lifts off your dice, and the ladder of values */
 .mia { width: min(100%, 520px); margin: 0 auto; text-align: center; }
