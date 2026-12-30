@@ -44,6 +44,7 @@ class Hockey(Game):
         "First to the target score wins. 🔥 At match point the puck gets faster.",
         "🏒🏒 Double Trouble puts two pucks on the table.",
         "💥 Bank shots count double: a goal after the puck bounced off a side wall is worth 2.",
+        "After a goal the replay draws the puck's path and marks who touched it last.",
     ]
     name = "Air Hockey"
     icon = "🏒"
@@ -211,6 +212,7 @@ class Hockey(Game):
                     pk.vy -= (1 + HIT_BOUNCE) * dot * ny
                     self.hit_call(i, pk, before, coming)
                     self.hits += 1
+                    pk.touch = [i, round(pk.x, 4), round(pk.y, 4)]   # the last mallet on this puck, for the goal replay
                     pk.rally = getattr(pk, "rally", 0) + 1
                     if pk.rally == 10 and not getattr(self, "quiet_rally", False):
                         self.moment("🔥 10-hit rally: the puck is speeding up!", "gold", None)
@@ -264,7 +266,7 @@ class Hockey(Game):
         r = self.room
         who = r.players.get(self.seats[scorer])
         name = who.name if who else "?"
-        self.last_goal = {"by": scorer, "puck": k + 1, "bank": bool(banked), "worth": worth, "score": list(self.score)}   # #2317
+        self.last_goal = {"by": scorer, "touch": getattr(self.pucks[k], "touch", None) if k < len(self.pucks) else None, "puck": k + 1, "bank": bool(banked), "worth": worth, "score": list(self.score)}   # #2317
         r.add_log(f"🚨 GOAL!{' 💥 BANK SHOT counts double!' if worth == 2 else ''} {name} scores — {self.score[0]} : {self.score[1]}", "big" if max(self.score) >= self.s["target"] else "power")
         run = getattr(self, "run", [None, 0])
         run = [scorer, run[1] + 1] if run[0] == scorer else [scorer, 1]

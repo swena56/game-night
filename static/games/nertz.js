@@ -10,6 +10,15 @@ UI.nertz = CardTable.screen('nertz', {
       lab.append(cb, ' ⚡ One-tap moves (only when a card has a single legal place)');
       box.append(lab);
     }
+    // the newest card in the middle, as a line of words so it can't be taken for a card to tap
+    let last = refs.mid.querySelector('.nz-last');
+    if (!last) { last = ctx.el('div', 'nz-last'); last.setAttribute('role', 'status'); refs.piles.after(last); }
+    last.hidden = !t.lastMove;
+    if (t.lastMove && last.dataset.n !== String(t.lastMove.n)) {
+      last.dataset.n = t.lastMove.n; last.textContent = '⬆ ' + t.lastMove.text;
+      last.style.setProperty('--pc', ctx.player(t.seats[t.lastMove.seat])?.color ?? '#888');
+      last.classList.remove('new'); void last.offsetWidth; last.classList.add('new');
+    }
     const nertz = refs.rows.children[0];
     nertz?.classList.toggle('nz-near-empty', t.nertzRemaining != null && t.nertzRemaining > 0 && t.nertzRemaining <= 2);
     const panel = refs.hint.parentElement;

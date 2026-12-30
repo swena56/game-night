@@ -57,9 +57,11 @@ UI.holdem = (() => {
     side.innerHTML = `<section class="panel he-details"><h3>Table details</h3>
       <details id="heStats"><summary>Your hand</summary><div id="heMyStats"></div></details>
       <details id="heHist"><summary>Hand history</summary><div id="heHistList"></div></details>
+      <details id="hePractice"><summary>🎓 Practice a hand</summary><div id="hePracticeBody"></div></details>
       <details><summary>Hand rankings</summary><ol><li>Straight flush</li><li>Four of a kind</li><li>Full house</li><li>Flush</li>
       <li>Straight</li><li>Three of a kind</li><li>Two pair</li><li>Pair</li><li>High card</li></ol></details>
     </section>`;
+    $('hePractice').ontoggle = () => { if ($('hePractice').open && !$('hePracticeBody').childElementCount) practice(); };
     $('heFold').onclick = () => void bet('fold');
     $('heCall').onclick = () => {
       const h = S.holdem, available = h.maxRaise - h.myBet;
@@ -97,6 +99,30 @@ UI.holdem = (() => {
     for (const [id, type] of [['heNextBtn', 'next'], ['heRebuy', 'rebuy'], ['heShow', 'show']]) {
       $(id).onclick = () => send(type);
     }
+  }
+
+  // 🎓 a made-up spot from the server; the live table is never read or changed
+  async function practice(seed, choice) {
+    const box = $('hePracticeBody');
+    if (!box || !ctx.peek) return;
+    for (const b of box.querySelectorAll('button')) b.disabled = true;
+    let q;
+    try { q = await ctx.peek({ what: 'practice', ...(choice ? { seed, choice } : {}) }); }
+    catch (e) { ctx.toast(e.message); for (const b of box.querySelectorAll('button')) b.disabled = false; return; }
+    if (!box.isConnected) return;
+    const row = (label, cards) => { const r = ctx.el('div', 'he-prac-row'); r.append(ctx.el('small', '', label), ...cards.map((c) => face(c, 'small'))); return r; };
+    box.replaceChildren(ctx.el('p', 'hint left', 'Practice only: not your cards, not your chips.'), row('You hold', q.cards));
+    if (q.board.length) box.append(row(street[q.stage], q.board));
+    box.append(ctx.el('p', '', `${q.stage === 'preflop' ? 'Before the flop. ' : ''}One opponent, who plays ${q.range}, bets. The pot is ${num(q.pot)} and it costs ${num(q.call)} to call.`));
+    const buttons = ctx.el('div', 'row he-prac-buttons');
+    if (choice) {
+      box.append(ctx.el('p', 'he-prac-verdict ' + (q.right ? 'good' : 'bad'), q.right ? `✅ ${choice[0].toUpperCase() + choice.slice(1)} is right.` : `❌ Better: ${q.best}.`),
+        ...q.why.map((x) => ctx.el('p', '', x)));
+      const next = ctx.el('button', 'primary', 'Another hand'); next.onclick = () => practice(); buttons.append(next);
+    } else for (const x of ['fold', 'call', 'raise']) {
+      const b = ctx.el('button', '', x[0].toUpperCase() + x.slice(1)); b.onclick = () => practice(q.seed, x); buttons.append(b);
+    }
+    box.append(buttons);
   }
 
   function unmount() {

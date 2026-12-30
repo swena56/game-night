@@ -60,6 +60,7 @@ class TrickGame(CardGame):
         self.won = [[] for _ in range(self.n)]
         self.played = set()
         self.broken = False
+        self.trick_log = []      # every finished trick of this hand: {cards: [[seat, card]], winner}
         for i in range(self.n):
             self.sort_hand(i)
         self.to(leader)
@@ -96,6 +97,7 @@ class TrickGame(CardGame):
         self.won[w].extend(cards)
         self.played.update(cards)
         self.last = {"cards": [[s, c] for s, c in self.trick], "winner": w}
+        self.__dict__.setdefault("trick_log", []).append(self.last)
         self.room.add_log(f"🃏 {show(cards)} → {self.nm(w)}", "question")
         self.trick = []
         self.on_trick(w, cards)

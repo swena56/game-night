@@ -57,3 +57,8 @@ body.focus .ra-stage { height: max(220px, calc(var(--room) - 155px)); }
   .ra > .sm-bar .hint { display: none; }
   .ra > .sm-bar button { pointer-events: auto; min-width: 76px; padding: 10px 12px; font-size: 15px; opacity: .92; }
 }
+
+/* 📈 the lap trace */
+.ra-trace canvas { display: block; width: min(100%, 260px); aspect-ratio: 1; margin: 4px auto; }
+.ra-trace-laps { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.ra-trace-laps .on { outline: 2px solid var(--accent); }

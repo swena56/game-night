@@ -90,6 +90,7 @@ class Bridge(TrickGame):
         "Make your contract for trick points plus bonuses (game, slam, overtricks); fail and the defenders score.",
         "Chicago: four deals with set vulnerability. Highest total wins.",
         "An option: honors. Holding four of the five top trump honors in one hand scores 100 for that side, all five 150, and four aces at no trumps 150.",
+        "🌉 After each deal, the auction review sets the bidding against the tricks taken.",
     ]
     min_players, max_players = 4, 4
     teams = True
@@ -382,7 +383,32 @@ class Bridge(TrickGame):
         ledger.append(f"Deal {self.deal_no}: {bname(self.contract)} {'made' if sc >= 0 else 'down'} · {self.side_name(0)} {self.score[0]} – {self.score[1]} {self.side_name(1)}")
         for line in ledger:
             self.recap_line("📒 " + line)
+        self.set_review(f"🌉 Auction review, deal {self.deal_no}", self.auction_review(took))
         self.next_deal()
+
+    def auction_review(self, took):
+        """The auction against the tricks taken. Every card has been played by now, so nothing here is secret."""
+        side, lvl, strain = self.declarer % 2, int(self.contract[0]), self.contract[1]
+        vul, own = self.vul(side), self.side_name(side)
+        got = contract_score(lvl, strain, self.dbl, vul, took)
+        lines = [f"Final contract {bname(self.contract)}{' doubled' if self.dbl == 1 else ' redoubled' if self.dbl == 2 else ''}: declarer {self.nm(self.declarer)}, dummy {self.nm(self.dummy)}.",
+                 "Auction: " + ", ".join(f"{self.nm(t)} {bname(c)}" for t, c in self.calls) + "."]
+        hcp = [sum(HCP.get(rank(c), 0) for k in (s, s + 2) for c in self.dealt[k]) for s in (0, 1)]
+        lines.append(f"High-card points: {self.side_name(0)} {hcp[0]}, {self.side_name(1)} {hcp[1]}.")
+        best = max(range(1, 8), key=lambda l: (contract_score(l, strain, 0, vul, took), l)) if took > 6 else 0
+        most = contract_score(best, strain, 0, vul, took) if best else 0
+        if best and most > got:
+            if best > lvl:
+                lines.append(f"Missed: with these {took} tricks, {bname(f'{best}{strain}')} would have scored {most} instead of {got}.")
+            else:
+                lines.append(f"Too high: with these {took} tricks, {bname(f'{best}{strain}')} would have scored {most} for {own}, not lost {-got}.")
+        elif got >= 0:
+            lines.append(f"Nothing missed: no other {bname('1' + strain)[1:]} contract scores more with {took} tricks.")
+        else:
+            lines.append(f"No {bname('1' + strain)[1:]} contract makes with {took} tricks.")
+        if got < 0 and not self.dbl:
+            lines.append(f"Missed by {self.side_name(1 - side)}: a double was worth {-contract_score(lvl, strain, 1, vul, took)} instead of {-got}.")
+        return lines
 
     def next_deal(self):
         if self.deal_no >= self.s["deals"]:

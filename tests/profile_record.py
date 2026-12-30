@@ -93,7 +93,7 @@ if r.returncode == 0:
     lh = dict((t, x) for t, x in o["lastHearts"]["lines"])
     check("a personal best and an easy win earn their XP", lh.get("📈 Personal best") == 15 and lh.get("🏆 Win vs Easy") == 15 and "🆕 First play" not in lh, o["lastHearts"])
     check("xp and level kept in the record", p["xp"] > 300 and p["lvl"] == o["look"]["lvl"] >= 4, (p["xp"], p["lvl"]))
-    check("the look shows the newest unlocked frame and title", o["look"] == {"lvl": p["lvl"], "frame": "bronze", "title": "regular" if p["lvl"] >= 5 else "rookie"}, o["look"])
+    check("the look shows the newest unlocked frame and title", o["look"] == {"lvl": p["lvl"], "frame": "silver" if p["lvl"] >= 6 else "bronze", "title": "regular" if p["lvl"] >= 5 else "rookie"}, o["look"])
     check("suggests a game not played yet", o["suggestFresh"] in ("oware", "speed"), o["suggestFresh"])
     check("then one with the fewest stars", o["suggest"] in ("yacht", "go", "oware", "speed"), o["suggest"])
 

@@ -10,7 +10,7 @@ last trick one more. The bidders must make their bid with meld plus points, or l
 keeps its meld only if it takes a trick. First pair to 150 wins."""
 import random
 
-from .cardbase import GameError, rank, suit, pretty, show, SUIT_NAME
+from .cardbase import GameError, rank, suit, pretty, show, SUIT_NAME, GLYPH
 from .tricks import TrickGame
 
 
@@ -59,6 +59,7 @@ class Pinochle(TrickGame):
         "Aces, tens and kings won count 1 each, the last trick 1 more (25 in all).",
         "Bidders need meld + points ≥ bid, or lose the bid. First pair to 150 wins.",
         "An option: a side that takes ten or more of the twelve tricks (a romp) scores 20 extra.",
+        "💍 The meld helper (with hints on) adds up your own meld for each trump suit before you bid.",
     ]
     min_players, max_players = 4, 4
     teams = True
@@ -262,6 +263,18 @@ class Pinochle(TrickGame):
 
     def final_scores(self):
         return {pid: self.score[k % 2] for k, pid in enumerate(self.seats)}
+
+    def panels(self, p, i):
+        """Your own meld under each trump suit, while bidding and naming trumps. Your partner's stays unknown."""
+        if i is None or self.stage not in ("bid", "trump"):
+            return []
+        melds = {s: meld_of(self.hands[i], s) for s in "CDHS"}
+        order = sorted("CDHS", key=lambda s: -melds[s][0])
+        lines = [f"{GLYPH[s]} trumps: {melds[s][0]}" + (f" ({', '.join(melds[s][1])})" if melds[s][1] else "") for s in order]
+        best, target = melds[order[0]][0], self.bid if self.stage == "trump" else self.bid + 1
+        lines.append(f"A bid of {target} needs {max(0, target - best)} more from your partner's meld and the 25 trick points"
+                     + (", with at least one trick." if best >= target else "."))
+        return [{"title": "💍 Meld helper", "hint": True, "lines": lines}]
 
     def table(self, p, i):
         info = []

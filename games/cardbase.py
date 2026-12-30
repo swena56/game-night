@@ -15,6 +15,7 @@ The table shape (what `table(p, i)` returns, merged over seats/me/n/stage):
   pick:    {act, min, max, label, same}: choose cards, then the button sends {type: act, cards: [...]}
   buttons: [{label, a: {type, ...}, kind: 'primary' | 'danger' | ''}]
   note, banner, scores: {title, rows: [{seat, value, sub}], hint}, mine (my move in a simultaneous stage)
+  panels:  [{title, lines, open}] folding panels beside the scores (see `panels` and `set_review`)
 
 Flow: turn-based stages use room.begin_turn (self.to(i)); simultaneous stages put seats in
 self.waiting; a pause (self.pause(fn, secs)) shows a result and then calls fn. The bots, timeouts and
@@ -259,6 +260,16 @@ class CardGame(Game):
     def table(self, p, i):
         return {}
 
+    def panels(self, p, i):
+        """Folding side panels for viewer p in seat i (None for a watcher): [{title, lines, open, hint}].
+        `hint: True` marks advice, which a table with hints off doesn't get.
+        They are built per viewer, so a line about someone's own cards may only go to that seat."""
+        return []
+
+    def set_review(self, title, lines):
+        """A public look back at the hand just finished; it stays up until the next one ends."""
+        self.review = {"title": title, "lines": [str(x) for x in lines]} if lines else None
+
     def view(self, p):
         i = self.seat(p)
         t = {"seats": self.seats, "me": i, "n": self.n, "stage": self.stage,
@@ -266,6 +277,10 @@ class CardGame(Game):
         t.update(self.table(p, i))
         if getattr(self, "hand_log", None) and not any(k in t for k in ("recap", "handRecap", "roundRecap", "bidReview")):
             t["recap"] = self.hand_log   # games with a recap of their own (Kowhist, Whist, Nertz…) keep just theirs
+        hints = getattr(self.room, "hints_ok", lambda: True)()
+        panels = [x for x in [*self.panels(p, i), getattr(self, "review", None)] if x and x["lines"] and (hints or not x.get("hint"))]
+        if panels:
+            t["panels"] = panels
         if self.room.turn is None and "turnText" not in t and self.room.phase == "playing":
             if self.waiting:
                 t["turnText"] = "⏳ Waiting for " + ", ".join(self.nm(k) for k in sorted(self.waiting))

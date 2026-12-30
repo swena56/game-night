@@ -8,7 +8,7 @@ import heapq
 import time
 
 from .base import GameError
-from .patience import SUITS, Patience, fits_on, rank, red, run_ok
+from .patience import RANKS, SUITS, Patience, fits_on, rank, red, run_ok
 
 FOUND = {s: i for i, s in enumerate(SUITS)}
 SOLVE_SECS = {"easy": 0.03, "normal": 0.4, "hard": 1.8}   # easy bots barely plan ahead
@@ -216,7 +216,7 @@ class FreeCell(Patience):
     howto = [
         "Build the four foundations up by suit, ace to king. All 52 cards start face up in eight columns.",
         "Move a column's top card onto a card one higher of the other colour, into a free cell (one card each), or into an empty column.",
-        "A run moves in one go when there's room for it: (free cells + 1), doubled for each empty column. Safe cards fly home on their own.",
+        "A run moves in one go when there's room for it: (free cells + 1), doubled for each empty column. Safe cards fly home on their own, and 🛡️ says why (or what a card still waits for).",
         "Everyone plays the same deal at once: 1 point per card home, +10 for clearing it, +5 for clearing it first.",
         "Drag, or tap a card then tap where it goes; double-tap sends a card home. ↩ undo is free, 💡 costs a point, 🏳️ ends your deal.",
     ]
@@ -274,7 +274,7 @@ class FreeCell(Patience):
         if not isinstance(dst, str) or not dst or dst[0] not in "tcf":
             raise GameError("Drop it on a column, a free cell or a foundation.")
         if dst == "f":
-            c = cards[0]
+            c = self.hand_home = cards[0]
             if n != 1 or b["f"][c[1]] != rank(c) - 1:
                 raise GameError(f"The {c[1]} foundation needs a {'A23456789TJQK'[b['f'][c[1]]] if b['f'][c[1]] < 13 else '—'} next.")
             b["f"][c[1]] += 1
@@ -357,12 +357,63 @@ class FreeCell(Patience):
                     changed = True
         return seq
 
+    # -- 🛡️ why a card went home, or waits
+
+    @staticmethod
+    def why_safe(card):
+        r = rank(card)
+        if r == 1:
+            return "aces always go straight home"
+        if r == 2:
+            return "only an ace could sit on it, and aces go home"
+        return f"both {'black' if red(card) else 'red'} {'A23456789TJQK'[r - 2].replace('T', '10')}s are home, so nothing can need to sit on it"
+
+    def do(self, p, a):
+        before = dict(self.boards[p.id]["f"])
+        super().do(p, a)
+        self.note_flown(p, before, a)
+
+    def note_flown(self, p, before, a):
+        """Remember which cards the last move sent home on their own (not the one the player moved there)."""
+        f = self.boards[p.id]["f"]
+        up = [RANKS[r] + s for s in SUITS for r in range(before[s], f[s])]
+        if a.get("dst") == "f" and up:      # the card moved by hand is the lowest of its suit that went up
+            low = [min((c for c in up if c[1] == s), key=rank) for s in {c[1] for c in up}]
+            mine = getattr(self, "hand_home", None)
+            up = [c for c in up if c != mine] if mine in low else up
+        self.flown = {**getattr(self, "flown", {}), p.id: sorted(up, key=rank)}
+
+    def act(self, p, a):
+        super().act(p, a)
+        if a.get("type") in ("undo", "auto"):       # those cards didn't fly on their own
+            self.flown = {**getattr(self, "flown", {}), p.id: []}
+
+    def safe_note(self, b, pid):
+        """What flew home and why; and the cards that could go home but wait, with the cards they wait for."""
+        tops = [c for c in b["c"] if c] + [col[-1] for col in b["t"] if col]
+        ready = [c for c in tops if b["f"][c[1]] == rank(c) - 1]
+        wait = []
+        for c in ready:
+            if not safe_home(c, b["f"]):
+                need = [RANKS[rank(c) - 2] + s for s in ("SC" if red(c) else "HD") if b["f"][s] < rank(c) - 1]
+                wait.append({"card": c, "for": need})
+        flew = [{"card": c, "why": self.why_safe(c)} for c in getattr(self, "flown", {}).get(pid, [])]
+        safe = [{"card": c, "why": self.why_safe(c)} for c in ready if safe_home(c, b["f"])]
+        return {"auto": bool(self.s.get("automove", True)), "flew": flew, "safe": safe, "wait": wait}
+
+    def view(self, p):
+        out = super().view(p)
+        if p.id in self.boards:
+            out[self.id]["safe"] = self.safe_note(self.boards[p.id], p.id)
+        return out
+
     def move_applied(self, p, a):
         if isinstance(a.get("dst"), str) and a["dst"][:1] == "c":
             self.cell_used = getattr(self, "cell_used", set()) | {p.id}
 
     def next_round(self):
         self.cell_used = set()
+        self.flown = {}
         super().next_round()
 
     def cleared_badges(self, p, b):

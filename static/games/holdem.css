@@ -227,3 +227,9 @@ body.side-open #game:has(.he) .layout:not(#_):not(#_) > aside { visibility: visi
   .he-main > button { flex-basis: 40%; }
   .he-seat.local .pc { --cw: min(32px, 12cqh); }
 }
+
+/* 🎓 the practice hand, in Table details */
+.he-prac-row { display: flex; align-items: center; gap: 4px; margin: 6px 0; }
+.he-prac-row small { min-width: 5em; }
+.he-prac-buttons { flex-wrap: wrap; }
+.he-prac-verdict { font-weight: 700; }

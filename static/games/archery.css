@@ -490,3 +490,8 @@ body.land[data-land="side"] .ar-darts > .ar-darts-board-wrap { grid-column: 1; g
 .ar-darts-indicators i[data-tag="big"] { background: #3d8962; border-color: #6fd39c; color: #fff; }
 .ar-darts-indicators i[data-tag="bust"] { background: #c14a48; border-color: #ff8a80; color: #fff; }
 .ar-darts-table .ar-darts-eff { color: #9fd6ff; font-variant-numeric: tabular-nums; }
+
+/* 📜 the shot history */
+.ar-hist > div { max-height: 260px; overflow-y: auto; }
+.ar-shot { margin: 6px 0; font-size: 13px; }
+.ar-shot small { display: block; color: var(--muted); }

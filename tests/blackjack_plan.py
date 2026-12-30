@@ -26,6 +26,7 @@ def table(deal, surrender=None, bo=False, rest="2C"):
     room.switch_game("twentyone")
     if surrender is not None:
         room.settings["surrender"] = surrender
+    room.settings["assist"] = "on"    # advice is off by default once two people play
     room.start()
     g = room.game
     g.shoe = [rest] * 60 + list(reversed(deal))   # seats in order, dealer up; again, dealer hole; then `rest`

@@ -101,11 +101,14 @@ g.tails["ghost"] = bo.id
 night(g, [ann, bo], ["grab", "grab"])
 check("both arrested together → richer wins", r.phase == "over" and r.winner == ann.id, (r.phase, r.winner, g.gold))
 
-# cash out still works as an escape hatch; endless/fixed modes are untouched
+# cashing out is for ♾️ endless nights (tests/heist_endless.py): last thief standing plays to its end
 r, g, ps = room()
 night(g, ps, ["rest"] * 3)
-g.act(r.players[r.host], {"type": "cashout"})
-check("host can cash out", r.phase == "over")
+try:
+    g.act(r.players[r.host], {"type": "cashout"})
+    check("no cash out in last thief standing", False)
+except server.GameError as e:
+    check("no cash out in last thief standing", "endless" in str(e) and r.phase == "playing", e)
 
 # bots play it out on their own
 random.seed(7)

@@ -30,3 +30,18 @@ body.land[data-land="side"] .sp > .sp-hand { grid-column: 2; grid-row: 1 / span 
 body.land[data-land="side"] .sp > .sp-mine { grid-column: 2; }
 body.land[data-land="side"] .sp-table { padding: 8px; }
 body.land[data-land="side"] .sp-row { min-height: 0; }
+
+/* both stocks, drawn alike */
+.sp-stock { position: relative; display: block; width: min(220px, 70%); height: 18px; margin: 2px auto; overflow: hidden; border-radius: 9px; background: #0006; }
+.sp-row > .sp-stock { flex: 0 0 min(220px, 70%); }
+.sp-stock i { position: absolute; inset: 0 auto 0 0; background: #2f8f5b; transition: width .2s; }
+.sp-stock b { position: relative; display: block; text-align: center; font-size: 12px; line-height: 18px; color: #fff; }
+.sp-layout { display: block; margin: 6px auto 0; }
+/* 🪞 face to face: two phones laid top to top */
+.sp.face .sp-pile .pc { --cw: min(118px, 27vw); }
+.sp.face .sp-side { width: 30px; }
+.sp.face #spThem { transform: rotate(180deg); }
+.sp.face.far .sp-table { flex-direction: row-reverse; }
+body.land[data-land="side"] .sp.face .sp-pile .pc { --cw: min(96px, 30vh); }
+body.land[data-land="side"] .sp > .sp-layout { grid-column: 2; }
+@media (prefers-reduced-motion: reduce) { .sp-stock i { transition: none; } }

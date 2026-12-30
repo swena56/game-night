@@ -79,3 +79,9 @@
 .ic-handles .on { outline: 2px solid var(--accent); }
 .ic-tut { margin-top: 8px; font-size: 13px; }
 .ic-tut p { margin: 4px 0; }
+
+/* 🎞️ the end replay */
+.ic-rep { display: block; width: 100%; max-width: 460px; height: auto; margin: 4px auto; border-radius: 8px; }
+.ic-rep-foot { display: flex; align-items: center; gap: 8px; }
+.ic-rep-foot p { flex: 1; margin: 0; }
+.ic-rep-foot .btn { flex: none; }

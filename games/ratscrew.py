@@ -33,6 +33,7 @@ class Ratscrew(CardGame):
         "Slap wrong and you burn a card under the pile.",
         "Run out and you're out. Collect every card to win.",
         "Variants: Beggar My Neighbour (face cards, no slaps), Slap Jack (no face cards; slap every jack), Snap (no face cards; slap pairs).",
+        "👋 The slap review says which rule each slap met, or what was missing.",
     ]
     min_players, max_players = 2, 6
     badges = {**CardGame.badges, "fast": ("👋", "Fastest hand", "Win five slaps in one game")}
@@ -177,8 +178,42 @@ class Ratscrew(CardGame):
 
     # -- slapping
 
+    def why(self, kind):
+        """The rule a slap met, or what was missing, with the cards it was judged on."""
+        p, v = self.pile, self.variant()
+        if kind == "jack":
+            return f"{pretty(p[-1])} is a jack"
+        if kind == "sandwich":
+            return f"sandwich: {show(p[-3:])}, the same rank either side"
+        if kind:
+            return f"{kind}: {show(p[-2:])}"
+        if not p:
+            return "the pile was empty: it had just been taken"
+        if v == "slapjack":
+            return f"{pretty(p[-1])} is not a jack"
+        if len(p) < 2:
+            return f"only {pretty(p[-1])} was down, and a slap needs two cards"
+        a, b = p[-2], p[-1]
+        if v == "ratscrew":
+            if len(p) >= 3 and rank(p[-3]) == rank(b):
+                return f"{show(p[-3:])} is a sandwich, but this table slaps doubles only"
+            if {rank(a), rank(b)} == {"K", "Q"}:
+                return f"{show([a, b])} is a marriage, but marriages are off"
+        return f"{pretty(b)} on {pretty(a)} is no pair" + (" or sandwich" if v == "ratscrew" and self.s.get("slaps", "both") == "both" else "")
+
+    def note_slap(self, i, kind):
+        ago = time.time() - getattr(self, "last_flip", time.time())
+        when = f", {ago:.1f} s after the flip" if self.stage == "window" else ""
+        self.slap_notes = [f"{'👋' if kind else '✋'} {self.nm(i)}{when}: {self.why(kind)}" + ("" if kind else ". Burns a card"),
+                           *getattr(self, "slap_notes", [])][:6]
+
+    def panels(self, p, i):
+        return [{"title": "👋 Slap review", "lines": getattr(self, "slap_notes", [])}]
+
     def slap(self, i):
         kind = self.slappable() if self.stage in ("window", "flip") else None
+        if kind or self.piles[i]:
+            self.note_slap(i, kind)
         if kind:
             self.slaps[i] += 1
             if self.slaps[i] == 5 and self.pl(i):

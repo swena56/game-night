@@ -134,6 +134,7 @@ class MeteorShot(Game):
         "Gravity shifts between rounds, changing the comet's arc. The current gravity is shown in the HUD and shot preview.",
         "🌀 Some rounds have a twist: a 🌪️ gale doubles the wind, a 🍀 lucky ring pays ×1.5.",
         "The best-scoring shot each round earns a 25-point Round MVP bonus. Tied best shots all earn it.",
+        "With full aim help, a line shows how near the comet passes the ring's centre: ✅ through, ❌ past it, or 🪨 into an asteroid.",
     ]
     settings_schema = {"shots": ("Shots", [(3, "3 shots"), (5, "5 shots")], 3),
                        "guide": ("Aim help", [("part", "Start of the arc"), ("full", "Whole path and score estimate (easy)")], "part"),

@@ -39,10 +39,10 @@ except server.GameError:
 r = server.Room("TEST")
 h, a, b = (r.add_player(n) for n in ("H", "A", "B"))
 h.category_progress = {"cards": 10}
-r.settings = server.default_settings("gofish")
+r.settings = server.default_settings("lastcard")
 r.start()
 r.leave(h)
-assert r.phase == "playing" and r.host in (a.id, b.id) and not r.game_unlocked("gofish")
+assert r.phase == "playing" and r.host in (a.id, b.id) and not r.game_unlocked("lastcard")
 n = r.game_no
 r.act(a, {"type": "restart", "agree": True})
 r.act(b, {"type": "restart", "agree": True})

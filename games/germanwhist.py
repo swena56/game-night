@@ -23,6 +23,7 @@ class GermanWhist(TrickGame):
         "When the stock runs out, play the last thirteen tricks: they count. Most tricks wins the hand by the difference.",
         "🏁 Last trick (an option): whoever wins the final counted trick scores a bonus 1.",
         "After the last hand, most points wins.",
+        "🦅 Stock picks lists every card won from the stock. The cards drawn face down stay your own secret.",
     ]
     min_players, max_players = 2, 2
     badges = {**TrickGame.badges, "slam": ("💫", "Grand slam", "Take all thirteen tricks of the second half")}
@@ -50,6 +51,7 @@ class GermanWhist(TrickGame):
         self.got = None
         self.lastwin = None
         self.hand_recap = None
+        self.picks = []
         self.room.add_log(f"🃏 Hand {self.hand_no}: {pretty(self.stock[0])} turned, {SUIT_NAME[self.trump]} are trumps.")
         self.leader = 1 - self.leader
         self.start_tricks(self.leader)
@@ -72,6 +74,9 @@ class GermanWhist(TrickGame):
             self.sort_hand(0)
             self.sort_hand(1)
             self.got = {"seat": w, "card": up}
+            card = next(c for s, c in self.last["cards"] if s == w)
+            self.__dict__.setdefault("picks", []).append({"winner": w, "with": card, "up": up, "hidden": hidden,
+                                                          "next": self.stock[0] if self.stock else None})
             self.room.add_log(f"{self.nm(w)} takes {pretty(up)}.")
             if not self.stock:
                 self.phase = 2
@@ -109,6 +114,22 @@ class GermanWhist(TrickGame):
 
     def final_scores(self):
         return {pid: self.scores[k] for k, pid in enumerate(self.seats)}
+
+    def panels(self, p, i):
+        """The stock so far. The hidden card is told only to the player who drew it."""
+        lines = []
+        for n, k in enumerate(getattr(self, "picks", []), 1):
+            w = k["winner"]
+            who, verb = ("You", "take") if w == i else (self.nm(w), "takes")
+            line = f"{n}. {who} won with {pretty(k['with'])}: {verb} {pretty(k['up'])}"
+            if i == 1 - w:
+                line += f"; you drew {pretty(k['hidden'])}"
+            elif i is None:
+                line += f"; {self.nm(1 - w)} drew a hidden card"
+            else:
+                line += "; they drew a hidden card"
+            lines.append(line + (f". Next up: {pretty(k['next'])}" if k["next"] else ". Stock empty: tricks count from here"))
+        return [{"title": "🦅 Stock picks", "lines": lines[::-1]}]
 
     def table(self, p, i):
         info = [{"count": len(self.hands[k]), "tags": [f"tricks {self.counted[k]}" if self.phase == 2 else "first half"]} for k in range(2)]

@@ -74,12 +74,12 @@ UI.stones = (() => {
   const ZONES = [['short', '#8a93a3'], ['guard', '#5b8def'], ['draw', '#2ec27e'], ['through', '#e0a030'], ['hit', '#f07a3a'], ['peel', '#e04848']];
 
   function mount(main, side) {
-    gl = null; flat = null; anim = null; queue = []; seen = 0; primed = false; camMode = 'auto'; orbit.active = false; orbit.yaw = 0;
+    gl = null; flat = null; anim = null; queue = []; seen = 0; primed = false; repEnd = repData = null; camMode = 'auto'; orbit.active = false; orbit.yaw = 0;
     main.innerHTML = `<div class="ic"><div class="ic-hud"><span id="icEnd"></span><span id="icCount" class="ic-count"></span><span id="icTurn"></span></div>
       <div class="ic-stage" id="icStage">
         <button class="ic-cam ghost-btn" id="icCam" hidden title="Switch view">👁 Sheet</button>
         <div class="ic-live" id="icLive" hidden><b id="icSpeed"></b><span id="icCurlNow"></span><span id="icStop"></span><i id="icBrooms"></i></div>
-        <div class="ic-done" id="icDone" hidden><h3 id="icDoneTitle"></h3><p id="icDoneWhy" class="ic-why"></p><div id="icDoneCard"></div></div>
+        <div class="ic-done" id="icDone" hidden><h3 id="icDoneTitle"></h3><p id="icDoneWhy" class="ic-why"></p><div id="icDoneRep"></div><div id="icDoneCard"></div></div>
       </div>
       <div class="ic-ctl" id="icCtl">
         <div class="ic-row">
@@ -104,7 +104,7 @@ UI.stones = (() => {
           <button class="ic-pad ic-hard" id="icHardSweep" hidden aria-label="Hold for hard sweep"><span class="ic-padtxt">🔥 <b>HARD SWEEP</b><small>hold for max</small></span></button></div>
       </div>
       <p id="icHint" class="hint"></p></div>`;
-    side.innerHTML = '<div class="panel"><div id="icMode" class="hint left"></div><h3>Scoreboard</h3><div id="icCard" class="ic-card"></div><div id="icExtras" class="ic-extras"></div>'
+    side.innerHTML = '<div class="panel"><div id="icMode" class="hint left"></div><h3>Scoreboard</h3><div id="icCard" class="ic-card"></div><div id="icExtras" class="ic-extras"></div><details id="icRepBox" class="ic-rep-box" hidden><summary>🎞️ Last end, stone by stone</summary><div id="icRep"></div></details>'
       + '<details class="ic-tut"><summary>📘 How scoring and the hammer work</summary><p>Only one player (or team) scores in an end: whoever has the stone nearest the button. They score one point for every stone of theirs that is closer than the other side\'s best stone.</p><p><b>Example:</b> 🔴 has stones at 0.3 m and 0.9 m, 🔵 has one at 0.6 m: 🔴 scores <b>1</b> (only the 0.3 m stone beats 🔵\'s best). If 🔴\'s stones were at 0.3 m and 0.5 m, 🔴 would score <b>2</b>.</p><p><b>The hammer</b> is the last stone of the end: a big advantage, because nobody can answer it. It moves round the table each end.</p><p>🔥 The hot stone scores double if it counts. Guards (stones in front of the house) protect stones behind them.</p></details>'
       + '<label class="ic-sweepsnd">🧹 Sweeping sound <select id="icSweepSnd"><option value="soft">Soft</option><option value="off">Off</option></select></label></div>';
     $('icSweepSnd').value = sweepPref();
@@ -403,8 +403,84 @@ UI.stones = (() => {
     if (!compact) box.append(ctx.el('p', 'hint left', `🎯 Only the player nearest the button scores: 1 for each of their stones in the house closer than anyone else's best. 🔥 Stone ${v.hot + 1} of this end is hot (counts 2). Hammer: ${nameOf(v.order[v.order.length - 1])}.`));
   }
 
+  // 🎞️ every throw of the end again, one after another, as the server recorded them; then the stones that scored and
+  // the measured distances. It draws what happened and works nothing out.
+  let repEnd = null, repData = null;
+  function endReplay(box, d) {
+    box.innerHTML = '';
+    const cv = document.createElement('canvas'), sh = sheet(); cv.width = 720; cv.height = 260; cv.className = 'ic-rep';
+    const note = ctx.el('p', 'hint left', ''), again = ctx.el('button', 'btn small', '↺ Again');
+    again.type = 'button'; const foot = ctx.el('div', 'ic-rep-foot'); foot.append(note, again); box.append(cv, foot);
+    const g = cv.getContext('2d'); if (!g) return;
+    const y0 = sh.hog - 1, k = Math.min(700 / (sh.back + 0.6 - y0), 250 / (2 * sh.half)), X = (y) => 10 + (y - y0) * k, Y = (x) => 130 + x * k;
+    const col = (o) => (o >= 0 ? colorOf(o) : o === -1 ? '#ffd23f' : '#9aa3b5');
+    const line = (f, upto) => { g.beginPath(); let on = false; for (const [x, y] of f.slice(0, upto)) { if (y < y0) continue; on ? g.lineTo(X(y), Y(x)) : g.moveTo(X(y), Y(x)); on = true; } g.stroke(); };
+    const gone = d.throws.flatMap((t) => (t.back ? [] : t.paths.filter((p) => p.end !== 'in')));
+    const final = () => {
+      const count = d.stones.filter((s) => s.counts).sort((a, b) => a.d - b.d), near = [...d.stones].filter((s) => s.d != null).sort((a, b) => a.d - b.d);
+      const tie = d.side == null && near.length > 1 && near[0].o !== near[1].o;
+      if (d.ring != null) { g.strokeStyle = '#ffd23f'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.arc(X(sh.tee), Y(0), d.ring * k, 0, 7); g.stroke(); g.setLineDash([]); }
+      for (const s of tie ? near.slice(0, 2) : count) {
+        g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(sh.tee), Y(0)); g.lineTo(X(s.y), Y(s.x)); g.stroke();
+        g.strokeStyle = '#ffd23f'; g.lineWidth = 5; g.beginPath(); g.arc(X(s.y), Y(s.x), sh.r * k + 5, 0, 7); g.stroke();
+      }
+      g.font = '700 28px sans-serif'; g.textAlign = 'left';
+      const put = [];   // labels in a column down the right, each level with its stone where there is room, joined by a line
+      for (const s of near.slice(0, 4).sort((a, b) => a.x - b.x)) put.push({ s, y: Math.max(Y(s.x) + 7, put.length ? put[put.length - 1].y + 31 : 30) });
+      const over = Math.max(0, (put[put.length - 1]?.y ?? 0) - 250), lx = 580;
+      for (const { s, y } of put) {
+        const ly = y - over, t = `${s.d.toFixed(2)} m`; g.strokeStyle = '#0b152699'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(s.y) + sh.r * k, Y(s.x)); g.lineTo(lx - 5, ly - 7); g.stroke();
+        g.lineWidth = 5; g.strokeStyle = '#0b1526'; g.strokeText(t, lx, ly); g.fillStyle = '#fff'; g.fillText(t, lx, ly);
+      }
+      const bits = [tie ? `Dead heat: ${nameOf(near[0].o)} and ${nameOf(near[1].o)} are both ${near[0].d.toFixed(2)} m away, so nobody scores.`
+        : count.length ? `Ringed: the scoring stone${count.length > 1 ? 's' : ''}, ${count.map((s) => `${s.d.toFixed(2)} m`).join(', ')} from the button.${d.ring != null ? ` The best rival stone is ${d.ring.toFixed(2)} m away (dashed).` : ''}` : 'No stone scored.'];
+      if (count.some((s) => s.hot)) bits.push('🔥 The hot stone counts double.');
+      if (gone.length) bits.push(`✕ ${gone.length} stone${gone.length > 1 ? 's' : ''} left play${gone.some((p) => p.end === 'short') ? ' (short of the hog line, or out)' : ''}.`);
+      if (d.throws.some((t) => t.back)) bits.push('🛡️ A guard takeout was put back.');
+      note.textContent = bits.join(' ');
+    };
+    const paint = (at) => {   // `at`: how many throws have been played, with a fraction for the one under way
+      g.fillStyle = '#dcecf7'; g.fillRect(0, 0, 720, 260);
+      for (const [r, c] of [[sh.house, '#3f78c9'], [sh.house * 0.667, '#fff'], [sh.house * 0.333, '#d9534f'], [0.15, '#fff']]) { g.fillStyle = c; g.beginPath(); g.arc(X(sh.tee), Y(0), r * k, 0, 7); g.fill(); }
+      g.strokeStyle = '#c0392b'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(sh.hog), 0); g.lineTo(X(sh.hog), 260); g.stroke();
+      d.throws.forEach((t, n) => {
+        if (n > at) return;
+        const part = Math.min(1, at - n);
+        for (const p of t.paths) {
+          g.strokeStyle = col(p.o); g.globalAlpha = n === Math.ceil(at) - 1 && at < d.throws.length ? 1 : 0.45; g.lineWidth = p.new ? 4 : 2.5; g.setLineDash(p.new ? [] : [6, 5]);
+          line(p.f, Math.max(1, Math.ceil(p.f.length * part))); g.setLineDash([]); g.globalAlpha = 1;
+          const [x, y] = p.f[p.f.length - 1];
+          if (part >= 1 && p.end !== 'in' && !t.back && y >= y0) { g.fillStyle = '#0b1526'; g.font = '700 22px sans-serif'; g.textAlign = 'center'; g.fillText('✕', X(y), Y(x) + 8); }
+        }
+      });
+      if (at >= d.throws.length) for (const s of d.stones) {
+        g.fillStyle = col(s.o); g.strokeStyle = '#0b1526'; g.lineWidth = 2; g.beginPath(); g.arc(X(s.y), Y(s.x), sh.r * k, 0, 7); g.fill(); g.stroke();
+        if (s.hot) { g.font = '18px sans-serif'; g.textAlign = 'center'; g.fillText('🔥', X(s.y), Y(s.x) + 6); }
+      }
+    };
+    let token = 0;
+    const play = () => {
+      const mine = ++token, t0 = performance.now(), step = Math.min(700, 3200 / Math.max(1, d.throws.length));
+      const tick = (now) => {
+        if (mine !== token || !cv.isConnected) return;
+        const at = motionOK() ? Math.min(d.throws.length, Math.max(0, now - t0) / step) : d.throws.length;
+        paint(at);
+        const by = d.throws[Math.min(d.throws.length - 1, Math.floor(at))];
+        if (at < d.throws.length) { note.textContent = by ? `Stone ${Math.floor(at) + 1} of ${d.throws.length}: ${nameOf(by.by)}${by.hot ? ' 🔥' : ''}` : ''; requestAnimationFrame(tick); } else final();
+      };
+      tick(t0);
+    };
+    again.onclick = play; play();
+  }
+
   function renderDone() {
     const v = S.stones;
+    if (v.endReplay && repEnd !== v.endReplay.end) {
+      repEnd = v.endReplay.end; repData = v.endReplay;
+      if (repData.throws.length) endReplay($('icDoneRep'), repData); else $('icDoneRep').innerHTML = '';
+      const box = $('icRepBox'); box.hidden = !repData.throws.length; box.open = false; $('icRep').innerHTML = '';
+      box.ontoggle = () => { if (box.open) endReplay($('icRep'), repData); };
+    }
     if (!v.between) { $('icDone').hidden = true; return; }
     const [side, pts] = v.endsLog[v.endsLog.length - 1] || [null, 0];
     const m = v.endMeasure;
@@ -1020,7 +1096,7 @@ UI.stones = (() => {
         mark.visible = v.between && !busy() && counted.has(s.id);
         if (mark.visible) mark.scale.setScalar(1 + 0.12 * Math.sin(now / 180));
       }
-      for (const [id, m] of meshes) if (!seenIds.has(id)) { scene.remove(m); if (m.userData.twin) { mirror.remove(m.userData.twin); m.userData.twin.traverse((o) => o.material?.dispose?.()); } m.traverse((o) => { if (o.material && o.material !== bodyMat && !o.material.map) o.material.dispose(); }); meshes.delete(id); }
+      for (const [id, m] of meshes) if (!seenIds.has(id)) { scene.remove(m); if (m.userData.twin) { mirror.remove(m.userData.twin); m.userData.twin.traverse((o) => o.material?.dispose?.()); } m.traverse((o) => { if (o.material && !o.material.map)   /* the granite, which stones share, has a map */ o.material.dispose(); }); meshes.delete(id); }
       // the broom while you aim, and the path for its first stretch
       const aiming = myTurn() && !busy();
       broom.visible = aimLine.visible = pathLine.visible = pathEnd.visible = aiming;

@@ -7,9 +7,10 @@ if you can't follow, play anything. There are four points: High (whoever holds t
 play), Low (whoever holds the lowest trump in play), Jack (whoever takes the trump jack) and Game (most
 card points taken: A 4, K 3, Q 2, J 1, 10 10). The bidder must make their bid or is set back by it.
 First to the target wins; if two get there together, the bidder goes out first."""
+import math
 import random
 
-from .cardbase import GameError, deck, rank, suit, pretty, show, SUIT_NAME
+from .cardbase import GameError, deck, rank, suit, pretty, show, SUIT_NAME, GLYPH
 from .tricks import TrickGame
 
 GAME_PTS = {"A": 4, "K": 3, "Q": 2, "J": 1, "T": 10}
@@ -28,6 +29,7 @@ class Pitch(TrickGame):
         "Points: High (top trump in play), Low (lowest trump in play), Jack (whoever takes the trump jack), Game (most A4 K3 Q2 J1 10s10).",
         "Make your bid or lose that many. First to the target wins.",
         "An option: take all four points (a sweep) and score 2 bonus points.",
+        "⚾ While bidding (with hints on), a panel weighs High, Low, Jack and Game for each suit you hold.",
     ]
     min_players, max_players = 2, 4
     order = "23456789TJQKA"
@@ -259,6 +261,32 @@ class Pitch(TrickGame):
 
     def final_scores(self):
         return {pid: self.score[self.side(k)] for k, pid in enumerate(self.seats)}
+
+    def outlook(self, i, s):
+        """The four points with s as trumps, from seat i's cards alone: {point: words}. High and Low go to whoever
+        was dealt them (end_hand scores them that way), Jack and Game to whoever wins the cards."""
+        mine = [self.power(c) for c in self.hands[i] if suit(c) == s]
+        unseen, dealt = 52 - len(self.hands[i]), 6 * (self.n - 1)
+        def safe(k):   # the chance that none of k particular unseen cards was dealt to anyone else
+            return math.comb(unseen - k, dealt) / math.comb(unseen, dealt) if unseen - k >= dealt else 0.0
+        chance = lambda k: "sure" if not k else f"{round(100 * safe(k))}%"
+        hi, lo = max(mine), min(mine)
+        game = sum(GAME_PTS.get(rank(c), 0) for c in self.hands[i])
+        return {"High": f"{pretty(self.order[hi] + s)} {chance(12 - hi)}", "Low": f"{pretty(self.order[lo] + s)} {chance(lo)}",
+                "Jack": "yours if you win its trick" if "J" + s in self.hands[i] else "only if dealt, and you must catch it",
+                "Game": f"{game} of the 80 card points in hand"}
+
+    def panels(self, p, i):
+        if i is None or self.stage != "bid":
+            return []
+        lines = []
+        for s in sorted("CDHS", key=lambda s: -self.estimate(i, s, "hard")):
+            if any(suit(c) == s for c in self.hands[i]):
+                lines.append(f"{GLYPH[s]}: " + " · ".join(f"{k} {v}" for k, v in self.outlook(i, s).items()))
+        lines.append("High and Low go to the player dealt them; the odds are that nobody holds a better one."
+                     + (" Your partner's cards count for you too." if self.teams else "")
+                     + (" All four points: +2." if self.s.get("sweep", True) else ""))
+        return [{"title": "⚾ What each suit could score", "hint": True, "lines": lines}]
 
     def table(self, p, i):
         info = []

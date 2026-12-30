@@ -392,6 +392,7 @@ class Midway(Game):
         "🏀 Basketball: Tap a ball and flick up to shoot. A longer flick hits the glass. In Swish & Bank, follow a clean swish with a made bank shot for +3. Use the mark on the power meter to judge your flick. Baskets are worth one, and a clean swish during the hot hand pays one extra.",
         "🔔 Skee Roll, Ring Toss and Can Slam hide a gold jackpot: the first to hit it wins +100. 🔥 Three good throws in a row and every good throw pays double until you miss (in every booth).",
         "Most 🎟 tickets after the last booth wins; ties go to the most jackpots.",
+        "❔ Show me a throw demonstrates the booth's aim and power. It uses up none of your throws.",
     ]
     name = "Midway Night"
     icon = "🎪"

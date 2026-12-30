@@ -138,6 +138,82 @@ def equity(mine, board, opponents, trials, rng):
     return won / trials
 
 
+# -- 🎓 the practice hand: a made-up spot against a range of hands. It is worked out from its seed alone, so it
+#    neither reads nor changes the live table.
+RANGES = [(1.0, "any two cards"), (0.35, "roughly the best third of hands"), (0.12, "only strong hands (the best eighth)")]
+CLOSE = 0.04           # within this of a boundary, either choice is fine
+VALUE_RAISE = 0.6      # this far ahead of the range, more chips in the pot is good
+_ranked = []
+
+
+def chen(cards):
+    """Chen's quick strength score for two hole cards."""
+    hi, lo = sorted((VALUE[c[0]] for c in cards), reverse=True)
+    score = {14: 10, 13: 8, 12: 7, 11: 6}.get(hi, hi / 2)
+    if hi == lo:
+        return max(5, score * 2)
+    gap = hi - lo - 1
+    score += (2 if cards[0][1] == cards[1][1] else 0) - {0: 0, 1: 1, 2: 2, 3: 4}.get(gap, 5)
+    return score + (1 if gap <= 1 and hi < 12 else 0)
+
+
+def range_hands(share, gone):
+    if not _ranked:
+        _ranked.extend(sorted(combinations([r + s for r in RANKS for s in SUITS], 2), key=lambda h: (-chen(h), h)))
+    return [h for h in _ranked[:int(len(_ranked) * share)] if not gone & set(h)]
+
+
+def range_equity(mine, board, hands, trials, rng):
+    """Share of the pot against one opponent holding one of `hands`: exact on the river, sampled before it."""
+    need, won = 5 - len(board), 0.0
+    if not need:
+        me = evaluate(mine + board)
+        for h in hands:
+            other = evaluate(list(h) + board)
+            won += 1 if me > other else 0.5 if me == other else 0
+        return won / len(hands)
+    deck = [r + s for r in RANKS for s in SUITS if r + s not in mine and r + s not in board]
+    for _ in range(trials):
+        h = rng.choice(hands)
+        full = board + rng.sample([c for c in deck if c not in h], need)
+        me, other = evaluate(mine + full), evaluate(list(h) + full)
+        won += 1 if me > other else 0.5 if me == other else 0
+    return won / trials
+
+
+def practice(seed, choice=None):
+    rng = random.Random(f"holdem practice {seed}")
+    deck = [r + s for r in RANKS for s in SUITS]
+    rng.shuffle(deck)
+    stage = rng.choice(STREETS)
+    mine, board = deck[:2], deck[2:2 + {"preflop": 0, "flop": 3, "turn": 4, "river": 5}[stage]]
+    share, label = rng.choice(RANGES)
+    pot = rng.choice([60, 100, 150, 240, 400])
+    call = max(10, round(pot * rng.choice([0.25, 0.5, 0.75, 1.0]) / 10) * 10)
+    pot += call                      # their bet is in the pot already
+    out = {"seed": seed, "stage": stage, "cards": mine, "board": board, "pot": pot, "call": call, "range": label}
+    if choice is None:
+        return out
+    eq = range_equity(mine, board, range_hands(share, set(mine + board)), 700, rng)
+    price = call / (pot + call)
+    best = "raise" if eq >= VALUE_RAISE else "call" if eq >= price else "fold"
+    fine = {best}
+    if abs(eq - price) <= CLOSE:
+        fine |= {"fold", "call"}
+    if abs(eq - VALUE_RAISE) <= CLOSE:
+        fine |= {"call", "raise"}
+    pc = lambda x: f"{round(100 * x)}%"
+    held = describe(mine + board).lower() if board else ' '.join(pretty(c) for c in mine)
+    why = [f"You hold {'a ' if held.startswith(('pair', 'straight', 'flush', 'full')) else ''}{held}. Against {label}, you win about {pc(eq)} of the time.",
+           f"Calling {call:,} for a pot of {pot + call:,} needs {pc(price)}.",
+           {"raise": f"You are well ahead ({pc(VALUE_RAISE)} or more), so raise to get more chips in.",
+            "call": "You win often enough to pay the price, but not often enough to raise for value.",
+            "fold": "You don't win often enough to pay the price. Raising here would be a bluff."}[best]]
+    if len(fine) > 1:
+        why.append(f"It is close: {' or '.join(x for x in ('fold', 'call', 'raise') if x in fine)} is fine.")
+    return {**out, "choice": choice, "best": best, "right": choice in fine, "equity": round(100 * eq), "price": round(100 * price), "why": why}
+
+
 class Holdem(Game):
     id = "holdem"
     solo_bots = 3
@@ -149,6 +225,7 @@ class Holdem(Game):
         "Blinds rise every few hands. Run out of chips and you're out (unless you 💸 buy back in). Last player with chips wins.",
         "With a turn timer, everyone has a 60 s ⏳ time bank: run out of time and it adds 20 s before you're folded.",
         "With 🎯 Bounties on, whoever wins the pot that knocks a player out collects a bounty of 10% of the starting chips.",
+        "🎓 Practice a hand (under Table details) deals a made-up spot: fold, call or raise, then see the odds. It never touches your chips.",
         "An option: 🔥 Hot streak pays a bonus of 5% of the starting chips for winning three hands in a row on your own.",
     ]
     name = "Texas Hold'em"
@@ -709,6 +786,17 @@ class Holdem(Game):
             "canRebuy": self.can_rebuy(p), "rebuysLeft": getattr(p.g, "rebuys", 0) if p.id in self.seats else 0,
             "rebuyWait": self.stage == "done" and len(self.alive()) < 2,
         }}
+
+    def peek(self, p, a):
+        """🎓 Practice: a made-up spot, then what it was worth. Nothing here touches the table or the room."""
+        if a.get("what") != "practice":
+            raise GameError("No hint right now.")
+        seed, choice = a.get("seed"), a.get("choice")
+        if seed is None:
+            return practice(random.randrange(1_000_000_000))
+        if type(seed) is not int or not 0 <= seed < 1_000_000_000 or choice not in ("fold", "call", "raise"):
+            raise GameError("Pick fold, call or raise.")
+        return practice(seed, choice)
 
     # -- bots: equity from their own cards and the board only, against pot odds
 

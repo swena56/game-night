@@ -40,6 +40,7 @@ def load_file(path):
 def play(game_id, players, settings, levels):
     room = server.Room("SIM")
     host = room.add_player("Host")
+    host.unlocked_games = [game_id]   # the XP unlocks are not what is being tested
     room.settings = server.default_settings(game_id)
     room.settings.update(settings)
     for i in range(players - 1):

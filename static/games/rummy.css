@@ -59,3 +59,8 @@ body.land[data-land="side"] .ru-hand .pc { --cw: 40px; }
 .ru-meld.staged.bad { outline: 2px dashed #e0565b; }
 .ru-bad { display: block; color: #ffb3b5; font-weight: 600; }
 .ru-left { opacity: .85; }
+
+/* ➕ the layoff planner */
+.ru-plan { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; font-size: 13px; }
+.ru-plan b { width: 100%; }
+.ru-plan button { white-space: normal; text-align: left; }

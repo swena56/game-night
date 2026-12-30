@@ -535,26 +535,66 @@ UI.cannon = (() => {
   // 🎯 the aim guide: the same flight as games/cannon.py's fly() (gravity 60, muzzle speed 140 × power, wind × 2.2
   // sideways, 120 steps a second); returns the dots and where it comes down
   function previewPath(c, me, terrain, tanks) {
-    const t = tanks[me], a = (aim.angle * Math.PI) / 180, v = 140 * aim.power, ax = (c.wind || 0) * 2.2 * (aim.shell === 'grenade' ? 0.25 : 1), DT = 1 / 120;
-    let x = t[0] + 8 * Math.cos(a), y = t[1] + 4 + 8 * Math.sin(a), vx = v * Math.cos(a), vy = v * Math.sin(a), armed = false, pvy, end = null;
-    const pts = [[x, y]];
-    for (let i = 0; i < 1440; i++) {
-      pvy = vy; vx += ax * DT; vy -= 60 * DT; x += vx * DT; y += vy * DT;
-      if (i % 4 === 0) pts.push([x, y]);
-      if (x < 0 || x >= c.w) { end = null; break; }
-      if (aim.shell === 'split' && pvy > 0 && vy <= 0) { end = { x, y, split: true }; break; }
-      let hit = false;
-      for (let j = 0; j < tanks.length; j++) {
+    const t = tanks[me], a = (aim.angle * Math.PI) / 180, v = 140 * aim.power, wind = (c.wind || 0) * 2.2, shell = aim.shell;
+    const x0 = t[0] + 8 * Math.cos(a), y0 = t[1] + 4 + 8 * Math.sin(a), f = { terrain, tanks, W: c.w, water: c.water };
+    const segs = flyShell(f, me, x0, y0, v * Math.cos(a), v * Math.sin(a), wind, shell);
+    const pts = [[x0, y0], ...segs.flatMap((s) => s.pts)];
+    if (c.guide !== 'full') return { pts: pts.slice(0, 11), ends: [] };  // only the start of the arc: judging the rest is the game
+    let ends = segs.map((s) => s.end).filter((e) => e && e.kind !== 'off' && e.kind !== 'lost').map((e) => ({ ...e, r: blastR(shell) }));
+    if (shell === 'air' && ends.length) {   // ✈️ the marker calls in five bombs of its own
+      const mark = ends[0].x;
+      ends = [-2, -1, 0, 1, 2].map((k) => mark + k * 12).filter((x) => x >= 1 && x <= c.w - 2)
+        .map((x) => flyShell(f, null, x, c.h + 12, 0, -45, wind, 'airbomb')[0].end).filter((e) => e.kind !== 'off' && e.kind !== 'lost').map((e) => ({ ...e, r: 10 }));
+    }
+    return { pts, ends };
+  }
+  // games/cannon.py's fly(), step for step (tests/cannon_preview.py checks them against each other): a splitter bursts
+  // into three at the top, a grenade bounces until its fuse is up, a driller bores on through the ground
+  function flyShell(f, owner, x, y, vx, vy, ax, shell, split = shell === 'split') {
+    const { terrain, tanks, W, water } = f, DT = 1 / 120, pts = [], bouncy = shell === 'grenade';
+    if (bouncy) ax *= 0.25;
+    let t = 0, n = 0, armed = owner == null, drill = shell === 'drill', dug = null, end = null;
+    const r1 = (q) => Math.round(q * 10) / 10;
+    while (t < 12) {
+      if (bouncy && t >= 3) { end = { kind: 'ground', x, y }; break; }
+      const px = x, pvy = vy, boring = dug != null && drill;
+      if (!boring) { vx += ax * DT; vy -= 60 * DT; }
+      x += vx * DT; y += vy * DT; t += DT; n++;
+      if (boring) dug += Math.hypot(vx, vy) * DT;
+      if (n % 4 === 0) pts.push([x, y]);
+      if (x < 0 || x >= W) { end = { kind: 'off', x, y }; break; }
+      if (split && pvy > 0 && vy <= 0) return [{ pts, end: null }, ...[-14, 0, 14].flatMap((d) => flyShell(f, owner, x, y, vx + d, vy, ax, shell, false))];
+      let hit = null;
+      if (!bouncy) for (let j = 0; j < tanks.length; j++) {
         const o = tanks[j]; if (o[2] <= 0) continue;
         const d = Math.hypot(x - o[0], y - (o[1] + 4));
-        if (j === me && !armed) { if (d > 9) armed = true; continue; }
-        if (d < 6) { hit = true; break; }
+        if (j === owner && !armed) { if (d > 9) armed = true; continue; }
+        if (d < 6) { hit = j; break; }
       }
-      const surf = Math.max(terrain[Math.floor(x)], c.water);
-      if (hit || y <= surf) { end = { x, y: hit ? y : surf }; break; }
+      if (hit != null) { end = { kind: 'tank', x, y, hit }; break; }
+      const ground = terrain[Math.floor(x)];
+      if (boring) {
+        if (y < 1 || dug >= 26) { end = { kind: 'ground', x, y: Math.max(1, y) }; break; }
+        if (y > ground + 1) drill = false;   // right through: it flies on as a plain shell
+        continue;
+      }
+      const surf = Math.max(ground, water);
+      if (y > surf) continue;
+      if (drill && ground >= water) { dug = 0; vx *= 0.6; vy *= 0.6; continue; }
+      if (bouncy && ground >= water) {
+        if (surf - y > 3 && terrain[Math.floor(px)] < y) { x = px; vx = -vx * 0.45; }   // off the side of a cliff
+        else {
+          y = surf;
+          const q = Math.floor(x), slope = (terrain[Math.min(W - 1, q + 2)] - terrain[Math.max(0, q - 2)]) / 4, m = Math.hypot(slope, 1), nx = -slope / m, ny = 1 / m, into = vx * nx + vy * ny;
+          if (into < 0) { vx = (vx - into * nx) * 0.75 - into * nx * 0.45; vy = (vy - into * ny) * 0.75 - into * ny * 0.45; }
+        }
+        continue;
+      }
+      end = { kind: ground < water ? 'water' : 'ground', x, y: surf }; break;
     }
-    const full = c.guide === 'full';  // otherwise only the start of the arc: judging the rest is the game
-    return { pts: full ? pts : pts.slice(0, 11), end: full ? end : null };
+    end ||= { kind: 'lost', x, y };
+    end.x = r1(end.x); end.y = r1(end.y); pts.push([end.x, end.y]);
+    return [{ pts, end }];
   }
 
   // ------------------------------------------------------------------------------------------------------------
@@ -1095,22 +1135,22 @@ UI.cannon = (() => {
         const gk = `${aim.angle}|${aim.power}|${aim.shell}|${c.wind}|${c.guide}|${tanks[me][0]}|${tanks[me][1]}|${shownTerrain === terrain}|${c.water}`;
         if (gk !== guideKey) {
           guideKey = gk;
-          const { pts, end } = previewPath(c, me, terrain, tanks);
+          const { pts, ends } = previewPath(c, me, terrain, tanks);
           const a = guideG.attributes.position.array;
           let n = 0;
           pts.forEach(([x, y], k) => { if (k % 2 || n >= 400) return; a[n * 3] = X(x); a[n * 3 + 1] = Math.min(y, H + 40); a[n * 3 + 2] = 0; n++; });
           guideG.setDrawRange(0, n); guideG.attributes.position.needsUpdate = true;
-          guide.userData.end = end;
+          guide.userData.ends = ends;
         }
-        const end = guide.userData.end;
-        if (end) {
+        const ends = guide.userData.ends || [];
+        if (ends.length) {   // a ring the size of the blast at every place the shell (or its bomblets) goes off
           target.visible = true;
-          const r = end.split ? 4 : aim.shell === 'air' ? 2 : blastR(aim.shell);
-          targetRing.position.set(X(end.x), end.y, 1); targetRing.scale.setScalar(r * (0.95 + 0.05 * Math.sin(t * 6)));
+          targetRing.visible = ends.length === 1;
+          if (ends.length === 1) { targetRing.position.set(X(ends[0].x), ends[0].y, 1); targetRing.scale.setScalar(ends[0].r * (0.95 + 0.05 * Math.sin(t * 6))); }
           airMarks.forEach((m, k) => {
-            m.visible = aim.shell === 'air';
-            const ax = end.x + (k - 2) * 12;
-            m.position.set(X(ax), Math.max(terrain[Math.max(0, Math.min(W - 1, Math.floor(ax)))], c.water), 1); m.scale.setScalar(10);
+            const e = ends.length > 1 ? ends[k] : null;
+            m.visible = !!e;
+            if (e) { m.position.set(X(e.x), e.y, 1); m.scale.setScalar(e.r); }
           });
         }
       }
@@ -1230,5 +1270,5 @@ UI.cannon = (() => {
     return null;
   };
 
-  return { mount, render, unmount, myMove, turnText };
+  return { mount, render, unmount, myMove, turnText, flyShell };
 })();

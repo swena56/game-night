@@ -252,3 +252,10 @@
 .mw-token[hidden] { display: none; }
 .mw-token.on { background: linear-gradient(135deg, #ffce54, #ff7c37); color: #24150b; }
 .mw-team { display: grid; gap: 4px; margin-bottom: 8px; }
+
+/* ❔ the tutorial throw */
+.mw-demo { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: #0b0818e0; color: #fff; font-size: 13px; }
+.mw-demo[hidden] { display: none; }
+.mw-demo span { flex: 1; }
+.mw-show { display: block; margin: 4px auto 0; }
+.mw-show[hidden] { display: none; }

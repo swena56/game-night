@@ -1,6 +1,8 @@
 // Speed: your rival's hand across the top, the two centre piles in the middle, your hand at the bottom.
 // Tap a card to play it; if it fits both piles it lifts, and you tap the pile you want.
 UI.speed = (() => {
+  let facing = false;
+  try { facing = !!localStorage.getItem('speed.facing'); } catch {}
   let S, ctx, chosen = null, seen = -1, seenRound = null, receivedAt = 0, tickTimer = 0, drag = null, stopDrag = null, dragged = false, streak = 0, lastMine = 0, prevTops = [];
   const SUIT = { S: '♠', H: '♥', D: '♦', C: '♣' };
   const RANKS = 'A23456789TJQK';
@@ -23,10 +25,38 @@ UI.speed = (() => {
         <button id="spPile1" class="sp-pile"></button><div id="spSide1" class="sp-side"></div></div>
       <div id="spNote" class="sp-note"></div>
       <div id="spHand" class="sp-row sp-hand"></div>
-      <div id="spMine" class="sp-mine"></div></div>`;
+      <div id="spMine" class="sp-mine"></div>
+      <button id="spLayout" class="ghost-btn sp-layout" type="button"></button></div>`;
+    $('spLayout').onclick = () => {
+      facing = !facing;
+      try { localStorage.setItem('speed.facing', facing ? '1' : ''); } catch {}
+      layout();
+    };
+    layout();
     side.innerHTML = '<div class="panel"><h3>Speed</h3><div id="spScore"></div><p class="hint left" id="spRule">Cards fit one rank up or down, any suit. K and A wrap round. No turns!</p></div>';
     for (const k of [0, 1]) $(`spPile${k}`).onclick = () => { if (chosen) send(chosen, k); };
     tickTimer = setInterval(tick, 200);
+  }
+
+  // 🪞 two phones top to top: seat two's piles swap sides, so each pile lies in one place across both phones.
+  // Only the arrangement changes; a pile keeps its number, so a tap or a drop plays the same card either way.
+  function layout() {
+    const box = document.querySelector('.sp');
+    if (!box) return;
+    box.classList.toggle('face', facing);
+    box.classList.toggle('far', facing && S?.speed?.me === 1);
+    $('spLayout').textContent = facing ? '🪞 Face to face: on' : '🪞 Face to face: off';
+    $('spLayout').setAttribute('aria-pressed', String(facing));
+  }
+
+  // both stocks drawn the same way from the same update: a bar that empties, and the count
+  function stockBar(i) {
+    const sp = S.speed, n = sp.stock[i], bar = ctx.el('span', 'sp-stock');
+    const fill = ctx.el('i'); fill.style.width = `${100 * n / (sp.stockFull || 15)}%`;
+    bar.append(fill, ctx.el('b', '', `🂠 ${n}`));
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', `${i === sp.me ? 'Your' : `${ctx.player(sp.seats[i])?.name ?? '?'}'s`} stock: ${n} cards`);
+    return bar;
   }
 
   function unmount() { clearInterval(tickTimer); stopDrag?.(); drag?.ghost?.remove(); drag = null; dragged = false; }
@@ -133,7 +163,8 @@ UI.speed = (() => {
     const top = $('spThem'); top.innerHTML = '';
     const tag = ctx.el('div', 'sp-who', `${rival?.name ?? '?'} · ${sp.hands[them] + sp.stock[them]} cards left${sp.streak && sp.run?.[them] > 0 ? ` · 🔥 ${sp.run[them]}/3` : ''}`);
     tag.style.color = rival?.color ?? 'inherit';
-    top.append(tag);
+    top.append(tag, stockBar(them));
+    layout();
     for (let i = 0; i < sp.hands[them]; i++) top.append(back('', 'small'));
 
     const flipped = seen !== -1 && sp.round === seenRound && sp.seq !== seen && !sp.last;
@@ -166,7 +197,8 @@ UI.speed = (() => {
     prevTops = [...sp.piles];
     if (sp.pairs) $('spRule').textContent = 'Cards fit one rank up or down, or 👯 the same rank, any suit. K and A wrap round. No turns!';
 
-    $('spMine').textContent = sp.me == null ? '' : `Your stock: ${sp.stock[me]} · ${sp.hands[me] + sp.stock[me]} cards to go${sp.streak && sp.run?.[me] > 0 ? ` · 🔥 ${sp.run[me]}/3` : ''}`;
+    $('spMine').textContent = sp.me == null ? '' : `${sp.hands[me] + sp.stock[me]} cards to go${sp.streak && sp.run?.[me] > 0 ? ` · 🔥 ${sp.run[me]}/3` : ''}`;
+    if (sp.me != null) $('spMine').prepend(stockBar(me));
     const score = $('spScore'); score.innerHTML = '';
     for (const i of [0, 1]) {
       const p = ctx.player(sp.seats[i]);

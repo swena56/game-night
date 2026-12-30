@@ -45,6 +45,7 @@ class Lantern(Game):
         "🐭 Sneak: winning a lot with a bid of 1 or 2 pays a +3 bonus on top.",
         "With market events on, some lots come with a twist: 🎁 a mystery lot keeps its value hidden until someone buys it, "
         "and 🌧 rain washes the whole table away if nobody buys that round.",
+        "📊 After the reveal, How each bid did says which bids cancelled each other and how close the rest came.",
     ]
     name = "Lantern Market"
     icon = "🏮"
@@ -163,6 +164,7 @@ class Lantern(Game):
         r.add_log(f"Lot {self.round} bids: {reveal}", "question")
         clashed = sorted({b for b in bids.values() if list(bids.values()).count(b) > 1})
         clash = f" ({' and '.join(map(str, clashed))} clashed)" if clashed else ""
+        rec["report"] = self.report(bids, win)
         if win:
             bid, lit = self.choices[win]
             gain = pot * 2 if lit else pot
@@ -212,6 +214,27 @@ class Lantern(Game):
                 r.add_log(f"🌅 The market closes; nobody takes {' + '.join(lot_name(v) for v in self.table)}.")
             return self.finish()
         self.new_round()
+
+    def report(self, bids, win):
+        """Each bid against the winning and the clashing ones, highest first. Built at the reveal, never before."""
+        r, out = self.room, []
+        nm = lambda pid: r.players[pid].name if pid in r.players else "?"
+        single = sorted(b for b in bids.values() if list(bids.values()).count(b) == 1)
+        for pid, b in sorted(bids.items(), key=lambda x: -x[1]):
+            same = [nm(o) for o, v in bids.items() if v == b and o != pid]
+            if pid == win:
+                text = (f"won, {b - single[-2]} above the next unmatched bid ({single[-2]})" if len(single) > 1
+                        else "won as the only bid nobody matched")
+            elif same:
+                text = f"cancelled by {' & '.join(same)}; " + (
+                    f"it was {'above' if b > bids[win] else 'below'} the winning {bids[win]}" if win
+                    else "it was the highest bid" if b == max(bids.values()) else f"{max(bids.values())} was bid higher")
+            else:
+                text = f"{bids[win] - b} short of the winning {bids[win]}"
+            if pid != win and self.choices[pid][1]:
+                text += "; the lantern burned out"
+            out.append([pid, b, text])
+        return out
 
     def finish(self):
         r = self.room

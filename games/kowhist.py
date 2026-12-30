@@ -22,6 +22,7 @@ class KnockOutWhist(TrickGame):
         "Win no tricks in a hand and you're knocked out 🥊.",
         "Most tricks picks trumps for the next hand and leads. Each hand has one card fewer.",
         "Take every trick of a hand, or be the last one in, and you win.",
+        "🥊 Knocked out? The review names a card that would have kept you in, had the others played the same.",
     ]
     min_players, max_players = 2, 6
     badges = {**TrickGame.badges, "sweep": ("🧹", "Clean sweep", "Win every trick of a hand")}
@@ -79,6 +80,7 @@ class KnockOutWhist(TrickGame):
                 self.knocked[k] = True
                 next(row for row in self.hand_recap["rows"] if row["seat"] == k)["knocked"] = True
                 self.moment(f"🥊 {self.nm(k)} is knocked out!", "bad", "groan")
+        self.set_review("🥊 How to have stayed in", [self.way_out(k) for k in alive if self.knocked[k]])
         alive = self.in_hand()
         if len(alive) == 1:
             return r.finish(self.pl(alive[0]), f"🏆 {self.nm(alive[0])} is the last one standing and wins Knock Out Whist!")
@@ -93,6 +95,22 @@ class KnockOutWhist(TrickGame):
         self.room.add_log(" · ".join(f"{self.nm(k)} {self.tricks[k]}" for k in alive) + f". {self.nm(self.chooser)} picks trumps.")
         self.stage = "score"
         self.pause(self.deal, 5)
+
+    def way_out(self, k):
+        """For a player just knocked out: a card that would have won a trick, had everyone else played the same.
+        By now every card is on the table, so their hand at each trick is what they played from there on."""
+        log = getattr(self, "trick_log", [])
+        mine = [next(c for s, c in h["cards"] if s == k) for h in log]
+        for n, h in enumerate(log):
+            cards, at = h["cards"], [s for s, _ in h["cards"]].index(k)
+            led = self.suit_of(cards[0][1])
+            # leading another suit would change what the others may play, so only the same suit is compared
+            suited = [c for c in mine[n:] if self.suit_of(c) == led]
+            for c in suited or mine[n:]:
+                if c != mine[n] and self.best_of([*cards[:at], (k, c), *cards[at + 1:]])[0] == k:
+                    return (f"{self.nm(k)}: on trick {n + 1}, {pretty_card(c)} instead of {pretty_card(mine[n])} would have won it "
+                            f"(trumps {SUIT_NAME[self.trump]}, the others playing the same).")
+        return f"{self.nm(k)}: no other card would have won a trick against what the others played."
 
     # -- actions and bots
 

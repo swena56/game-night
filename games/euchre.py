@@ -28,6 +28,7 @@ class Euchre(TrickGame):
         "Makers take 3 or 4 tricks: 1 point. All five: 2 (4 alone). Fewer than 3: the other side scores 2.",
         "First team to 10 points wins.",
         "An option: a trick won with the 9 of trumps earns its team 1 extra point, whoever made trumps.",
+        "🎺 The trump recap names both bowers, who sits out, and why a card is winning the trick.",
     ]
     min_players, max_players = 4, 4
     teams = True
@@ -266,6 +267,46 @@ class Euchre(TrickGame):
 
     def final_scores(self):
         return {pid: self.team_score[k % 2] for k, pid in enumerate(self.seats)}
+
+    def label(self, c):
+        """A card as Euchre reads it once trumps are named: the bowers by name."""
+        if self.trump and rank(c) == "J" and self.suit_of(c) == self.trump:
+            return f"{pretty(c)} (the {'right' if suit(c) == self.trump else 'left'} bower)"
+        return pretty(c)
+
+    def why(self, cards):
+        """Who is winning these cards ([[seat, card], ...], in the order played), and why."""
+        led = self.suit_of(cards[0][1])
+        w, c = self.best_of(cards)
+        trumps = [x for _, x in cards if self.suit_of(x) == self.trump]
+        if self.suit_of(c) == self.trump:
+            how = ("the highest card of all" if self.power(c) == 20 else "the only trump" if len(trumps) == 1
+                   else f"the highest of {len(trumps)} trumps")
+        else:
+            how = f"the highest {SUIT_NAME[led]}, with no trump played" if any(s != w and self.suit_of(x) == led for s, x in cards) or len(cards) == 1 \
+                else f"the only {SUIT_NAME[led]}, with no trump played"
+        return w, f"{self.nm(w)}'s {self.label(c)}: {how}"
+
+    def panels(self, p, i):
+        """The trump recap: the two bowers, who called, and why the last trick and this one go where they go."""
+        if self.stage == "call":
+            if self.round != 1:
+                return []
+            s = suit(self.up)
+            return [{"title": "🎺 Trump recap", "lines": [
+                f"If {pretty(self.up)} is ordered up: right bower J{GLYPH[s]}, then left bower J{GLYPH[SAME[s]]}, then A K Q 10 9 of {SUIT_NAME[s]}."]}]
+        if not self.trump:
+            return []
+        s, o = self.trump, SAME[self.trump]
+        lines = [f"{self.nm(self.maker)} made {GLYPH[s]} trumps" + (f", alone: {self.nm((self.alone + 2) % 4)} sits out, so a trick is three cards."
+                                                                      if self.alone is not None else "."),
+                 f"Right bower J{GLYPH[s]} is highest. Left bower J{GLYPH[o]} is next, and counts as a {SUIT_NAME[s][:-1]}, not a {SUIT_NAME[o][:-1]}."]
+        if self.trick:
+            lines.append(f"This trick, {SUIT_NAME[self.suit_of(self.trick[0][1])]} led. Winning so far: {self.why(self.trick)[1]}.")
+        if self.last:
+            cards = self.last["cards"]
+            lines.append(f"Last trick, {SUIT_NAME[self.suit_of(cards[0][1])]} led. Won by {self.why(cards)[1]}.")
+        return [{"title": "🎺 Trump recap", "lines": lines}]
 
     def table(self, p, i):
         info = []

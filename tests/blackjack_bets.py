@@ -39,6 +39,9 @@ class Room:
     def add_log(self, text, kind="info", **_):
         self.logs.append(text)
 
+    def hints_ok(self):
+        return True
+
     def begin_turn(self, pid):
         self.turn = pid
 

@@ -21,6 +21,7 @@ UI.rummy = (() => {
       <div class="ru-top"><div id="ruContract" class="ru-contract"></div>
         <div class="ru-piles"><button id="ruDeck" class="ru-pile"></button><button id="ruDiscard" class="ru-pile"></button></div></div>
       <div id="ruMelds" class="ru-melds"></div>
+      <div id="ruPlan" class="ru-plan" hidden></div>
       <div id="ruStaged" class="ru-staged"></div>
       <div id="ruNote" class="hh-note"></div>
       <div class="row ru-extra"><button id="ruHint" class="ghost-btn" hidden>💡 Find my contract</button><button id="ruMayI" class="ghost-btn" hidden>🙋 May I?</button></div>
@@ -213,6 +214,22 @@ UI.rummy = (() => {
       b.onclick = () => { const cards = sel; sel = []; ctx.quiet(ctx.act('add', { meld: idx, cards })); };
       melds.append(b);
     });
+
+    // ➕ the layoff planner: what fits where, in playing order. Tapping a line selects its first step.
+    const plan = $('ruPlan'), offs = r.layoffs || []; plan.innerHTML = ''; plan.hidden = !offs.length;
+    if (offs.length) {
+      const now = myTurn && r.drawn;
+      const word = (x) => joker(x) ? '🃏' : `${x[0] === 'T' ? '10' : x[0]}${SUIT[x[1]]}`;
+      plan.append(ctx.el('b', '', now ? '➕ You can lay off now' : '➕ You can lay off on your turn, after drawing'));
+      for (const o of offs) {
+        const m = r.melds[o.meld], first = o.steps[0] || [o.joker];
+        const text = [...o.steps.map((s2) => s2.map(word).join(' + ')), ...(o.joker ? ['or 🃏'] : [])].join(', then ').replace(', then or', ' or').replace(/^or /, '');
+        const b = ctx.el('button', 'ghost-btn', `${text} → ${name(m.owner)}'s ${m.kind} ${m.cards.map(word).join(' ')}`);
+        b.disabled = !now;
+        b.onclick = () => { sel = [...first]; ctx.rerender(); ctx.toast('Selected. Tap the meld to add.'); };
+        plan.append(b);
+      }
+    }
 
     const st = $('ruStaged'); st.innerHTML = '';
     staged.forEach(([kind, cs], k) => {

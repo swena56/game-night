@@ -31,12 +31,16 @@ UI.sumo = (() => {
         <div class="lr-banner small sm-flash" id="smFlash" hidden></div>
         <div class="sm-pill" id="smPill" aria-live="off" hidden></div>
         <button id="smThumbDash" class="sm-thumb-dash" type="button" aria-label="Dash">💨</button>
-        <div class="sm-stick" id="smStick" hidden><span></span></div></div>
-      <div class="sm-bar"><span id="smInfo" class="hint"></span><button id="smCam" class="btn small" hidden>${camTop ? '📐 Angled' : '📐 Top'}</button><button id="smDash" class="primary">💨 Dash</button></div></div>`;
+        <div class="sm-stick" id="smStick" hidden><span></span></div>
+        <div class="sm-bump" id="smBump" hidden><canvas width="300" height="300"></canvas><p></p><button type="button" class="btn small">✕ Skip</button></div></div>
+      <div class="sm-bar"><span id="smInfo" class="hint"></span><button id="smBumpBtn" class="btn small" type="button" hidden>↺ Last bump</button><button id="smCam" class="btn small" hidden>${camTop ? '📐 Angled' : '📐 Top'}</button><button id="smDash" class="primary">💨 Dash</button></div></div>`;
     side.innerHTML = `<div class="panel"><div id="smSeats"></div>
       <p class="hint left">Drag anywhere to steer, tap/double-tap or press 💨 to dash. Keyboard: WASD / arrows, Space (dash), V (camera).</p></div>`;
     main.querySelector('.sm').style.touchAction = 'none';
     $('smCam').addEventListener('click', toggleCam);
+    $('smBumpBtn').addEventListener('click', showBump);
+    $('smBump').addEventListener('pointerdown', (e) => e.stopPropagation());   // the overlay isn't the stick
+    $('smBump').querySelector('button').addEventListener('click', hideBump);
     $('smDash').addEventListener('pointerdown', (e) => { e.preventDefault(); dash(); });
     $('smThumbDash').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); dash(); });
     const stage = $('smStage');
@@ -108,7 +112,52 @@ UI.sumo = (() => {
     raf = requestAnimationFrame(loop);
   }
 
+  // 🧪 the last bump again, from the positions the server recorded. Drawn over the ring; play goes on underneath.
+  let bumpRaf = 0;
+  function hideBump() { cancelAnimationFrame(bumpRaf); bumpRaf = 0; const b = $('smBump'); if (b) b.hidden = true; }
+  async function showBump() {
+    if (!ctx?.peek) return;
+    let b;
+    try { b = await ctx.peek({ what: 'bump' }); } catch (e) { return ctx.toast(e.message); }
+    const box = $('smBump'); if (!box) return;
+    cancelAnimationFrame(bumpRaf);
+    box.hidden = false;
+    const [i, j] = b.hit, other = b.by === i ? j : i, cv = box.querySelector('canvas'), g = cv.getContext('2d');
+    box.querySelector('p').textContent = `${nameOf(b.by)} bumps ${nameOf(other)}. The arrow is the way the push went.`;
+    if (!g) return;
+    const f = b.frames, t0 = f[0][0], t1 = f[f.length - 1][0], still = !motionOK(), start = performance.now(), k = 140 / (b.R + 1.5);
+    const P = (x, y) => [150 + x * k, 150 + y * k], rad = (S.sumo.saucer || 1) * k;
+    const draw = (now) => {
+      if (!box.isConnected || box.hidden) return;
+      const t = still ? 0 : t0 + (now - start) / 1000 * 0.5, fr = f.findLast((x) => x[0] <= t) || f[0];
+      g.clearRect(0, 0, 300, 300);
+      g.fillStyle = '#2a2350'; g.strokeStyle = '#8f7dff'; g.lineWidth = 3; g.beginPath(); g.arc(150, 150, b.R * k, 0, 7); g.fill(); g.stroke();
+      if (b.pit) { g.fillStyle = '#0a0818'; g.beginPath(); g.arc(150, 150, b.pit * k, 0, 7); g.fill(); }
+      for (const n of [i, j]) {   // each one's path so far
+        g.strokeStyle = colorOf(n); g.globalAlpha = 0.6; g.lineWidth = 2; g.beginPath();
+        f.filter((x) => x[0] <= t).forEach((x, q) => { const [X, Y] = P(...x[1][n]); q ? g.lineTo(X, Y) : g.moveTo(X, Y); });
+        g.stroke(); g.globalAlpha = 1;
+      }
+      fr[1].forEach((s, n) => {
+        if (s[2] === 2) return;
+        const [X, Y] = P(s[0], s[1]);
+        g.globalAlpha = n === i || n === j ? (s[2] ? 0.4 : 1) : 0.3;
+        g.fillStyle = colorOf(n); g.beginPath(); g.arc(X, Y, rad, 0, 7); g.fill(); g.globalAlpha = 1;
+      });
+      if (t >= 0) {
+        const [X, Y] = P(b.x, b.y), L = Math.min(70, 18 + b.imp * 4), ex = X + b.dir[0] * L, ey = Y + b.dir[1] * L, a = Math.atan2(b.dir[1], b.dir[0]);
+        g.strokeStyle = g.fillStyle = '#ffd23f'; g.lineWidth = 4; g.beginPath(); g.moveTo(X, Y); g.lineTo(ex, ey); g.stroke();
+        g.beginPath(); g.moveTo(ex + Math.cos(a) * 10, ey + Math.sin(a) * 10); g.lineTo(ex + Math.cos(a + 2.2) * 8, ey + Math.sin(a + 2.2) * 8); g.lineTo(ex + Math.cos(a - 2.2) * 8, ey + Math.sin(a - 2.2) * 8); g.fill();
+      }
+      if (still) return;
+      if (t > t1 + 0.4) return hideBump();
+      bumpRaf = requestAnimationFrame(draw);
+    };
+    draw(performance.now());
+  }
+
   function unmount() {
+    hideBump();
     cancelAnimationFrame(raf); ro?.disconnect();
     removeEventListener('keydown', keyDown); removeEventListener('keyup', keyUp);
     removeEventListener('blur', lostFocus); document.removeEventListener('visibilitychange', visFn);
@@ -390,6 +439,7 @@ UI.sumo = (() => {
       box.append(row);
     });
     dashLabel();
+    $('smBumpBtn').hidden = r.mode !== 'practice' || !ctx.peek || S.phase !== 'playing';
     const left = snap.bm.split('').filter((x) => x === '1').length;
     const md = r.mode || 'elim', tl = snap.left >= 0 ? ` · ⏱ ${Math.ceil(snap.left)} s` : '';
     $('smInfo').textContent = snap.lg ? '🪶 Low gravity!' : snap.lgIn >= 0 && snap.lgIn <= 3 ? `🪶 Low gravity in ${Math.ceil(snap.lgIn)}…`
