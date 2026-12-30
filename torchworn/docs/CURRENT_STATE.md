@@ -3,6 +3,9 @@
 Written 29 December 2026 for 2.0.0. When it ages, replace it rather than patch it. What is left to do is in [ROAD_TO_DONE.md](ROAD_TO_DONE.md). Contains spoilers.
 The stages after 2.0.0 are in [roadmap-after-2.0.md](roadmap-after-2.0.md). Its section 2 says how three figures on this page (light, endings, wins) should be read.
 
+**Since then:** 2.0.1 mended two faults, and 2.1.0 (29 December) brought smoother fights, a start that doesn't freeze, and talents that lead somewhere, which was not in the roadmap. It raised `RULESET` to 9.
+The figures below are still those of 2.0.0.
+
 ## In short
 
 - The game is **complete and technically sound**: 25 floors in five regions, six heroes with twelve paths, five guardians, six endings, the Endless Depths below, and co-op for four as a beta.

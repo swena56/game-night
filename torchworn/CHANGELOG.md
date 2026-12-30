@@ -4,6 +4,11 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 
 ## Unreleased
 
+## 2.1.0: smoother fights, and talents that lead somewhere
+
+Some rules changed (`RULESET` 9); the dungeons did not (`GENERATION` 6). Saved runs open. A run code from 2.0 still builds the same floors, and says that some rules have changed since.
+A page left open across the update has to be reloaded before it can join a party.
+
 ### Smoother
 - **The page answers while the dungeon is being prepared.** On a first visit an older laptop stood still for about 15 seconds on High and 5 on Low, with no key or tap getting through. The longest pause is now under 4 and about 2.
   On Low the first picture itself comes a second or two later. Whoever is through the title before it sees "Lighting the dungeon…", and no turn passes meanwhile.
@@ -11,7 +16,7 @@ Newest first. See docs/RELEASE.md for how versions are cut.
 - **On Low, health bars step instead of gliding.** What was just lost still shows for a moment.
 - **Small damage numbers keep one look.** For the instant they pop up they wore the style of the big ones.
 
-### Rules and talents
+### Rules, talents and expeditions
 - A Vanguard with Wallbreaker builds Rage as a Bloodrager or Combo as a Pit Fighter when a kick slams and staggers a foe.
 - Talent cards show what they open. Pin an eligible follow-up from the character sheet to see it in your next ordinary draft.
 - A Nightblade who advances both Gloomwalker and Knifework can learn Decoy Throw and use a thrown knife to distract a foe.
