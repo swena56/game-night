@@ -7,6 +7,7 @@ the whole pile, otherwise the caller does. Empty your hand (and survive the call
 
 🎲 Free claims (a setting): instead of the fixed order you may claim the same rank as the last play,
 or one above or below it."""
+import functools
 import math
 import random
 import time
@@ -101,7 +102,7 @@ class Cheat(CardGame):
         else:
             self.moment(f"😇 {self.nm(i)} told the truth ({show(c['cards'])}). {self.nm(k)} takes {self.reveal['n']}.", "good", "good")
         self.stage = "reveal"
-        self.pause(lambda: self.after_call(i), 3.0)
+        self.pause(functools.partial(self.after_call, i), 3.0)   # not a lambda: the room is saved meanwhile
 
     def after_call(self, i):
         self.reveal = None
