@@ -366,14 +366,16 @@ const MOVES = {
   lantern(d) { click(pick(enabled(d, '.lm-tile'))); },
   meteorshot(d, S) { const f = d.querySelector('#msFire'); if (f && !f.disabled) click(f); },
   moonshot(d, S) { click(S.moon.fuel >= 12 ? d.querySelector('#msBank') : d.querySelector('#msRoll')); },
-  lucky(d, S, n, w) {
+  lucky(d, S, n) {
+    const up = (id) => { const b = d.querySelector(id); return b && !b.hidden && !b.disabled ? b : null; };
     const keys = enabled(d, '.lk-key');
-    if (keys.length) return click(pick(keys));
-    if (n % 6 === 5) {
-      d.querySelector('#lkSolve').value = 'definitely not it';
-      return d.querySelector('#lkSolveForm').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+    if (n % 6 === 5 && up('#lkSolveBtn')) {   // fill the whole board in: a wrong answer, most likely
+      click(up('#lkSolveBtn'));
+      for (let k = 0; k < 60 && !up('#lkSubmit'); k++) click(pick(enabled(d, '.lk-key')));
+      return click(up('#lkSubmit'));
     }
-    click(enabled(d, '#lkSpin')[0]);
+    if (keys.length) return click(pick(keys));
+    click(up('#lkFlip') || up('#lkRiskNo') || up('#lkSpin') || up('#lkSolveBtn'));
   },
   backgammon(d) {
     for (const id of ['#bgRoll', '#bgEnd']) { const b = d.querySelector(id); if (!b.hidden) return click(b); }

@@ -68,6 +68,8 @@ p = land(g, "mystery")
 ch = next(c for c in g.answer if c in L.CONSONANTS)
 g.bank[p.id] = 600
 g.act(p, {"type": "letter", "letter": ch})
+check("a right letter opens the choice, and pays nothing yet", g.stage == "mystery" and g.bank[p.id] == 600)
+g.act(p, {"type": "flip"})
 check("mystery pays +1500 or takes up to 500", g.bank[p.id] in (600 + L.MYSTERY_WIN, 100), g.bank[p.id])
 
 # #9 buzz
