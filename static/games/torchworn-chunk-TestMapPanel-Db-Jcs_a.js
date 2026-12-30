@@ -1,6 +1,6 @@
 import { r as k, j as e, R as F } from "./torchworn-chunk-react-XGxoARbO.js";
-import { d6 as B, f1 as G, ei as y, f2 as W, f3 as M, f4 as H, ep as L, f5 as D, f6 as X, f7 as Y, f8 as q, f9 as U, fa as K, fb as V, fc as J, fd as Q, fe as Z, ff as I, fg as P, fh as tt, fi as et, fj as _, fk as O, fl as st, fm as at, eU as ot, fn as lt, fo as nt, fp as it, eO as rt, fq as dt, fr as ct, b0 as ht, az as T, U as N, fs as pt, bb as ut, ft as mt } from "./torchworn-chunk-gameNightEntry-B2raIxJu.js";
-const z = {
+import { d8 as W, f3 as _, ek as y, f4 as G, f5 as M, f6 as H, er as L, f7 as D, f8 as X, f9 as Y, fa as q, fb as U, fc as K, fd as Q, fe as V, ff as J, fg as Z, fh as I, fi as P, fj as tt, fk as et, fl as B, fm as O, fn as st, fo as at, eW as ot, fp as lt, fq as nt, fr as it, eQ as rt, fs as dt, ft as ct, b2 as ht, aB as T, U as N, fu as pt, bd as ut, fv as mt } from "./torchworn-chunk-gameNightEntry-oDEbPb9C.js";
+const A = {
   "#": y.Wall,
   ".": y.Floor,
   "+": y.DoorClosed,
@@ -11,35 +11,35 @@ const z = {
   B: y.Crate
 };
 function v(t, n, l = {}) {
-  const p = new B({ seed: l.seed ?? "ECO", difficulty: "normal", heroClass: l.heroClass ?? "warrior", maxDepth: 25 });
+  const p = new W({ seed: l.seed ?? "ECO", difficulty: "normal", heroClass: l.heroClass ?? "warrior", maxDepth: 25 });
   p.skipStartBoon(), p.debugLoadTestMap(l.depth ?? 1);
-  const r = p.getFloor(), c = G(r.depth, r.seed).tiles[r.width + 1];
+  const r = p.getFloor(), c = _(r.depth, r.seed).tiles[r.width + 1];
   r.torches = [], r.sconces = [], r.chests = [], r.shopItems = [], r.merchant = void 0, r.groundItems = [], r.enemies = [], r.barrels = [], r.tiles = r.tiles.map(() => ({ ...c, type: y.Wall, roomId: -1, explored: !1, visible: !1 }));
   const i = /* @__PURE__ */ new Map();
-  t.forEach((x, s) => [...x].forEach((a, h) => {
+  t.forEach((b, s) => [...b].forEach((a, h) => {
     const d = r.tiles[(s + 1) * r.width + h + 1];
-    d.type = z[a] ?? y.Floor, d.type !== y.Wall && (d.roomId = 0), a in z || i.set(a, { x: h + 1, y: s + 1 });
+    d.type = A[a] ?? y.Floor, d.type !== y.Wall && (d.roomId = 0), a in A || i.set(a, { x: h + 1, y: s + 1 });
   }));
-  const m = (x) => {
-    const s = i.get(x);
-    if (!s) throw new Error(`No mark ${x} on this map`);
+  const m = (b) => {
+    const s = i.get(b);
+    if (!s) throw new Error(`No mark ${b} on this map`);
     return s;
   }, j = p.state.hero;
   Object.assign(j, m("@")), j.hp = j.maxHp = 200, j.torchStance = l.torch ?? "bright";
   const u = {};
-  for (const x of n) {
-    const s = m(x.mark), a = W(x.kind, `eco-${x.mark}`, s.x, s.y, "normal");
-    a.aiState = x.state ?? "wandering", a.alerted = !1, a.targetX = null, a.targetY = null, r.enemies.push(a), u[x.mark] = a;
+  for (const b of n) {
+    const s = m(b.mark), a = G(b.kind, `eco-${b.mark}`, s.x, s.y, "normal");
+    a.aiState = b.state ?? "wandering", a.alerted = !1, a.targetX = null, a.targetY = null, r.enemies.push(a), u[b.mark] = a;
   }
   return p.debugResync(), { eng: p, floor: r, foes: u, at: m };
 }
-function A(t) {
+function R(t) {
   return Object.entries(t.foes).map(([n, l]) => l.hp <= 0 ? `${n} ${l.kind}: dead` : `${n} ${l.kind} (${l.x},${l.y}) ${M(l)}${l.aiState === "sleeping" ? ", asleep" : ""}${l.targetX !== null ? ` -> (${l.targetX},${l.targetY})` : ""} hp ${l.hp}`).join("; ");
 }
 function S(t, n, l = () => t.eng.waitTurn()) {
-  const p = [`start: ${A(t)}`];
+  const p = [`start: ${R(t)}`];
   for (let r = 0; r < n; r++)
-    l(r), p.push(`turn ${r + 1}: ${A(t)}`);
+    l(r), p.push(`turn ${r + 1}: ${R(t)}`);
   return p;
 }
 const ft = [
@@ -50,7 +50,7 @@ const ft = [
   "#......#..........#",
   "#......#.......b..#",
   "###################"
-], bt = [
+], xt = [
   "##################",
   "########.........#",
   "########..a......#",
@@ -58,7 +58,7 @@ const ft = [
   "########..c......#",
   "########.........#",
   "##################"
-], xt = [
+], bt = [
   "############",
   "#..........#",
   "#......a...#",
@@ -94,7 +94,7 @@ const ft = [
     id: "corridor-mouth",
     what: "A pack will not file into a passage after you while it is unhurt, and runs out of patience",
     run: () => {
-      const t = v(bt, [{ mark: "a", kind: "rat" }, { mark: "b", kind: "rat" }, { mark: "c", kind: "rat" }], { depth: 6 });
+      const t = v(xt, [{ mark: "a", kind: "rat" }, { mark: "b", kind: "rat" }, { mark: "c", kind: "rat" }], { depth: 6 });
       for (const n of Object.values(t.foes)) Object.assign(n, { aiState: "hunting", awareness: 100, targetX: t.at("@").x, targetY: t.at("@").y });
       return { stage: t, lines: S(t, 10) };
     }
@@ -103,7 +103,7 @@ const ft = [
     id: "cover-the-caster",
     what: "A guard stands between you and the one doing the mending",
     run: () => {
-      const t = v(xt, [{ mark: "a", kind: "prison_guard" }, { mark: "b", kind: "gilded_chaplain" }], { depth: 7 });
+      const t = v(bt, [{ mark: "a", kind: "prison_guard" }, { mark: "b", kind: "gilded_chaplain" }], { depth: 7 });
       t.foes.a.oozeCooldown = 9;
       for (const n of Object.values(t.foes)) Object.assign(n, { aiState: "hunting", awareness: 100, targetX: t.at("@").x, targetY: t.at("@").y });
       return { stage: t, lines: S(t, 5) };
@@ -117,15 +117,15 @@ const ft = [
   searching: "#c084fc",
   disengaged: "#38bdf8"
 }, yt = (t) => {
-  const n = V(t), l = [t.oozeCooldown > 0 ? `special in ${t.oozeCooldown}` : "", (t.moveCooldown ?? 0) > 0 ? `move in ${t.moveCooldown}` : "", t.windup ? "winding up" : ""].filter(Boolean).join(", ");
+  const n = Q(t), l = [t.oozeCooldown > 0 ? `special in ${t.oozeCooldown}` : "", (t.moveCooldown ?? 0) > 0 ? `move in ${t.moveCooldown}` : "", t.windup ? "winding up" : ""].filter(Boolean).join(", ");
   return `
-    ${J(t.kind)}${n ? `: ${n.act} (${n.why}) ${Object.entries(n.scores).map(([p, r]) => `${p} ${r}`).join(", ")}` : ""}${l ? `; ${l}` : ""}`;
-}, b = 7, jt = ({ engine: t }) => {
+    ${V(t.kind)}${n ? `: ${n.act} (${n.why}) ${Object.entries(n.scores).map(([p, r]) => `${p} ${r}`).join(", ")}` : ""}${l ? `; ${l}` : ""}`;
+}, x = 7, jt = ({ engine: t }) => {
   const n = k.useRef(null), [l, p] = k.useState("light"), [r, c] = k.useState(null), i = t.getFloor(), m = t.state.hero, j = i.enemies.filter((a) => a.hp > 0 && !a.isAlly), u = H(i).at(-1);
   k.useEffect(() => {
     const a = n.current?.getContext("2d");
     if (!a) return;
-    a.fillStyle = "#05070b", a.fillRect(0, 0, i.width * b, i.height * b);
+    a.fillStyle = "#05070b", a.fillRect(0, 0, i.width * x, i.height * x);
     for (let d = 0; d < i.height; d++)
       for (let $ = 0; $ < i.width; $++) {
         const f = i.tiles[d * i.width + $];
@@ -139,27 +139,27 @@ const ft = [
             a.fillStyle = u && o <= u.radius ? `rgba(56,189,248,${1 - o / (u.radius + 1) * 0.85})` : "#0f172a";
           } else
             a.fillStyle = f.fire > 0 ? "#f97316" : f.toxicGas > 0.35 ? "#65a30d" : (f.oil ?? 0) > 0 ? "#a16207" : f.type === y.Ice ? "#a5c9dc" : f.type === y.Water ? "#0369a1" : f.type === y.Lava ? "#b91c1c" : "#334155";
-          a.fillRect($ * b, d * b, b, b);
+          a.fillRect($ * x, d * x, x, x);
         }
       }
-    const h = (d) => d * b + b / 2;
+    const h = (d) => d * x + x / 2;
     a.fillStyle = "rgba(163,230,53,0.55)";
-    for (const d of i.scent ?? []) a.fillRect(d % i.width * b + 2, Math.floor(d / i.width) * b + 2, b - 4, b - 4);
+    for (const d of i.scent ?? []) a.fillRect(d % i.width * x + 2, Math.floor(d / i.width) * x + 2, x - 4, x - 4);
     a.fillStyle = "#be123c";
-    for (const d of i.carrion ?? []) a.fillRect(d.x * b + 1, d.y * b + 1, b - 2, b - 2);
+    for (const d of i.carrion ?? []) a.fillRect(d.x * x + 1, d.y * x + 1, x - 2, x - 2);
     for (const d of j) {
       const $ = E[M(d)];
-      d.targetX !== null && d.targetY !== null && (a.strokeStyle = $, a.beginPath(), a.moveTo(h(d.x), h(d.y)), a.lineTo(h(d.targetX), h(d.targetY)), a.stroke()), d.homeX !== void 0 && d.homeY !== void 0 && (a.strokeStyle = "rgba(148,163,184,0.6)", a.strokeRect(d.homeX * b + 1, d.homeY * b + 1, b - 2, b - 2)), a.fillStyle = $, a.beginPath(), a.arc(h(d.x), h(d.y), b / 2, 0, 7), a.fill();
+      d.targetX !== null && d.targetY !== null && (a.strokeStyle = $, a.beginPath(), a.moveTo(h(d.x), h(d.y)), a.lineTo(h(d.targetX), h(d.targetY)), a.stroke()), d.homeX !== void 0 && d.homeY !== void 0 && (a.strokeStyle = "rgba(148,163,184,0.6)", a.strokeRect(d.homeX * x + 1, d.homeY * x + 1, x - 2, x - 2)), a.fillStyle = $, a.beginPath(), a.arc(h(d.x), h(d.y), x / 2, 0, 7), a.fill();
     }
-    a.fillStyle = "#f8fafc", a.beginPath(), a.arc(h(m.x), h(m.y), b / 2, 0, 7), a.fill();
+    a.fillStyle = "#f8fafc", a.beginPath(), a.arc(h(m.x), h(m.y), x / 2, 0, 7), a.fill();
   });
-  const x = { padding: "2px 6px", fontSize: "var(--spd-fs-sm)" }, s = [...j].sort((a, h) => Math.hypot(a.x - m.x, a.y - m.y) - Math.hypot(h.x - m.x, h.y - m.y)).slice(0, 8);
+  const b = { padding: "2px 6px", fontSize: "var(--spd-fs-sm)" }, s = [...j].sort((a, h) => Math.hypot(a.x - m.x, a.y - m.y) - Math.hypot(h.x - m.x, h.y - m.y)).slice(0, 8);
   return /* @__PURE__ */ e.jsxs("div", { "data-testid": "eco-panel", style: { marginTop: 8 }, children: [
     /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }, children: [
       /* @__PURE__ */ e.jsx("b", { children: "Ecosystem" }),
-      ["light", "noise", "ground"].map((a) => /* @__PURE__ */ e.jsx("button", { className: `spd-btn${l === a ? " spd-btn-accent" : ""}`, style: x, "aria-pressed": l === a, "data-testid": `eco-${a}`, onClick: () => p(a), children: a }, a))
+      ["light", "noise", "ground"].map((a) => /* @__PURE__ */ e.jsx("button", { className: `spd-btn${l === a ? " spd-btn-accent" : ""}`, style: b, "aria-pressed": l === a, "data-testid": `eco-${a}`, onClick: () => p(a), children: a }, a))
     ] }),
-    /* @__PURE__ */ e.jsx("canvas", { ref: n, width: i.width * b, height: i.height * b, style: { width: "100%", marginTop: 5, imageRendering: "pixelated" }, "aria-label": "Developer map of light, noise and what each foe knows" }),
+    /* @__PURE__ */ e.jsx("canvas", { ref: n, width: i.width * x, height: i.height * x, style: { width: "100%", marginTop: 5, imageRendering: "pixelated" }, "aria-label": "Developer map of light, noise and what each foe knows" }),
     /* @__PURE__ */ e.jsxs("pre", { "data-testid": "eco-readout", style: { margin: "5px 0 0", whiteSpace: "pre-wrap", fontSize: "var(--spd-fs-xs)" }, children: [
       `${j.length} foes, ${j.filter((a) => a.aiState !== "sleeping").length} awake; stir ${(i.stir ?? 0).toFixed(1)}/${X}, feuds ${i.feuds ?? 0}/${Y}, bodies ${i.carrion?.length ?? 0}
 `,
@@ -174,7 +174,7 @@ const ft = [
       }).join(`
 `)
     ] }),
-    /* @__PURE__ */ e.jsx("div", { style: { display: "flex", gap: 4, flexWrap: "wrap", marginTop: 5 }, children: gt.map((a) => /* @__PURE__ */ e.jsxs("button", { className: "spd-btn", style: x, title: a.what, onClick: () => c(a.run().lines), children: [
+    /* @__PURE__ */ e.jsx("div", { style: { display: "flex", gap: 4, flexWrap: "wrap", marginTop: 5 }, children: gt.map((a) => /* @__PURE__ */ e.jsxs("button", { className: "spd-btn", style: b, title: a.what, onClick: () => c(a.run().lines), children: [
       "▶ ",
       a.id
     ] }, a.id)) }),
@@ -193,7 +193,7 @@ ${p.join(", ") || "nothing at work without a foe"}
 resting: ${c.join(", ") || "none"}${r?.charged ? `, charged ${r.charged}` : ""}`;
 }
 const kt = ({ engine: t, onRefresh: n }) => {
-  const l = Q(t.state.hero).map((p) => p.id);
+  const l = J(t.state.hero).map((p) => p.id);
   return /* @__PURE__ */ e.jsxs("details", { style: { marginTop: 8 }, "data-testid": "dev-gear", children: [
     /* @__PURE__ */ e.jsx("summary", { children: /* @__PURE__ */ e.jsx("b", { children: "Gear properties" }) }),
     $t.map((p) => {
@@ -227,17 +227,17 @@ const kt = ({ engine: t, onRefresh: n }) => {
       wt(t)
     ] })
   ] });
-}, vt = Object.keys(_), C = { padding: "1px 5px", margin: 1, fontSize: "var(--spd-fs-xs)" }, R = (t) => ({ turn: t, dealt: 0, taken: 0, by: {}, log: [] }), St = ({ engine: t }) => {
+}, vt = Object.keys(B), C = { padding: "1px 5px", margin: 1, fontSize: "var(--spd-fs-xs)" }, z = (t) => ({ turn: t, dealt: 0, taken: 0, by: {}, log: [] }), St = ({ engine: t }) => {
   const n = t.getFloor(), l = lt(n), p = n.enemies.find((s) => s.isBoss && s.hp > 0), r = t.state.hero;
   if (!l) return null;
-  const c = 11, i = p?.windup?.tiles ?? [], m = i.length ? nt(n, r, i) ?? [] : [], j = p ? it(n, p.x, p.y, r.x, r.y, { avoidHazards: !1, allowGoalOccupied: !0 }) : [], u = (s) => `${(s.x - l.x + 0.5) * c},${(s.y - l.y + 0.5) * c}`, x = [];
+  const c = 11, i = p?.windup?.tiles ?? [], m = i.length ? nt(n, r, i) ?? [] : [], j = p ? it(n, p.x, p.y, r.x, r.y, { avoidHazards: !1, allowGoalOccupied: !0 }) : [], u = (s) => `${(s.x - l.x + 0.5) * c},${(s.y - l.y + 0.5) * c}`, b = [];
   for (let s = l.y; s < l.y + l.h; s++)
     for (let a = l.x; a < l.x + l.w; a++) {
       const h = n.tiles[s * n.width + a], d = h.type === y.Lava ? "#b45309" : h.type === y.Water ? "#155e75" : L(h.type) ? "#78716c" : rt(h.type, !1) ? dt(n, a, s) ? "#57461f" : "#1c1a26" : "#111";
-      x.push(/* @__PURE__ */ e.jsx("rect", { x: (a - l.x) * c, y: (s - l.y) * c, width: c - 1, height: c - 1, fill: h.fire > 0 ? "#ea580c" : d }, `${a},${s}`));
+      b.push(/* @__PURE__ */ e.jsx("rect", { x: (a - l.x) * c, y: (s - l.y) * c, width: c - 1, height: c - 1, fill: h.fire > 0 ? "#ea580c" : d }, `${a},${s}`));
     }
   return /* @__PURE__ */ e.jsxs("svg", { width: l.w * c, height: l.h * c, role: "img", "aria-label": "Arena: lit ground, marked tiles, paths", "data-testid": "boss-lab-map", style: { display: "block", margin: "4px 0" }, children: [
-    x,
+    b,
     i.map((s) => /* @__PURE__ */ e.jsx("rect", { x: (s.x - l.x) * c + 1, y: (s.y - l.y) * c + 1, width: c - 3, height: c - 3, fill: "none", stroke: "#f87171", strokeWidth: 1.5 }, `m${s.x},${s.y}`)),
     p && j.length > 0 && /* @__PURE__ */ e.jsx("polyline", { points: [p, ...j].map(u).join(" "), fill: "none", stroke: "#c084fc", strokeDasharray: "2 2" }),
     m.length > 0 && /* @__PURE__ */ e.jsx("polyline", { points: [r, ...m].map(u).join(" "), fill: "none", stroke: "#4ade80", strokeWidth: 2 }),
@@ -245,7 +245,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
     /* @__PURE__ */ e.jsx("circle", { cx: (r.x - l.x + 0.5) * c, cy: (r.y - l.y + 0.5) * c, r: 4, fill: "#60a5fa" })
   ] });
 }, Ct = ({ engine: t, onRefresh: n }) => {
-  const [l, p] = F.useState(""), r = F.useRef(R(t.state.turn));
+  const [l, p] = F.useState(""), r = F.useRef(z(t.state.turn));
   F.useEffect(() => t.events.subscribe((s) => {
     const a = r.current, h = (d) => {
       a.log = [...a.log.slice(-39), `${t.state.turn} ${d}`];
@@ -254,11 +254,11 @@ const kt = ({ engine: t, onRefresh: n }) => {
   }), [t]);
   const c = t.getFloor().enemies.find((s) => s.isBoss && s.hp > 0), i = c && et(c.kind) ? c.kind : void 0, m = (s) => () => {
     p(s() ?? ""), n();
-  }, j = c ? t.debugBossChoices() : [], u = r.current, x = Math.max(1, t.state.turn - u.turn);
+  }, j = c ? t.debugBossChoices() : [], u = r.current, b = Math.max(1, t.state.turn - u.turn);
   return /* @__PURE__ */ e.jsxs("details", { style: { marginTop: 8 }, "data-testid": "dev-boss-lab", children: [
     /* @__PURE__ */ e.jsx("summary", { children: /* @__PURE__ */ e.jsx("b", { children: "Encounter laboratory" }) }),
     /* @__PURE__ */ e.jsx("div", { children: vt.map((s, a) => /* @__PURE__ */ e.jsx("button", { className: "spd-btn", style: C, "data-testid": `boss-lab-${s}`, onClick: m(() => {
-      t.debugVisitBoss((a + 1) * 5), r.current = R(t.state.turn);
+      t.debugVisitBoss((a + 1) * 5), r.current = z(t.state.turn);
     }), children: s.replace(/_/g, " ") }, s)) }),
     c && i && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
       /* @__PURE__ */ e.jsxs("div", { children: [
@@ -274,7 +274,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
           t.waitTurn();
         }), children: "Wait" })
       ] }),
-      /* @__PURE__ */ e.jsx("div", { children: _[i].attacks.map((s) => /* @__PURE__ */ e.jsxs("button", { className: "spd-btn", style: C, title: O[s].counter, "data-testid": `boss-lab-do-${s}`, onClick: m(() => t.debugBossAttack(s)), children: [
+      /* @__PURE__ */ e.jsx("div", { children: B[i].attacks.map((s) => /* @__PURE__ */ e.jsxs("button", { className: "spd-btn", style: C, title: O[s].counter, "data-testid": `boss-lab-do-${s}`, onClick: m(() => t.debugBossAttack(s)), children: [
         O[s].icon,
         " ",
         O[s].name
@@ -304,7 +304,7 @@ const kt = ({ engine: t, onRefresh: n }) => {
 `),
         `
 
-${x} turns: dealt ${u.dealt} (${(u.dealt / x).toFixed(1)}/turn), took ${u.taken}
+${b} turns: dealt ${u.dealt} (${(u.dealt / b).toFixed(1)}/turn), took ${u.taken}
 `,
         Object.entries(u.by).sort((s, a) => a[1] - s[1]).map(([s, a]) => `  ${a} ${s}`).join(`
 `),
@@ -338,7 +338,7 @@ const Mt = ({ engine: t, spec: n, onSpec: l, placement: p, onPlacement: r, onRef
   k.useEffect(() => {
     t.debugGodMode = !0, c();
   }, [t]);
-  const u = (o) => l({ ...n, ...o }), x = k.useMemo(() => {
+  const u = (o) => l({ ...n, ...o }), b = k.useMemo(() => {
     const o = /* @__PURE__ */ new Map();
     for (const g of Object.values(ht)) {
       const w = o.get(g.category) ?? [];
@@ -418,7 +418,7 @@ const Mt = ({ engine: t, spec: n, onSpec: l, placement: p, onPlacement: r, onRef
           ] }),
           /* @__PURE__ */ e.jsxs("div", { style: { ...d, marginTop: 8 }, children: [
             /* @__PURE__ */ e.jsx("b", { children: "Item" }),
-            /* @__PURE__ */ e.jsx("select", { "aria-label": "Item", className: "spd-btn", style: $, value: n.item, onChange: (o) => u({ item: o.target.value }), children: x.map(([o, g]) => /* @__PURE__ */ e.jsx("optgroup", { label: o, children: g.map((w) => /* @__PURE__ */ e.jsx("option", { value: w.id, children: w.name }, w.id)) }, o)) })
+            /* @__PURE__ */ e.jsx("select", { "aria-label": "Item", className: "spd-btn", style: $, value: n.item, onChange: (o) => u({ item: o.target.value }), children: b.map(([o, g]) => /* @__PURE__ */ e.jsx("optgroup", { label: o, children: g.map((w) => /* @__PURE__ */ e.jsx("option", { value: w.id, children: w.name }, w.id)) }, o)) })
           ] }),
           /* @__PURE__ */ e.jsxs("div", { style: d, children: [
             /* @__PURE__ */ e.jsx("select", { "aria-label": "Upgrade level", className: "spd-btn", style: $, value: n.level, onChange: (o) => u({ level: Number(o.target.value) }), children: [0, 1, 2, 3, 5, 10].map((o) => /* @__PURE__ */ e.jsxs("option", { value: o, children: [
