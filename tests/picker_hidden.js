@@ -14,9 +14,9 @@ w.eval(`
   function store(k, v) { v == null ? delete mem[k] : (mem[k] = JSON.stringify(v)); }
   function el(tag, cls = '', text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   const $ = (s) => document.querySelector(s);
-  const Profile = { showNew: () => false, bestLabel: () => '', stars: () => 0, tried: () => true, starText: () => '', lastAt: () => '', played: () => 0 };
+  const Profile = { showNew: () => false, bestLabel: () => '', stars: () => 0, tried: () => true, starText: () => '', lastAt: () => '', played: () => 0, unlockedGames: () => [], categoryLevels: () => ({}), categoryInfo: () => ({ lvl: 1, into: 0, need: 80 }) };
   const CATEGORIES = [['dice', '🎲 Dice'], ['words', '🔤 Words']];
-  const SOLO_BOTS = {}; const SOLO_GAMES = [];
+  const SOLO_BOTS = {}; const SOLO_GAMES = []; const GAME_ART = new Set(); let S;
   function fitPicker() {}
 ` + fs.readFileSync(path.join(__dirname, '../static/shell/lobby.js'), 'utf8') + `
   window.T = { renderPickerGrid, toggleHidden, isHidden, load };
@@ -38,6 +38,16 @@ function check(name, ok, detail = '') {
 const opts = { games, current: 'ladder', tile: (b) => { b.onclick = () => {}; } };
 const draw = (extra = {}) => w.T.renderPickerGrid(pick, { ...opts, ...extra });
 
+draw();
+// a locked game shows only when it's searched for, and says what opens it
+const locked = [...games, { id: 'mao', name: 'Mao', icon: '🙊', category: 'words', min: 2, max: 6, unlockLevel: 9 }];
+draw({ games: locked });
+check('a locked game stays out of the list', !pick.querySelector('.locked') && !ids().includes('mao'));
+draw({ games: locked, query: 'mao' });
+check('and says what opens it', /Mao opens at Words level 9/.test(pick.querySelector('.locked-why')?.textContent), pick.querySelector('.locked-why')?.textContent);
+check('searching finds the locked game', pick.querySelector('.locked')?.textContent.includes('Lv 9') && !pick.querySelector('.empty-filter'));
+draw({ games: locked, query: 'nothing' });
+check('no match still says so', !!pick.querySelector('.empty-filter') && !pick.querySelector('.locked'));
 draw();
 check('every game listed at first, no hidden row', ids().sort().join() === 'derby,ladder,mia' && !row(), ids().join());
 w.T.toggleHidden('mia');

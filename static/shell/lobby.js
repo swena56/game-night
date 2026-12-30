@@ -97,6 +97,21 @@ function gameAvailable(g) {
   const levels = inRoom ? (S.hostCategoryLevels || {}) : Profile.categoryLevels();
   return (levels[g.category] || 1) >= (g.unlockLevel || 1);
 }
+// other names people search for
+const ALSO_CALLED = { holdem: 'poker', twentyone: 'blackjack 21', klondike: 'patience', dropfour: 'connect four 4 in a row', oware: 'mancala', liars: 'perudo', reversi: 'othello', seabattle: 'battleships', lastcard: 'crazy eights', tictactoe: 'noughts and crosses', cheat: 'bluff', morris: 'mills', yacht: 'yatzy' };
+const gameMatches = (g, query) => !query || [g.name, g.category, g.family, ALSO_CALLED[g.id]].some((s) => (s || '').toLowerCase().includes(query));
+// what opens a locked game
+const lockLabel = (g) => `${(CATEGORIES.find(([c]) => c === g.category)?.[1] || g.category).replace(/^\S+ /, '')} level ${g.unlockLevel}`;
+function lockedTile(g, say) {
+  const b = el('button', 'game-tile nofit locked');
+  b.type = 'button';
+  b.dataset.cat = g.category; b.dataset.locked = g.id;
+  b.append(iconEl(g), el('b', '', g.name), el('small', '', `🔒 Lv ${g.unlockLevel}`));
+  b.setAttribute('aria-label', `${g.name}, locked: opens at ${lockLabel(g)}`);
+  const guest = S?.me && document.querySelector('#home')?.hidden && S.host !== S.me.id;
+  b.onclick = () => say(guest ? `${g.name} opens when the host reaches ${lockLabel(g)}.` : `${g.name} opens at ${lockLabel(g)}. Play more of these games, or send feedback on a game to open one.`);
+  return b;
+}
 // a game's icon: its emoji, or drawn art where an emoji doesn't fit the game (#2537 Rubik's cube); the emoji stays as text for screen readers
 function iconEl(g) {
   const i = el('span', 'gicon', g.icon);
@@ -171,7 +186,7 @@ function surpriseGames(games, seated, current, query = '') {
   const fed = load('feedbackGames') || [], fedFilter = load('pickerFeedback');
   return games.filter((g) => gameAvailable(g) && g.id !== current && !hidden.includes(g.id)
     && (!seated || (seated >= g.min && seated <= g.max))
-    && (!query || g.name.toLowerCase().includes(query) || (g.category || '').includes(query) || (g.family || '').toLowerCase().includes(query))
+    && gameMatches(g, query)
     && (!kind || g.category === kind) && (!fedFilter || !fed.includes(g.id)));
 }
 function chooseLobbyGame(id) {
@@ -196,6 +211,7 @@ function renderPickerGrid(pick, opts) {
   pick.innerHTML = '';
   pick.classList.toggle('as-list', load('pickerView') === 'list');
   query = query.trim().toLowerCase();
+  const locked = games.filter((g) => !gameAvailable(g));
   games = games.filter(gameAvailable);
   const hidden = hiddenGames();
   // 🙈 hidden games leave every group, unless you're searching or it's the game picked right now
@@ -203,7 +219,7 @@ function renderPickerGrid(pick, opts) {
   const sort = load('pickerSort') || 'type';
   const fits = (g) => !seated || (seated >= g.min && seated <= g.max);
   const fed = load('feedbackGames') || [], fedFilter = load('pickerFeedback');  // 'given' | 'none' | null
-  const shown = games.filter((g) => !hide(g) && (!query || g.name.toLowerCase().includes(query) || (g.category || '').includes(query) || (g.family || '').toLowerCase().includes(query))
+  const shown = games.filter((g) => !hide(g) && gameMatches(g, query)
     && (!onlyFits || fits(g) || g.id === current) && (!kind || g.category === kind || g.id === current)
     && (!fedFilter || !fed.includes(g.id) || g.id === current));
   const byId = (ids) => ids.map((id) => shown.find((g) => g.id === id)).filter(Boolean);
@@ -232,7 +248,9 @@ function renderPickerGrid(pick, opts) {
   }
   const hiddenList = games.filter(hide);
   if (showHidden && hiddenList.length) groups.push([`🙈 Hidden · ${hiddenList.length}`, hiddenList, '', false, true]);
-  if (!shown.length) {
+  // locked games stay out of the way until you search for one
+  const lockedHits = query ? locked.filter((g) => gameMatches(g, query) && (!kind || g.category === kind)) : [];
+  if (!shown.length && !lockedHits.length) {
     const empty = el('div', 'empty-filter');
     empty.append(el('p', 'hint', fedFilter ? 'No games needing feedback match the active filters.' : query ? `No game matches “${query}”.` : kind ? `No ${TILE_KINDS[kind] || kind} fits this many players.` : 'No game fits this many players.'));
     const clearBtn = el('button', 'ghost', 'Clear filters');
@@ -257,7 +275,8 @@ function renderPickerGrid(pick, opts) {
       const inRoom = typeof S !== 'undefined' && S?.me && document.querySelector('#home')?.hidden;
       const info = Profile.categoryInfo(cat), lvl = inRoom ? (S.hostCategoryLevels?.[cat] || 1) : info.lvl;
       const progress = !inRoom || S.host === S.me.id ? ` · ${info.into}/${info.need || 'MAX'} XP` : " · host's progress";
-      head.textContent += ` · Lv ${lvl}${progress}`;
+      const more = locked.filter((g) => g.category === cat).length;
+      head.textContent += ` · Lv ${lvl}${progress}${more ? ` · 🔒 ${more} to open` : ''}`;
     }
     pick.append(head);
     if (!gs.length) continue;
@@ -278,6 +297,17 @@ function renderPickerGrid(pick, opts) {
       back.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleHidden(g.id); redraw(); } };
       b.append(back);
     }
+  }
+  if (lockedHits.length) {
+    const head = el('div', 'picker-cat', '🔒 Not open yet');
+    head.setAttribute('role', 'heading'); head.setAttribute('aria-level', '4');
+    const group = el('div', 'picker-group');
+    group.dataset.count = lockedHits.length;
+    const why = el('p', 'hint locked-why');  // in the picker itself: a toast would sit behind the dialog
+    why.setAttribute('role', 'status');
+    group.append(...lockedHits.map((g) => lockedTile(g, (text) => { why.textContent = text; })));
+    group.firstChild.click();  // the first game's answer stands there from the start
+    pick.append(head, group, why);
   }
   // the row that shows, hides again or restores the hidden games
   if (hidden.length && !query) {

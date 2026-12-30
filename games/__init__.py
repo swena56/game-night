@@ -183,13 +183,15 @@ FEATURED = set("""
     keyclash wordsmith lucky safecracker shadowforge garden gridhunt wordbomb
 """.split())
 assert FEATURED <= set(GAMES), FEATURED - set(GAMES)
+# The card games children know are open from the start; the other levels stay as they were, so nobody loses a game.
+OPEN_CARDS = {"gofish", "oldmaid", "war"}
 GAME_INFO = [g.info() for g in GAMES.values()]
 for _cat, _label in CATEGORIES:
     _locked = [g for g in GAME_INFO if g.get("category") == _cat and _cat == "cards" and g["id"] not in FEATURED]
     for _index, _game in enumerate(_locked):
         _game["unlockLevel"] = 2 + _index * 9 // max(1, len(_locked))
     for _game in GAME_INFO:
-        if _game.get("category") == _cat and (_cat != "cards" or _game["id"] in FEATURED):
+        if _game.get("category") == _cat and (_cat != "cards" or _game["id"] in FEATURED | OPEN_CARDS):
             _game["unlockLevel"] = 1
 
 def _daily_settings(info):

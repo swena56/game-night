@@ -9,7 +9,8 @@ w.eval(`
   function load(k) { return mem[k] ?? null; }
   function store(k, v) { mem[k] = v; }
   const $ = (s) => document.querySelector(s);
-  const SOLO_BOTS = {}, SOLO_GAMES = [];
+  const SOLO_BOTS = {}, SOLO_GAMES = [], CATEGORIES = [];
+  const Profile = { unlockedGames: () => [], categoryLevels: () => ({}) };
   let S, actions = [], messages = [];
   function act(type, data) { actions.push({ type, data }); }
   function quiet() {}
