@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require('playwright-core');
-const { passTitle } = require('./torchworn_title');
+const { passTitle, lit } = require('./torchworn_title');
 
 const OUT = process.argv[2] || path.join(process.env.TMPDIR || '/tmp', 'torchworn-faults');
 fs.mkdirSync(OUT, { recursive: true });
@@ -31,6 +31,7 @@ const press = (page, label) => page.waitForFunction((t) => { const b = [...docum
     await passTitle(page);
     await press(page, 'Skip introduction');
     await press(page, 'Descend without an offering');
+    await lit(page);
     await page.waitForTimeout(400);
     await page.evaluate(() => document.querySelector('.descent-skip')?.click());
     await page.waitForSelector('.spd-tip-card');

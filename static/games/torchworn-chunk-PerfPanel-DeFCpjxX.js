@@ -1,5 +1,5 @@
 import { r as l, j as t } from "./torchworn-chunk-react-XGxoARbO.js";
-import { dA as S, cI as A } from "./torchworn-chunk-gameNightEntry-Bp-N2E7L.js";
+import { dF as S, cN as A } from "./torchworn-chunk-gameNightEntry-DmOnE1OR.js";
 import { f as F } from "./torchworn-chunk-benchmark-B6dxeczD.js";
 function y(e, i) {
   if (i === "solo") return "torchworn server — solo run (the dungeon runs in this browser)";
@@ -135,11 +135,11 @@ function q({
       " targets (estimate)"
     ] }),
     /* @__PURE__ */ t.jsx("div", { children: y(C, a ? "online" : "solo") }),
-    /* @__PURE__ */ t.jsx(I, { getRun: s, getRepro: d }),
-    /* @__PURE__ */ t.jsx(L, { soak: f })
+    /* @__PURE__ */ t.jsx(L, { getRun: s, getRepro: d }),
+    /* @__PURE__ */ t.jsx(P, { soak: f })
   ] });
 }
-function I({ getRun: e, getRepro: i }) {
+function L({ getRun: e, getRepro: i }) {
   const [o, a] = l.useState(null), n = e();
   if (!n) return null;
   const s = n.auto.enabled ? `Auto → ${n.auto.quality}${n.auto.sharp ? " sharp" : ""} (${n.auto.windows ? `${n.auto.lastFps} fps over ${n.auto.windows} windows` : "measuring"})` : "Auto off";
@@ -180,7 +180,7 @@ function I({ getRun: e, getRepro: i }) {
     ] })
   ] });
 }
-function L({ soak: e }) {
+function P({ soak: e }) {
   const [i, o] = l.useState("baseline"), [a, n] = l.useState(30);
   return e.view ? /* @__PURE__ */ t.jsx("div", { className: "spd-perf-bench", children: /* @__PURE__ */ t.jsx("button", { type: "button", onClick: e.stop, "data-testid": "soak-stop", children: "Stop soak test" }) }) : /* @__PURE__ */ t.jsxs("div", { className: "spd-perf-bench", "data-testid": "soak-section", children: [
     /* @__PURE__ */ t.jsxs("div", { children: [

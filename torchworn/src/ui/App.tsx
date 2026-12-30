@@ -502,7 +502,9 @@ export const TorchwornApp: React.FC<TorchwornAppProps> = ({
   /** Somebody who has never finished a run is offered text size, colours and aids, once (EasySetup.tsx). */
   const [newcomer] = useState(() => !hasFinishedRun());
   const offerEasy = newcomer && !prefs.easyOffered;
-  readyRef.current = ready && !titleOpen; // no turns are taken behind the title
+  /** The dungeon's first picture is still being made (render/firstPicture.ts): seconds on a slow computer's first visit. */
+  const [unlit, setUnlit] = useState(false);
+  readyRef.current = ready && !titleOpen && !unlit; // no turns are taken behind the title, nor in a dungeon nobody can see yet
   const [matchResultsClosed, setMatchResultsClosed] = useState(false);
   const noRoom = useRef({ subscribe: () => () => {}, get: () => undefined as { phase?: string; isHost: boolean; hostName?: string } | undefined }).current;
   const gnRoom = useSyncExternalStore(gameNightRoom?.subscribe ?? noRoom.subscribe, gameNightRoom?.get ?? noRoom.get);
@@ -1693,6 +1695,7 @@ export const TorchwornApp: React.FC<TorchwornAppProps> = ({
         initialQuality: initQuality,
         initialOverrides: initOverrides,
         initialSharp: auto?.sharp,
+        onOpening: setUnlit,
         onTileHover: (tx, ty) => {
           const eng = engineRef.current;
           if (!eng || eng.state.status !== 'playing') return;
@@ -3333,7 +3336,7 @@ export const TorchwornApp: React.FC<TorchwornAppProps> = ({
       tabIndex={-1}
       role={atPlay ? 'application' : undefined}
       aria-label={atPlay ? 'The dungeon. Question mark lists the keys.' : undefined}
-      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${hudLayout.actionBarMode === 'compact' ? 'spd-hud-compact' : ''} ${hudLayout.logCollapsed ? 'spd-log-collapsed' : ''} ${mapOpen ? 'spd-map-open' : ''} ${activeBoss && state?.status === 'playing' ? 'spd-has-boss' : ''} ${activeBoss?.stageWard ? 'spd-boss-warded' : ''} ${activeBoss?.windup ? 'spd-boss-winding' : ''} ${spectating ? 'spd-spectating' : ''} ${hudLayout.dockSide === 'left' ? 'tw-dock-left' : ''}`}
+      className={`spd-root ${photoMode ? 'spd-photo' : ''} ${prefs.reduceMotion ? 'spd-reduce-motion' : ''} ${prefs.gfxQuality === 'low' ? 'spd-gfx-low' : ''} ${prefs.largeText ? 'spd-large-text' : ''} ${compactHud ? 'spd-compact' : ''} ${hudLayout.actionBarMode === 'compact' ? 'spd-hud-compact' : ''} ${hudLayout.logCollapsed ? 'spd-log-collapsed' : ''} ${mapOpen ? 'spd-map-open' : ''} ${activeBoss && state?.status === 'playing' ? 'spd-has-boss' : ''} ${activeBoss?.stageWard ? 'spd-boss-warded' : ''} ${activeBoss?.windup ? 'spd-boss-winding' : ''} ${spectating ? 'spd-spectating' : ''} ${hudLayout.dockSide === 'left' ? 'tw-dock-left' : ''}`}
       style={{
         ['--spd-ui-scale' as string]: `${(prefs.uiScale || 100) / 100}`,
         ['--spd-hud-zoom' as string]: `${hudZoom}`,
@@ -3381,6 +3384,9 @@ export const TorchwornApp: React.FC<TorchwornAppProps> = ({
           return parts.length ? { filter: parts.join(' ') } : undefined;
         })()}
       />
+      {ready && unlit && !titleOpen && (
+        <div className="spd-unlit" data-testid="unlit" role="status"><span className="spd-resume-veil-text">Lighting the dungeon…</span></div>
+      )}
       {prefs.colorVision && prefs.colorVision !== 'off' && (
         <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" focusable="false">
           <filter id={colorVisionFilterId(prefs.colorVision)} colorInterpolationFilters="sRGB">

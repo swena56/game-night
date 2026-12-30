@@ -3,6 +3,7 @@ import type { GameEngine } from '../../core/engine';
 import { ELITE_AFFIX_META } from '../../core/content';
 import type { TurnPreview } from '../turnPreview';
 import { UiIcon } from '../UiIcon';
+import { barFill } from './Gauge';
 
 export interface InspectCardProps {
   hoverInfo: NonNullable<ReturnType<GameEngine['inspectTile']>>;
@@ -69,7 +70,7 @@ export const InspectCard: React.FC<InspectCardProps> = ({
                 <div className="spd-enemy-hp-track">
                   <div
                     className={`spd-enemy-hp-fill${hoverInfo.allyTurns !== undefined ? ' spd-enemy-hp-ally' : ''}`}
-                    style={{ width: `${hpPct}%` }}
+                    style={barFill(hpPct, 100)}
                   />
                 </div>
                 <span className="spd-enemy-hp-text">
@@ -166,7 +167,7 @@ export const InspectCard: React.FC<InspectCardProps> = ({
             <div className="spd-enemy-hp-track">
               <div
                 className={`spd-enemy-hp-fill${hoverInfo.allyTurns !== undefined ? ' spd-enemy-hp-ally' : ''}`}
-                style={{ width: `${hpPct}%` }}
+                style={barFill(hpPct, 100)}
               />
             </div>
             <span className="spd-enemy-hp-text">

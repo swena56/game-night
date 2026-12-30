@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
+const { lit } = require('./torchworn_title');
 
 const PROFILES = {
   phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
@@ -34,6 +35,8 @@ const shots = process.argv[3];
     await press(() => document.querySelector('[data-testid="title-begin"]'));
     await press(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip introduction'));
     await press(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Descend without an offering')));
+    await lit(page);
+    await page.waitForSelector('.descent-skip', { timeout: 5000 }).catch(() => {}); // it comes a moment after the altar has gone
     await page.evaluate(() => document.querySelector('.descent-skip')?.click());
     await page.waitForSelector('.descent', { state: 'detached' });
     await page.evaluate(() => {

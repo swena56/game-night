@@ -8,6 +8,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
+const { lit } = require('./torchworn_title');
 
 const STATIC = path.join(__dirname, '../static');
 const MIME = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
@@ -195,6 +196,7 @@ async function mount(page, url, room) {
       const intro = pg.getByText('Skip introduction', { exact: true });
       if (await intro.count()) await intro.click();
       await pg.getByText('Descend without an offering', { exact: true }).click();
+      await lit(pg);
       await wait(500);
     }
     { const tip = pg.locator('.spd-tip-card').getByRole('button', { name: 'Got it' }); if (await tip.count()) await tip.click({ timeout: 3000 }).catch(() => {}); } // not Escape: with the tip just gone, that pauses

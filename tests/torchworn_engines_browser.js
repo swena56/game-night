@@ -7,7 +7,7 @@ const { existsSync, readFileSync } = require('node:fs');
 const http = require('node:http');
 const { extname, join } = require('node:path');
 const playwright = require('playwright-core');
-const { passTitle } = require('./torchworn_title');
+const { passTitle, lit } = require('./torchworn_title');
 
 const STATIC = join(__dirname, '../static');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
@@ -49,6 +49,7 @@ async function play(name, url) {
     await open();
     await page.getByText('Skip introduction', { exact: true }).click();
     await page.getByText('Descend without an offering', { exact: true }).click();
+    await lit(page);
     await page.evaluate(() => document.querySelector('.descent-skip')?.click());
     await page.waitForSelector('.descent', { state: 'detached', timeout: 15000 });
     const eng = (fn) => page.evaluate(`(() => { const e = window.__spdDebug.engine(); return (${fn})(e); })()`);

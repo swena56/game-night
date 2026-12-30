@@ -89,6 +89,7 @@ describe('renderer self-heal', () => {
   it('clears retained ProgramKeeper entries on context loss and disposes preview path markers cleanly', () => {
     const clear = vi.fn();
     const forget = vi.fn();
+    const again = vi.fn(); // every shader is gone: the next picture is a first one
     const disposals: string[] = [];
     const fakeMat = new THREE.MeshBasicMaterial();
     fakeMat.dispose = () => disposals.push('mat');
@@ -110,6 +111,7 @@ describe('renderer self-heal', () => {
       autoGov: null,
       programKeeper: { clear },
       shaderWarmup: { reset: forget },
+      firstPicture: { restart: again },
       dropRehearsal: vi.fn(),
       gpuTimer: null,
       recoveryBanner: { show: vi.fn(), hide: vi.fn() },
@@ -132,6 +134,7 @@ describe('renderer self-heal', () => {
     expect(fake.pathMarkers).toHaveLength(1);
     const proto = DungeonRenderer.prototype as unknown as { handleContextLost: (e: Event) => void };
     proto.handleContextLost.call(fake, { preventDefault: vi.fn() } as unknown as Event);
+    expect(again).toHaveBeenCalledTimes(1);
     expect(clear).toHaveBeenCalledOnce();
     expect(forget).toHaveBeenCalledOnce();
   });

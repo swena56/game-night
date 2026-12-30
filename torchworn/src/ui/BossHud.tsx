@@ -5,6 +5,7 @@ import { BREAK_SHARE } from '../core/encounter';
 import { isStagedBoss, STAGE_NUMERAL, stageLines, wardStatus } from '../core/bossStages';
 import { TileType, type DungeonFloor, type Enemy } from '../core/types';
 import { UiIcon } from './UiIcon';
+import { barFill } from './hud/Gauge';
 
 /**
  * The guardian's bar: health and stages, then only what a player can act on right now. While it winds up: what is
@@ -42,7 +43,7 @@ export const BossHud: React.FC<{ boss: Enemy; floor: DungeonFloor; ascension: nu
         </span>
       </div>
       <div className="spd-boss-bar-track" role="progressbar" aria-label={`${boss.name} health`} aria-valuenow={Math.max(0, boss.hp)} aria-valuemin={0} aria-valuemax={boss.maxHp}>
-        <div className={`spd-boss-bar-fill ${shielded ? 'shielded' : boss.pumpedUp > 0 || wind ? 'pumped' : ''}`} style={{ width: `${Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100))}%` }} />
+        <div className={`spd-boss-bar-fill ${shielded ? 'shielded' : boss.pumpedUp > 0 || wind ? 'pumped' : ''}`} style={barFill(boss.hp, boss.maxHp)} />
         {staged && lines.map((f) => <span key={f} className="spd-boss-bar-mark" style={{ left: `${f * 100}%` }} />)}
       </div>
       {ward && <div className="spd-boss-bar-goal">Destroy {ward.label} · {ward.turns} turn{ward.turns === 1 ? '' : 's'} left</div>}

@@ -236,6 +236,21 @@ jobs:
           path: ${{ runner.temp }}/party
           if-no-files-found: ignore
 
+  parts:
+    name: Parts drawn for one picture
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.48.2-noble # the version in tests/package-lock.json, as below
+      options: --user 1001
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: cd tests && npm ci --ignore-scripts
+      - name: No more of them than docs/part-limits.json allows
+        run: |
+          export CHROMIUM="$(ls -d /ms-playwright/chromium-*/chrome-linux/chrome | head -1)"
+          SPD_SOFT=1 SPD_QUALITY=low SPD_SIZE=640x400 SPD_LIMITS=torchworn/docs/part-limits.json node tests/torchworn_situations.js census
+
   engines:
     name: One floor in Firefox and WebKit
     runs-on: ubuntu-latest

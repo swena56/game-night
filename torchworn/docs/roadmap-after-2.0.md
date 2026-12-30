@@ -131,11 +131,18 @@ what needs the owner (TW-907 to TW-909).
 
 | | What | Where | Checked by | Who |
 |---|---|---|---|---|
-| **TW-911** | **Measure 2.0.0 on the laptop, cool and hot:** the benchmark, then walking and a fight of nine with a profile, and the start once more with nothing else running. Split the time into the game's code, the graphics layer and the chip. The script needs a Chromium: Playwright's image has one, and draws on the laptop's own chip ([RELEASE.md](RELEASE.md#browser-checks-without-a-browser)) | `tests/torchworn_situations.js`, [render-profile.md](render-profile.md) | The three parts add up to the time of a picture | Owner runs the benchmark, Claude the rest |
-| **TW-912** | **Cut the largest cost first,** one change at a time, taking turns with 2.0.0. The table below says what follows from what | `src/render/` | A picture gets at least 10% cheaper, or the change is taken back | Claude |
-| **TW-913** | **Parts can't creep up.** Count the parts drawn on fixed floors every night | `census` in the nightly | A planted extra part turns it red | Claude |
+| ✅ **TW-911** (Claude's part; the owner's benchmark, cool and hot, is open) | **Measure 2.0.0 on the laptop, cool and hot:** the benchmark, then walking and a fight of nine with a profile, and the start once more with nothing else running. Split the time into the game's code, the graphics layer and the chip. The script needs a Chromium: Playwright's image has one, and draws on the laptop's own chip ([RELEASE.md](RELEASE.md#browser-checks-without-a-browser)) | `tests/torchworn_situations.js`, [render-profile.md](render-profile.md) | The three parts add up to the time of a picture | Owner runs the benchmark, Claude the rest |
+| ✅ **TW-912** | **Cut the largest cost first,** one change at a time, taking turns with 2.0.0. The table below says what follows from what | `src/render/` | A picture gets at least 10% cheaper, or the change is taken back | Claude |
+| ✅ **TW-913** | **Parts can't creep up.** Count the parts drawn on fixed floors every night | `census` in the nightly | A planted extra part turns it red | Claude |
 | **TW-914** | **An hour on the phone that lost its view** (REL-4), without leaving the page. The same hour shows how long a save holds the page on a phone (REL-6) | `scripts/playReport.ts` | The view is never lost; warmth and battery are written down | Owner |
 | **TW-915** | **Three devices** (TW-005, 602): the laptop and two phones, one an iPhone if possible. Time the first visit on a phone's own connection too (TW-603) | Settings, Display, Performance panel | A steady 30, rough moments (over 50 ms) under 2%, the first step within 10 s | Owner |
+
+**Where it stands, 29 December** ([render-profile.md](render-profile.md), the 2.1 section):
+
+- **TW-911:** the browser's graphics process holds a picture back, and half of its work is the interface, not the dungeon. Measured beside other programs, not hot.
+- **TW-912:** a picture of a fight 14 to 16% sooner than 2.0.1 by turns, a walk no different. The longest hold on a first visit went from 14 to 16 s to under 4 on High and from 4 to 5 s to about 2 on Low, where the first picture comes 1 to 2 s later.
+- **TW-913:** the nightly job "parts". A planted part turns it red, on the laptop; on GitHub it has not run yet.
+- **Of "done when":** the laptop's part is met on a fairly quiet machine (41 pictures a second in a fight of nine, under 1% over 100 ms). The phones are open.
 
 | If most of a picture goes into | Then |
 |---|---|

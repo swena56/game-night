@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Hero, Item } from '../core/types';
 import { createGroundItemMesh, createHeroModel, smallGearSig } from './models';
 import { isMobileGpu } from './mobileGpu';
+import { isOpening, onceOpen } from './opening';
 
 const MAX_THUMB_CACHE = 256;
 const thumbCache = new Map<string, string>();
@@ -200,6 +201,7 @@ let lastPictureAt = -Infinity;
 
 function schedulePump(): void {
   if (pumping || pendingQueue.length === 0) return;
+  if (isOpening()) return onceOpen(schedulePump); // the dungeon's first picture goes first
   pumping = true;
   // after the next frame has been shown, not in it: the window that asks for the pictures comes first, and at the
   // start of a batch it gets a moment more, as drawing here holds up the browser's own
@@ -211,6 +213,10 @@ function schedulePump(): void {
 
 /** One picture after each frame: they share the canvas. */
 async function pump(): Promise<void> {
+  if (isOpening()) { // the dungeon has begun to open since this was arranged
+    pumping = false;
+    return onceOpen(schedulePump);
+  }
   let job: PictureJob | undefined;
   let key = '';
   while (!job && pendingQueue.length > 0) job = pendingJobs.get((key = pendingQueue.shift()!));

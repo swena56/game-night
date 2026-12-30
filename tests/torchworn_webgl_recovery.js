@@ -1,7 +1,7 @@
 // Run with the Torchworn Vite dev server on localhost:5173 (or SPD_URL): node tests/torchworn_webgl_recovery.js
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
-const { passTitle } = require('./torchworn_title');
+const { passTitle, lit } = require('./torchworn_title');
 
 const URL = process.env.SPD_URL || 'http://localhost:5173/';
 
@@ -98,6 +98,7 @@ const URL = process.env.SPD_URL || 'http://localhost:5173/';
     await passTitle(inventoryPage);
     await inventoryPage.getByText('Skip introduction', { exact: true }).click();
     await inventoryPage.getByText('Descend without an offering', { exact: true }).click();
+    await lit(inventoryPage);
     const skipDescent = inventoryPage.locator('.descent-skip');
     if (await skipDescent.count()) await skipDescent.click().catch(() => {});
     await inventoryPage.locator('[data-spd-bag]').click();
