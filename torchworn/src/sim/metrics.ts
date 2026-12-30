@@ -9,13 +9,13 @@ import { weaponArtMoment } from '../core/combatTactics';
 import type { GameEngine } from '../core/engine';
 import { hungerStage } from '../core/hunger';
 import { packCapacity, slotsUsed } from '../core/inventoryRules';
-import { torchFuel } from '../core/light';
+import { effectiveStance, torchFuel } from '../core/light';
 import { weaponFamily } from '../core/loot';
 import { sanityOf, sanityOutlook, sanityState } from '../core/sanity';
 import { ROOM_SOURCES } from '../core/killSource';
 import { TileType, type SimEvent } from '../core/types';
 
-export const METRICS_VERSION = 4;
+export const METRICS_VERSION = 5;
 
 export type FightActionKind = 'blow' | 'art' | 'wand' | 'focus' | 'throw' | 'kick' | 'brace' | 'item' | 'step' | 'wait';
 /** 'room': the ground, gas, water, a keg or a drop did it. 'other': an ally, a rival creature or the hero's thorns. */
@@ -81,7 +81,10 @@ export interface RunMetrics {
   harm: Record<string, number>;
   dark: {
     turns: number; bands: Record<string, number>; states: Record<string, number>; lost: number; gained: number; lowest: number;
-    torchOutTurns: number; torchOuts: number; recoveries: number; hollow: Record<'stalk' | 'hunt' | 'fade', number>; manifestations: number;
+    /** No oil left. */
+    torchOutTurns: number; torchOuts: number;
+    /** Put out on purpose, with oil left: turns, and how often. Version 5 on. */
+    dousedTurns?: number; douses?: number; recoveries: number; hollow: Record<'stalk' | 'hunt' | 'fade', number>; manifestations: number;
     hungryTurns: number; starvingTurns: number;
   };
   economy: {
@@ -126,7 +129,7 @@ export function watchRun(eng: GameEngine) {
     version: METRICS_VERSION,
     combat: { turns: 0, fights: 0, longest: 0, swings: 0, hits: 0, crits: 0, surprises: 0, damage: 0, foeSwings: 0, foeHits: 0, grazes: 0, biggestHit: 0, biggestHitPct: 0, marksEvaded: 0 },
     foes: {}, weapons: {}, statuses: { onFoes: {}, onHero: {} }, properties: {}, harm: {},
-    dark: { turns: 0, bands: {}, states: {}, lost: 0, gained: 0, lowest: 100, torchOutTurns: 0, torchOuts: 0, recoveries: 0, hollow: { stalk: 0, hunt: 0, fade: 0 }, manifestations: 0, hungryTurns: 0, starvingTurns: 0 },
+    dark: { turns: 0, bands: {}, states: {}, lost: 0, gained: 0, lowest: 100, torchOutTurns: 0, torchOuts: 0, dousedTurns: 0, douses: 0, recoveries: 0, hollow: { stalk: 0, hunt: 0, fade: 0 }, manifestations: 0, hungryTurns: 0, starvingTurns: 0 },
     economy: { found: 0, spent: 0, sold: 0, left: 0, merchants: [], buys: 0, sales: 0, services: 0, refusedTooDear: 0, packFullTurns: 0, maxPurse: 0 },
     bosses: [], floors: [], finds: { discoveries: 0, chests: 0, secrets: 0, traps: 0, items: 0 }, gear: { level: 1 },
     fightStats: {
@@ -320,6 +323,7 @@ export function watchRun(eng: GameEngine) {
   const kills = () => Object.values(m.foes).reduce((n, f) => n + f.killed, 0);
   let sanity = sanityOf(h0);
   let out = torchFuel(h0) <= 0;
+  let byChoice = false;
   const closeFloor = (died: boolean) => {
     const h = eng.state.hero;
     const f = eng.state.floors[depth];
@@ -450,6 +454,10 @@ export function watchRun(eng: GameEngine) {
       if (dead && !out) d.torchOuts++;
       if (!dead && out) d.recoveries++;
       out = dead;
+      const doused = !dead && effectiveStance(h) === 'doused';
+      if (doused) d.dousedTurns = (d.dousedTurns ?? 0) + n;
+      if (doused && !byChoice) d.douses = (d.douses ?? 0) + 1;
+      byChoice = doused;
       const hunger = hungerStage(h);
       if (hunger === 'hungry') d.hungryTurns += n;
       if (hunger === 'starving') d.starvingTurns += n;

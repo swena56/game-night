@@ -149,6 +149,8 @@ export function buildReport(rows: readonly RunRow[]) {
     statuses: { onFoes: tally(rows.map((r) => r.metrics.statuses.onFoes)), onHero: tally(rows.map((r) => r.metrics.statuses.onHero)) },
     dark: {
       bands: share(tally(rows.map((r) => r.metrics.dark.bands))), states: share(tally(rows.map((r) => r.metrics.dark.states))), torchOutShare: r3(dk((m) => m.torchOutTurns) / darkTurns),
+      /** Put out on purpose, with oil left. Nought in reports from before version 5 of the metrics. */
+      dousedShare: r3(dk((m) => m.dousedTurns ?? 0) / darkTurns), runsDoused: rows.filter((r) => (r.metrics.dark.douses ?? 0) > 0).length,
       torchOuts: dk((m) => m.torchOuts), recoveries: dk((m) => m.recoveries), sanityLostPerRun: r1(dk((m) => m.lost) / n), sanityGainedPerRun: r1(dk((m) => m.gained) / n),
       medianLowest: quantile(rows.map((r) => r.metrics.dark.lowest), 0.5), runsBelow40: rows.filter((r) => r.metrics.dark.lowest < 40).length, runsAtZero: rows.filter((r) => r.metrics.dark.lowest <= 0).length,
       hollow: { stalk: dk((m) => m.hollow.stalk), hunt: dk((m) => m.hollow.hunt), fade: dk((m) => m.hollow.fade), deaths: hollowed }, manifestationsPerRun: r1(dk((m) => m.manifestations) / n),
@@ -257,7 +259,7 @@ export function compareRuns(before: readonly RunRow[], after: readonly RunRow[])
   const means: Comparison['means'] = {};
   const measures: Record<string, (r: RunRow) => number> = {
     deepest: (r) => r.deepest, turns: (r) => r.turns, damagePerFloor: (r) => mean(r.metrics.floors.map((f) => f.damage)), goldLeft: (r) => r.metrics.economy.left,
-    goldSpent: (r) => r.metrics.economy.spent, lowestSanity: (r) => r.metrics.dark.lowest, torchOutTurns: (r) => r.metrics.dark.torchOutTurns,
+    goldSpent: (r) => r.metrics.economy.spent, lowestSanity: (r) => r.metrics.dark.lowest, torchOutTurns: (r) => r.metrics.dark.torchOutTurns, dousedTurns: (r) => r.metrics.dark.dousedTurns ?? 0,
     bossTurns: (r) => mean(r.metrics.bosses.map((b) => b.turns)), bossesLost: (r) => r.metrics.bosses.filter((b) => b.outcome === 'lost').length,
   };
   for (const [k, f] of Object.entries(measures)) {
@@ -351,7 +353,7 @@ export function runsCsv(rows: readonly RunRow[]): string {
     seed: r.seed, agent: r.agent, class: r.heroClass, difficulty: r.difficulty, ascension: r.ascension, omens: (r.challenges ?? []).join(' '), floors: r.maxDepth ?? '', tuning: r.tuning ? JSON.stringify(r.tuning) : '', won: r.won, deepest: r.deepest, died_on: r.diedOn,
     cause: r.cause, turns: r.turns, capped: r.capped, problem: r.problem?.kind ?? '', weapon: r.metrics.gear.weapon, armor: r.metrics.gear.armor, damage_dealt: r.metrics.combat.damage, fights: r.metrics.combat.fights,
     combat_turns: r.metrics.combat.turns, biggest_hit_pct: r.metrics.combat.biggestHitPct, gold_found: r.metrics.economy.found, gold_spent: r.metrics.economy.spent, gold_left: r.metrics.economy.left,
-    merchants: r.metrics.economy.merchants.length, lowest_sanity: r.metrics.dark.lowest, torch_out_turns: r.metrics.dark.torchOutTurns, hollow_hunts: r.metrics.dark.hollow.hunt,
+    merchants: r.metrics.economy.merchants.length, lowest_sanity: r.metrics.dark.lowest, torch_out_turns: r.metrics.dark.torchOutTurns, doused_turns: r.metrics.dark.dousedTurns ?? 0, hollow_hunts: r.metrics.dark.hollow.hunt,
     bosses_won: r.metrics.bosses.filter((b) => b.outcome === 'won').length, ending: r.metrics.ending ?? '', healing_left: r.metrics.end?.healing ?? '', oil_left: r.metrics.end?.oil ?? '', torch_left: r.metrics.end?.torch ?? '', seals_opened: r.metrics.choices?.sealsOpened ?? '', cursed_turns: r.metrics.choices?.cursedTurns ?? '', save_kb: r.saveKb ?? '', ms: r.ms, turn_p99_ms: r.turnMs.p99, hash: r.hash,
   })));
 }

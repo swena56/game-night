@@ -85,7 +85,7 @@ export function onePage({ head, report: r }: ReportFile, before?: ReportFile): s
     ...table(['A run', 'Now', ...(was ? ['Before'] : [])], ([
       ['Gold found', (x) => x.economy.foundPerRun], ['Gold spent', (x) => x.economy.spentPerRun], ['Gold left, median', (x) => x.economy.leftMedian],
       ['Things bought', (x) => x.economy.buysPerRun], ['Services', (x) => x.economy.servicesPerRun], ['Share of turns with a full pack', (x) => pct(x.economy.packFullShare)],
-      ['Lowest sanity, median', (x) => x.dark.medianLowest], ['Share of turns with the torch out', (x) => pct(x.dark.torchOutShare)],
+      ['Lowest sanity, median', (x) => x.dark.medianLowest], ['Share of turns with no oil left', (x) => pct(x.dark.torchOutShare)], ['Share of turns with the torch put out on purpose', (x) => pct(x.dark.dousedShare ?? 0)],
     ] as [string, (x: Report) => string | number][]).map(([k, f]) => [k, f(r), ...(was ? [f(was)] : [])])),
     '',
   ].join('\n');
