@@ -4,6 +4,7 @@
  * regressions the sweep found. The long sweep is `npx tsx scripts/qaSweep.ts solo 60 | modes 12 | determinism 10`.
  */
 import { describe, expect, it } from 'vitest';
+import { breathe } from './breathe';
 import * as THREE from 'three';
 import { GameEngine } from '../src/core/engine';
 import { generateFloor } from '../src/core/dungeon';
@@ -21,19 +22,21 @@ import {
 } from '../src/render/tileBlend';
 
 describe('phase 7 sweep: solo expeditions keep their invariants', () => {
-  it('every class, a few floors each, no invariant errors', () => {
+  it('every class, a few floors each, no invariant errors', async () => {
     for (let i = 0; i < ALL_CLASSES.length; i++) {
+      await breathe();
       const r = runSoloCheck(`P7-S${i}`, ALL_CLASSES[i], { maxDepth: 6, maxTurns: 1500, every: 4 });
       expect(r.errors, `${r.seed} ${r.heroClass}`).toEqual([]);
       expect(r.deepest).toBeGreaterThanOrEqual(2);
     }
   }, 120_000);
 
-  it('same seed, same run (solo and every mode)', () => {
+  it('same seed, same run (solo and every mode)', async () => {
     const a = runSoloCheck('P7-DET', 'rogue', { maxDepth: 3, maxTurns: 600, every: 50 });
     const b = runSoloCheck('P7-DET', 'rogue', { maxDepth: 3, maxTurns: 600, every: 50 });
     expect(a.hash).toBe(b.hash);
     for (const mode of ALL_MODES) {
+      await breathe();
       const c = runModeCheck('P7-DET', mode, partyFor(1, 2), { maxTicks: 150 });
       const d = runModeCheck('P7-DET', mode, partyFor(1, 2), { maxTicks: 150 });
       expect(c.hash, mode).toBe(d.hash);
@@ -42,8 +45,9 @@ describe('phase 7 sweep: solo expeditions keep their invariants', () => {
 });
 
 describe('phase 7 sweep: every game mode', () => {
-  it('runs to an end with no invariant errors and survives a save round-trip', () => {
+  it('runs to an end with no invariant errors and survives a save round-trip', async () => {
     for (const mode of ALL_MODES) {
+      await breathe();
       const r = runModeCheck('P7-M1', mode, partyFor(2, mode === 'coop' ? 3 : 2), { roundTripAt: 30, maxTicks: mode === 'coop' ? 500 : 1500 });
       expect(r.errors, mode).toEqual([]);
       expect(r.longestStall, mode).toBeLessThan(30);

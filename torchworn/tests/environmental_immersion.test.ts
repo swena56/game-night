@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { breathe } from './breathe';
 import * as THREE from 'three';
 import { generateSewerFloor } from '../src/core/dungeon';
 import { hashSeed } from '../src/core/rng';
@@ -87,11 +88,12 @@ describe('room purposes (storerooms, flooded chambers, shrines, guard posts, col
     });
   }
 
-  it('never crowds a doorway, over many floors', () => {
+  it('never crowds a doorway, over many floors', async () => {
     const bad: string[] = [];
     let scenes = 0;
     for (const [region, depth] of Object.entries(depths) as [RegionId, number][]) {
       for (let s = 0; s < 120; s++) {
+        if (s % 10 === 0) await breathe();
         let id = 0;
         const floor = generateSewerFloor(depth, hashSeed(`SW-${region}-${s}`), 'normal', () => `e${id++}`);
         scenes += floor.stories?.length ?? 0;

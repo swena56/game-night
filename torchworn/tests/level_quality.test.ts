@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { breathe } from './breathe';
 import { generateFloor } from '../src/core/dungeon';
 import { isPassable } from '../src/core/fov';
 import { hashSeed } from '../src/core/rng';
@@ -109,8 +110,7 @@ describe('level quality', () => {
   it.each([1, 4])('generates solvable lever, sluice, block and bridge puzzles across regions for a party of %i', async (party) => {
     const seen = new Set<string>();
     for (const depth of [2, 7, 12, 17, 22]) for (const difficulty of ['normal', 'hard'] as const) for (let seed = 0; seed < 60; seed++) {
-      // 600 floors without a pause starve the test runner's own messages, and it then fails the whole run
-      if (seed % 10 === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+      if (seed % 10 === 0) await breathe();
       let id = 0;
       const floor = generateFloor(depth, hashSeed(`puzzle-quality-${depth}-${party}-${seed}`), difficulty, () => `q${id++}`, 25, false, party);
       for (const puzzle of floor.puzzles ?? []) {

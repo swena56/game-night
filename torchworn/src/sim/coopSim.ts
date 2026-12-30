@@ -62,6 +62,12 @@ export interface CoopSimResult {
 }
 
 export function runCoopExpedition(opts: CoopSimOptions): CoopSimResult {
+  const steps = coopExpeditionSteps(opts);
+  for (;;) { const s = steps.next(); if (s.done) return s.value; }
+}
+
+/** The same, one tick at a time, for a caller that has to do something in between (answer its test runner, for one). */
+export function* coopExpeditionSteps(opts: CoopSimOptions): Generator<void, CoopSimResult> {
   const t0 = Date.now();
   const humans = opts.humans ?? 0;
   const roster: CoopRosterEntry[] = opts.resume ? opts.resume.state.heroOrder.map((id, i) => {
@@ -192,6 +198,7 @@ export function runCoopExpedition(opts: CoopSimOptions): CoopSimResult {
         if (!h.dead) revives++;
       }
     }
+    yield;
   }
 
   return {

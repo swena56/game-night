@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { breathe } from './breathe';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -75,12 +76,14 @@ describe('verified daily / weekly boards', () => {
     expect(rankedConfigProblem({ ...canonicalRankedConfig('DAILY-2026-12-20', 'mage'), unlockedBoons: ['x'] })).toMatch(/Hearth/);
   });
 
-  it('a recorded run replays to the same result and is ranked from the replay; a doctored claim is refused', () => {
+  it('a recorded run replays to the same result and is ranked from the replay; a doctored claim is refused', async () => {
     const sub = playRanked('DAILY-2026-12-20');
+    await breathe();
     expect(sub.log.actions.length).toBeGreaterThan(10);
     const ok = verifyRankedRun(sub, NOW);
     expect(ok.ok, ok.ok ? '' : ok.reason).toBe(true);
     if (ok.ok) expect(ok.entry.score).toBe(sub.claimed.score);
+    await breathe();
     expect(verifyRankedRun({ ...sub, claimed: { ...sub.claimed, score: sub.claimed.score + 5000 } }, NOW)).toEqual({ ok: false, reason: 'the replay does not match the claimed result' });
     const cheat = { ...sub, log: { ...sub.log, actions: [{ m: 'debugJumpFloor', a: [25] }, ...sub.log.actions] } };
     expect(verifyRankedRun(cheat, NOW).ok).toBe(false);

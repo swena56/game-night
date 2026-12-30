@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { breathe } from './breathe';
 import { GameEngine } from '../src/core/engine';
 import { createItemFromTemplate } from '../src/core/content';
 import { generateFloor } from '../src/core/dungeon';
@@ -55,8 +56,9 @@ describe('production readiness §6: auto-explore no longer traps the hero', () =
     expect(eng.findAutoExploreTarget()).toBeNull();
   });
 
-  it('bot runs that used to loop (full pack: SIM-0 floor 7; explorer in the only corridor: SIM-12 floor 2; pathless frontier: SIM-16 floor 4) now play on', () => {
+  it('bot runs that used to loop (full pack: SIM-0 floor 7; explorer in the only corridor: SIM-12 floor 2; pathless frontier: SIM-16 floor 4) now play on', async () => {
     for (const [seed, heroClass, depth] of [['SIM-0', 'warrior', 8], ['SIM-12', 'warrior', 3], ['SIM-16', 'duelist', 6]] as const) {
+      await breathe();
       const r = simulate({ seed, heroClass, maxDepth: depth, maxTurns: 6000, checkEvery: 0 });
       expect(r.problem?.reason, seed).toBeUndefined();
       expect(r.run!.stuck, seed).toBe(false);
