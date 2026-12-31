@@ -1,69 +1,162 @@
+// Sea Battle: two seas. The boards are drawn flat (buttons, #sbEnemy and #sbMine) and, where WebGL works, in 3D
+// (seabattle3d.js). The flat boards stay the source of truth: in 3D they are still there for the keyboard and
+// screen readers, and the one the camera isn't on shows as a small board to tap.
+// Both views send plain squares to the same functions: tapMine/dragStart/dragTo (placing) and tapEnemy (aiming).
+// Every shot, scan and flight arrives as a numbered volley (sea.volleys). Each is played once, in order; until it
+// lands, its results are held back from the boards, the fleets and the fire log (see shown()).
 UI.seabattle = (() => {
-  let S, ctx, layout = [], pick = 0, horizontal = true, sonarMode = false, torp = null, layoutFor = '', drag = null, dragged = false, N = 0, lastPointer = 'mouse', torpAim = -1;  // N: the sea's size (10 or 12)
   const $ = (id) => document.getElementById(id);
-  let seenShots = null, seenIncoming = null;
-  // a ship drawn as a hull: rounded bow, square stern, joined along its length
-  function hulls(ships, into) {
-    for (const cells of ships) {
-      if (!cells?.length) continue;
-      const h = cells.length > 1 && cells[0][0] === cells[1][0];
-      cells.forEach(([r, c], k) => into.set(`${r},${c}`, `hull ${h ? 'h' : 'v'} ${k === 0 ? 'bow' : k === cells.length - 1 ? 'stern' : 'mid'}${cells.length === 1 ? ' solo' : ''}`));
-    }
-    return into;
-  }
+  const ROWS = 'ABCDEFGHIJKL';
+  // seconds a volley takes to land, the same numbers as PLAY in games/seabattle.py
+  const PLAY = { shot: 0.8, broadside: 1.1, torpedo: 1.2, sonar: 1.0, scout: 1.5, rapid: 0.5 };
+  const POWER = {
+    scout: { icon: '✈️', name: 'Scout plane', tip: 'Counts the ship squares in a whole row or column' },
+    broadside: { icon: '💣', name: 'Broadside', tip: 'Fires at a 2×2 block as one shot' },
+    rapid: { icon: '⚡', name: 'Rapid fire', tip: 'Two extra shots this turn' },
+    torpedo: { icon: '💥', name: 'Torpedo', tip: 'Fires at three squares in a line as one shot' },
+    sonar: { icon: '📡', name: 'Sonar', tip: 'Counts the ship squares in a 3×3' },
+  };
+  const TURNS = new Set(['scout', 'torpedo']);   // powers that lie across or down
 
+  let S, ctx, N = 0;
+  let layout = [], pick = -1, layoutFor = '', drag = null, dragged = false;                 // placing
+  let mode = null, dir = 'h', aim = -1, lastPointer = 'mouse', touchy = false;              // aiming
+  let queue = [], playing = null, playT = 0, playEnds = 0, seenN = null;                    // volleys
+  let focusSea = 'enemy', manual = false, view3d = false, gl = null, deckKey = '', keyFn = null, sizeFn = null, gfxFn = null, retryT = 0, lossT = 0, losses = 0;
+
+  const remembered = (key, d) => { try { const v = localStorage.getItem(key); return v == null ? d : v === '1'; } catch { return d; } };
+  const remember = (key, v) => { try { localStorage.setItem(key, v ? '1' : '0'); } catch {} };
+  const oneTap = () => remembered('sb.oneTap', false);
+  const follow = () => remembered('sb.follow', true);
+  const want3d = () => remembered('sb.3d', true);
+  const moving = () => typeof motionOK !== 'function' || motionOK();
+  const gl3 = () => (typeof GL3 !== 'undefined' && typeof SeaBattle3D !== 'undefined' ? GL3 : null);
+  const name = (r, c) => `${ROWS[r]}${c + 1}`;
+  const nameOf = (i) => name(Math.floor(i / N), i % N);
+  const el = (...a) => ctx.el(...a);
+
+  // ---------- sounds (synthesised with the shared kit, sfx.js)
+  const play = (fn) => { if (typeof window !== 'undefined' && !ctx?.readOnly) window.Snd?.play(fn); };
+  const panOf = (side) => (view3d && gl?.wide() ? (side === 'enemy' ? -0.4 : 0.4) : 0);
+  const sound = {
+    gun: (pan = 0) => play((t, K) => {
+      const d = K.at({ pan, room: 'outdoor', send: 1 });
+      K.burst(d, t, { type: 'lowpass', f: 1800, f1: 160, vol: 0.5, tau: 0.05 });
+      K.mode(d, t, 74, 0.5, 0.09, { f1: 38 });
+      K.sweep(K.at({ pan, send: 0.2, vol: 0.5 }), t + 0.12, { f0: 1500, f1: 520, dur: 0.6, vol: 0.05 });   // the shell coming down
+    }),
+    splash: (pan = 0) => play((t, K) => {
+      const d = K.at({ pan, room: 'outdoor', send: 0.7 });
+      K.burst(d, t, { type: 'lowpass', f: 900, f1: 260, vol: 0.4, tau: 0.09 });
+      K.burst(d, t + 0.05, { type: 'highpass', f: 1800, f1: 5200, vol: 0.14, tau: 0.16, attack: 0.05 });
+      for (let k = 0; k < 4; k++) K.burst(d, t + 0.3 + K.R(0, 0.35), { f: K.R(900, 2200), q: 5, vol: 0.05, tau: 0.02 });
+    }),
+    boom: (pan = 0) => play((t, K) => {
+      const d = K.at({ pan, room: 'outdoor', send: 1 });
+      K.burst(d, t, { type: 'lowpass', f: 2600, f1: 90, vol: 0.75, tau: 0.16 });
+      K.mode(d, t, 58, 0.7, 0.2, { f1: 30 });
+      for (const f of [310, 540, 870]) K.mode(d, t + 0.02, f, 0.06, 0.12);   // struck plate
+    }),
+    sink: (pan = 0) => play((t, K) => {
+      const d = K.at({ pan, room: 'outdoor', send: 1 });
+      K.burst(d, t + 0.25, { type: 'lowpass', f: 1500, f1: 60, vol: 0.8, tau: 0.3 });
+      K.sweep(d, t + 0.5, { f0: 150, f1: 62, dur: 1.5, vol: 0.12, type: 'sawtooth', attack: 0.3 });   // the hull groaning
+      K.sweep(d, t + 0.8, { f0: 96, f1: 140, dur: 0.9, vol: 0.07, type: 'sawtooth', attack: 0.3 });
+      for (let k = 0; k < 9; k++) K.mode(d, t + 1 + K.R(0, 1.1), K.R(180, 520), 0.05, 0.03, { f1: K.R(600, 900) });   // bubbles
+    }),
+    ping: (pan = 0) => play((t, K) => { const d = K.at({ pan, room: 'hall', send: 1 }); K.mode(d, t, 1180, 0.2, 0.3); K.mode(d, t + 0.5, 1180, 0.08, 0.25); }),
+    plane: (pan = 0) => play((t, K) => {
+      const d = K.at({ pan, room: 'outdoor', send: 0.4 });
+      K.sweep(d, t, { f0: 118, f1: 84, dur: 1.5, vol: 0.1, type: 'sawtooth', attack: 0.5 });
+      K.sweep(d, t, { f0: 176, f1: 126, dur: 1.5, vol: 0.05, type: 'square', attack: 0.5 });
+    }),
+    torpedo: (pan = 0) => play((t, K) => { const d = K.at({ pan, room: 'outdoor', send: 0.5 }); K.burst(d, t, { type: 'lowpass', f: 500, f1: 1300, vol: 0.25, tau: 0.1, dur: 1.1, attack: 0.1 }); }),
+    rapid: () => play((t, K) => { const d = K.at({ send: 0.5 }); for (let k = 0; k < 3; k++) K.burst(d, t + k * 0.09, { f: 2400, q: 3, vol: 0.18, tau: 0.012 }); }),
+    place: () => play((t, K) => { const d = K.at({ send: 0.3 }); K.burst(d, t, { type: 'lowpass', f: 700, vol: 0.14, tau: 0.04 }); }),
+  };
+  const seaBed = (K, dst) => {
+    const src = K.loopSrc('brown'), f = K.ctx.createBiquadFilter(), g = K.ctx.createGain();
+    f.type = 'lowpass'; f.frequency.value = 420; g.gain.value = 0;
+    src.connect(f).connect(g).connect(dst);
+    return { set: (v) => g.gain.setTargetAtTime(v * 0.16, K.ctx.currentTime, 0.5), stop: () => { try { src.stop(); } catch {} } };
+  };
+  const ambience = (on) => { if (typeof window !== 'undefined') window.Snd?.bed('sb.sea', seaBed).set(on && (navigator.userActivation?.hasBeenActive ?? true) ? 1 : 0); };   // browsers allow sound only after a tap
+
+  // ---------- the screen
   function mount(main, side) {
-    layout = []; pick = 0; horizontal = true; sonarMode = false; torp = null; layoutFor = ''; drag = null; dragged = false; N = 0;
-    seenShots = null; seenIncoming = null; render.sunk = null;
-    main.innerHTML = `<div class="seas">
-      <div><h3 id="sbEnemyTitle">Enemy waters</h3><div id="sbEnemy" class="sea-grid"></div></div>
-      <div><h3 id="sbMineTitle">Your fleet</h3><div id="sbMine" class="sea-grid"></div></div>
-    </div>`;
-    side.innerHTML = `<div class="panel">
-      <div id="sbStatus" class="seat-row"></div>
-      <div id="sbPlace">
-        <div id="sbShips" class="ship-list"></div>
-        <div class="stick-bottom sb-place-actions">
-          <div class="row"><button id="sbRotate">↻ Rotate</button><button id="sbRandom">🎲 Random</button><button id="sbClear">Clear</button></div>
-          <button id="sbReady" class="primary big">⚓ Ready</button>
+    layout = []; pick = -1; layoutFor = ''; drag = null; dragged = false; N = 0;
+    mode = null; dir = 'h'; aim = -1; queue = []; playing = null; seenN = null; focusSea = 'enemy'; view3d = false; gl = null; deckKey = ''; losses = 0;
+    main.innerHTML = `<div class="sb-wrap" id="sbWrap">
+      <div class="sb-3d" id="sb3d" hidden></div>
+      <div class="seas" id="sbSeas">
+        <div id="sbEnemySea" class="sb-sea"><h3 id="sbEnemyTitle">Enemy waters</h3><div id="sbEnemy" class="sea-grid" role="group" aria-labelledby="sbEnemyTitle"></div></div>
+        <div id="sbMineSea" class="sb-sea"><h3 id="sbMineTitle">Your fleet</h3><div id="sbMine" class="sea-grid" role="group" aria-labelledby="sbMineTitle"></div></div>
+      </div>
+      <div class="sb-under" id="sbUnder"><div class="sb-mini" id="sbMini"></div><div class="sb-deckslot" id="sbDeckSlot"></div></div></div>`;
+    side.innerHTML = `<div class="panel sb-panel" id="sbPanel">
+      <div id="sbDeck" class="sb-deck">
+        <div id="sbStatus" class="sb-status" aria-live="polite"></div>
+        <div id="sbPlace">
+          <div id="sbShips" class="ship-list"></div>
+          <div class="sb-place-actions">
+            <div class="row"><button id="sbRotate" type="button">↻ Turn</button><button id="sbRandom" type="button">🎲 Random</button><button id="sbClear" type="button">Clear</button></div>
+            <button id="sbReady" type="button" class="primary big">⚓ Ready</button>
+          </div>
+        </div>
+        <div id="sbFire">
+          <button id="sbShoot" type="button" class="primary big" hidden></button>
+          <div id="sbPowers" class="sb-powers"></div>
         </div>
       </div>
-      <div id="sbFire">
-        <div class="row sb-tools"><button id="sbSonar" class="big">📡 Use sonar</button><button id="sbTorp" class="big" hidden>💥 Torpedo</button></div>
-        <p class="hint left">Target key: blank = untried · M = miss · H = hit · S = sunk.</p>
+      <div id="sbReview" class="sb-review" hidden></div>
+      <div id="sbInfo">
+        <div id="sbFleets"></div>
         <div id="sbScanLog" class="sb-scan-log" hidden></div>
-        <div id="sbReview" class="hint left" hidden></div>
-        <div id="sbFleets" class="hint left"></div>
+        <p class="hint left sb-key" id="sbKey"><span><i class="k-miss"></i>miss</span><span><i class="k-hit"></i>hit</span><span><i class="k-sunk"></i>sunk</span></p>
+      </div>
+      <div class="sb-opts">
+        <label id="sbOneTapWrap"><input type="checkbox" id="sbOneTap"> Fire with one tap</label>
+        <label id="sbFollowWrap" hidden><input type="checkbox" id="sbFollow"> 🎥 Follow incoming fire</label>
+        <button id="sbView" type="button" hidden></button>
       </div></div>`;
-    dragToPlace($('sbMine'));
-    $('sbRotate').onclick = () => { horizontal = !horizontal; ctx.rerender(); };
-    $('sbRandom').onclick = () => { layout = randomLayout(); pick = -1; ctx.rerender(); };
-    $('sbClear').onclick = () => { layout = []; pick = 0; ctx.rerender(); };
+    flatInput($('sbEnemy'), 'enemy'); flatInput($('sbMine'), 'mine');
+    $('sbMini').addEventListener('click', (e) => { if (e.target.closest('.sea-grid')) lookAt(focusSea === 'enemy' ? 'mine' : 'enemy'); });
+    $('sbRotate').onclick = () => rotate(pick);
+    $('sbRandom').onclick = () => { layout = randomLayout(); pick = -1; sound.place(); paint(); };
+    $('sbClear').onclick = () => { layout = []; pick = 0; paint(); };
     $('sbReady').onclick = () => ctx.quiet(ctx.act('place', { ships: layout }));
-    $('sbSonar').onclick = () => { sonarMode = !sonarMode; torp = null; ctx.rerender(); if (sonarMode) ctx.toast('Tap the centre of the area to scan.'); };
-    // 💥 torpedo: tap once to aim across, again to aim down, again to put it away; then tap the middle square
-    $('sbTorp').onclick = () => {
-      torp = torp === null ? 'h' : torp === 'h' ? 'v' : null; sonarMode = false; torpAim = -1; ctx.rerender();
-      if (torp) ctx.toast(`Tap the middle of the line: three squares ${torp === 'h' ? 'across ↔' : 'down ↕'}.`);
+    $('sbShoot').onclick = () => { if (aim >= 0) commit(aim); };
+    $('sbOneTap').checked = oneTap();
+    $('sbOneTap').onchange = (e) => { remember('sb.oneTap', e.target.checked); setAim(-1); };
+    $('sbFollow').checked = follow();
+    $('sbFollow').onchange = (e) => remember('sb.follow', e.target.checked);
+    $('sbView').onclick = () => { remember('sb.3d', !view3d); losses = 0; setView(!view3d); };
+    keyFn = (e) => {
+      if (!$('sbWrap')?.isConnected || !S || e.target.closest?.('input,textarea,select') || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'r' || e.key === 'R') {
+        if (placingNow()) rotate(pick);
+        else if (TURNS.has(mode)) { dir = dir === 'h' ? 'v' : 'h'; paint(); }
+        else return;
+        e.preventDefault();
+      } else if (e.key === 'Escape' && (mode || aim >= 0)) { mode = null; setAim(-1); e.preventDefault(); }
     };
-    // aiming the torpedo: the three squares it would hit light up under the finger or pointer
-    $('sbEnemy').addEventListener('pointerover', (e) => {
-      if (e.pointerType !== 'mouse') return;   // a finger aims with a first tap instead (#660)
-      paintAim([...$('sbEnemy').children].indexOf(e.target.closest?.('.sea-cell')));
-    });
-    $('sbEnemy').addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; });
+    document.addEventListener('keydown', keyFn);
+    if (typeof window !== 'undefined' && gl3()) {
+      sizeFn = () => { if (S) { arrange(); gl?.resize(); } };
+      window.addEventListener('resize', sizeFn);
+      gfxFn = () => { if (gl) { drop3d(); load3d(); } };
+      window.addEventListener('gfxchange', gfxFn);
+      if (want3d()) load3d(); else setView(false);
+    }
   }
 
-  // the three squares a torpedo aimed at cell i would hit
-  function paintAim(i) {
-    const cells = [...$('sbEnemy').children];
-    cells.forEach((c) => c.classList.remove('aim'));
-    if (!torp || i < 0) return;
-    const r = Math.floor(i / N), c = i % N;
-    for (const k of [-1, 0, 1]) {
-      const y = r + (torp === 'v' ? k : 0), x = c + (torp === 'h' ? k : 0);
-      if (y >= 0 && y < N && x >= 0 && x < N) cells[y * N + x].classList.add('aim');
-    }
+  function unmount() {
+    clearTimeout(playT); clearTimeout(retryT); clearTimeout(lossT);
+    queue = []; playing = null; ambience(false);
+    if (keyFn) document.removeEventListener('keydown', keyFn);
+    if (typeof window !== 'undefined') { if (sizeFn) window.removeEventListener('resize', sizeFn); if (gfxFn) window.removeEventListener('gfxchange', gfxFn); }
+    keyFn = sizeFn = gfxFn = null;
+    drop3d(); view3d = false; S = null;
   }
 
   function buildGrids(n) {
@@ -74,24 +167,61 @@ UI.seabattle = (() => {
       grid.style.setProperty('--n', n);
       for (let i = 0; i < n * n; i++) {
         const cell = document.createElement('button');
-        cell.className = 'sea-cell';
-        if (id === 'sbEnemy' && (i < n || i % n === 0)) cell.dataset.edge = `${i % n === 0 ? 'ABCDEFGHIJKL'[Math.floor(i / n)] : ''}${i < n ? i % n + 1 : ''}`;
-        cell.onclick = () => {
-          if (id === 'sbEnemy') { if (cell.getAttribute('aria-disabled') !== 'true') onEnemy(i); }
-          else onMine(i);
-        };
-        cell.setAttribute('aria-label', `${'ABCDEFGHIJKL'[Math.floor(i / n)]}${i % n + 1}`);
+        cell.type = 'button'; cell.className = 'sea-cell';
+        if (i < n || i % n === 0) cell.dataset.edge = `${i % n === 0 ? ROWS[Math.floor(i / n)] : ''}${i < n ? i % n + 1 : ''}`;
+        cell.setAttribute('aria-label', nameOf(i));
         grid.append(cell);
       }
       gridKeys(grid, n);
     }
   }
 
+  // ---------- input from the flat boards
+  function flatInput(grid, side) {
+    const at = (node) => { const c = node?.closest?.('.sea-cell'); return c && c.parentElement === grid ? [...grid.children].indexOf(c) : -1; };
+    const mini = () => !!grid.closest('.sb-mini');
+    grid.addEventListener('pointerdown', (e) => {
+      notePointer(e.pointerType);
+      if (side !== 'mine' || mini()) return;
+      if (dragStart(at(e.target))) try { grid.setPointerCapture(e.pointerId); } catch {}
+    });
+    grid.addEventListener('pointermove', (e) => { if (drag) dragTo(at(document.elementFromPoint?.(e.clientX, e.clientY))); });
+    for (const ev of ['pointerup', 'pointercancel']) grid.addEventListener(ev, dragEnd);
+    grid.addEventListener('pointerover', (e) => { if (side === 'enemy' && e.pointerType === 'mouse') hover(at(e.target)); });
+    grid.addEventListener('pointerleave', (e) => { if (side === 'enemy' && e.pointerType === 'mouse') hover(-1); });
+    grid.addEventListener('focusin', (e) => { if (side === 'enemy' && e.target.matches?.(':focus-visible')) hover(at(e.target)); });
+    grid.addEventListener('click', (e) => {
+      if (mini()) return;
+      // a drag ends in a click on the board that captured the pointer, not on a square
+      if (dragged) { dragged = false; return; }
+      let i = at(e.target);
+      if (i < 0 && e.clientX) i = at(document.elementFromPoint?.(e.clientX, e.clientY));
+      if (i < 0) return;
+      if (side === 'mine') tapMine(i);
+      else tapEnemy(i, e.detail === 0 ? 'key' : lastPointer);
+    });
+  }
+  function notePointer(type) {
+    lastPointer = type || 'mouse';
+    if (type === 'touch' || type === 'pen') touchy = true;
+  }
+
+  // ---------- placing the fleet
   const spec = () => S.sea.fleetSpec;
   const cellsOf = ([r, c, len, h]) => Array.from({ length: len }, (_, k) => (h ? [r, c + k] : [r + k, c]));
+  const placingNow = () => !!S && S.sea.stage === 'placing' && S.sea.player === S.me.id && !S.sea.ready[S.me.id] && !ctx.readOnly;
   function fits(item, skip) {
     const taken = new Set(layout.filter((x, i) => x && i !== skip).flatMap(cellsOf).map((x) => x.join()));
     return cellsOf(item).every(([r, c]) => r >= 0 && c >= 0 && r < N && c < N && !taken.has(`${r},${c}`));
+  }
+  // the closest place to `item` (itself, if it's free) where the ship fits; null when there is none
+  function nearestFit(item, skip) {
+    let best = null, bestD = Infinity;
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      const d = Math.hypot(r - item[0], c - item[1]);
+      if (d < bestD && fits([r, c, item[2], item[3]], skip)) { best = [r, c, item[2], item[3]]; bestD = d; }
+    }
+    return best;
   }
   function randomLayout() {
     for (;;) {
@@ -109,220 +239,471 @@ UI.seabattle = (() => {
       if (ok) return layout;
     }
   }
+  function rotate(i) {
+    const it = layout[i];
+    if (!it) return ctx.toast('Tap one of your ships first.');
+    const mid = Math.floor((it[2] - 1) / 2), [r, c, len, h] = it;
+    const to = nearestFit(h ? [r - mid, c + mid, len, false] : [r + mid, c - mid, len, true], i);   // round its middle square
+    if (!to) return ctx.toast('No room to turn it.');
+    layout[i] = to; sound.place(); paint();
+  }
+  const shipOn = (i) => layout.findIndex((x) => x && cellsOf(x).some(([y, z]) => y * N + z === i));
+  function dragStart(i) {
+    dragged = false;
+    if (!placingNow() || i < 0) return false;
+    const idx = shipOn(i);
+    if (idx < 0) return false;
+    const r = Math.floor(i / N), c = i % N, it = layout[idx];
+    drag = { idx, dr: r - it[0], dc: c - it[1], from: i };
+    return true;
+  }
+  function dragTo(i) {
+    if (!drag || i < 0 || i === drag.from) return;
+    drag.from = i; dragged = true; pick = drag.idx;
+    const [, , len, h] = layout[drag.idx];
+    const lim = (v, span) => Math.max(0, Math.min(N - span, v));
+    const item = [lim(Math.floor(i / N) - drag.dr, h ? 1 : len), lim(i % N - drag.dc, h ? len : 1), len, h];
+    if (fits(item, drag.idx)) { layout[drag.idx] = item; paint(); }
+  }
+  function dragEnd() { drag = null; }
+  // tap a ship to choose it, tap it again to turn it, tap open water to put the chosen ship there
+  function tapMine(i) {
+    if (!placingNow()) return;
+    const at = shipOn(i);
+    if (at >= 0) { if (at === pick) return rotate(at); pick = at; return paint(); }
+    if (pick < 0 || pick >= spec().length) return;
+    const was = layout[pick], len = spec()[pick][1], h = was ? was[3] : true, mid = was ? Math.floor((len - 1) / 2) : 0;
+    const r = Math.floor(i / N), c = i % N;
+    const item = [Math.max(0, Math.min(N - (h ? 1 : len), h ? r : r - mid)), Math.max(0, Math.min(N - (h ? len : 1), h ? c - mid : c)), len, h];
+    if (!fits(item, pick)) return ctx.toast("It doesn't fit there.");
+    layout[pick] = item; sound.place();
+    const next = spec().findIndex((_, k) => !layout[k]);
+    if (next >= 0) pick = next;
+    paint();
+  }
 
+  // ---------- aiming
+  const shotAt = (i) => S.sea.myShots.some(([r, c]) => r * N + c === i);
+  // the squares the chosen shot or power would touch, aimed at square i
+  function area(i, m = mode) {
+    if (i < 0) return [];
+    let r = Math.floor(i / N), c = i % N, out = [[r, c]];
+    if (m === 'sonar') out = [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => [r + y, c + x]));
+    else if (m === 'torpedo') out = [-1, 0, 1].map((k) => (dir === 'v' ? [r + k, c] : [r, c + k]));
+    else if (m === 'scout') out = Array.from({ length: N }, (_, k) => (dir === 'v' ? [k, c] : [r, k]));
+    else if (m === 'broadside') { r = Math.min(r, N - 2); c = Math.min(c, N - 2); out = [[r, c], [r, c + 1], [r + 1, c], [r + 1, c + 1]]; }
+    return out.filter(([y, x]) => y >= 0 && x >= 0 && y < N && x < N).map(([y, x]) => y * N + x);
+  }
+  const canAim = () => !!ctx?.myTurn && S.sea.stage !== 'placing';
+  const usable = (i) => (mode === 'sonar' || mode === 'scout' ? true : area(i).some((x) => !shotAt(x)));
+  function setAim(i) { aim = i; if (S) { paintAim(); paintShoot(); } }
+  function hover(i) { if (!canAim() || i < 0) { if (!touchy) setAim(-1); return; } setAim(usable(i) ? i : -1); }
+  function tapEnemy(i, pointer) {
+    if (!canAim()) return;
+    if (!usable(i)) { if (pointer !== 'key') ctx.toast('You already fired there.'); return; }
+    const finger = pointer === 'touch' || pointer === 'pen';
+    if (finger && !(oneTap() && !mode) && aim !== i) { setAim(i); return; }   // a finger aims first, then fires
+    commit(i);
+  }
+  function commit(i) {
+    const r = Math.floor(i / N), c = i % N, m = mode;
+    mode = null; aim = -1;
+    ctx.quiet(ctx.act(m || 'fire', m && TURNS.has(m) ? { r, c, dir } : { r, c }));
+    paintAim(); paintShoot(); paintPowers();
+  }
+  function choose(key) {
+    if (key === 'rapid') return ctx.quiet(ctx.act('rapid'));
+    if (mode !== key) { mode = key; dir = 'h'; }
+    else if (TURNS.has(key) && dir === 'h') dir = 'v';
+    else mode = null;
+    if (aim >= 0 && !usable(aim)) aim = -1;
+    if (mode && focusSea !== 'enemy') lookAt('enemy');
+    paint();
+  }
+
+  // ---------- volleys: played one at a time, each holding back its results until it lands
+  const sideOf = (v) => (v.by === S.sea.player ? 'enemy' : 'mine');   // the sea it is fired at
+  function takeVolleys() {
+    const vs = S.sea.volleys || [], top = vs.length ? vs[vs.length - 1].n : 0;
+    if (S.sea.stage === 'placing') { stopVolleys(); seenN = 0; return; }
+    if (seenN == null || top < seenN) { stopVolleys(); seenN = top; return; }   // just arrived, or a replay jumped back
+    const fresh = vs.filter((v) => v.n > seenN);
+    seenN = top;
+    if (!fresh.length) return;
+    if (!moving() || (typeof document !== 'undefined' && document.hidden)) { stopVolleys(); return; }
+    queue.push(...fresh);
+    if (!playing) nextVolley();
+  }
+  function stopVolleys() { clearTimeout(playT); queue = []; playing = null; }
+  function nextVolley() {
+    clearTimeout(playT);
+    playing = queue.shift() || null;
+    if (!playing) { if (S) { settleCamera(); paint(); } return; }
+    manual = false;
+    const v = playing, side = sideOf(v), swing = view3d && !gl.wide() && focusSea !== side && follow() ? 0.4 : 0;
+    const speed = queue.length > 2 ? 2 : 1, secs = (PLAY[v.kind] || 0.8) / speed;   // behind: catch up
+    if (swing) lookAt(side, true);
+    paint();   // the squares under fire
+    playT = setTimeout(() => {
+      if (view3d) gl?.launch(v, side, secs);
+      const pan = panOf(side);
+      if (v.kind === 'shot') sound.gun(pan);
+      else if (v.kind === 'broadside') { sound.gun(pan); setTimeout(() => sound.gun(pan), 110); }
+      else (sound[v.kind === 'sonar' ? 'ping' : v.kind === 'scout' ? 'plane' : v.kind])?.(pan);
+      playT = setTimeout(() => land(v, side), secs * 1000);
+    }, swing * 1000);
+    playEnds = Date.now() + (swing + secs) * 1000;
+  }
+  function land(v, side) {
+    playing = null;
+    if (!S || !$('sbWrap')?.isConnected) return;
+    const hits = v.cells.filter((x) => x[2] !== 'miss'), pan = panOf(side), mine = side === 'mine';
+    playing = { cells: [], kind: 'gap' };   // volleys that arrive in the pause after this one wait their turn
+    paint(v);
+    if (view3d) gl?.impact(v, side);
+    if (hits.length) sound.boom(pan); else if (v.cells.length) sound.splash(pan);
+    if (v.sunk) {
+      sound.sink(pan);
+      Kit.callout(mine ? `🌊 You lost your ${v.sunk.join(' and ')}` : `💥 ${v.sunk.join(' and ')} sunk!`, mine ? 'bad' : 'gold');
+    }
+    if (mine && hits.length) {
+      ctx.buzz(v.sunk ? [90, 60, 160] : 80);
+      const grid = $('sbMine'), [r, c] = hits[0], s = S.sea.mine.find((x) => x.cells?.some(([y, z]) => y === r && z === c));
+      grid.classList.remove('hit-pulse'); void grid.offsetWidth; grid.classList.add('hit-pulse');
+      if (!v.sunk) Kit.flyText(view3d ? $('sb3d') : grid, `Hit on your ${s?.name || 'ship'}!`, 'bad');
+    }
+    // a beat to see what happened, then the next volley or back to aiming
+    playT = setTimeout(nextVolley, queue.length > 2 ? 60 : v.sunk ? 900 : v.cells.length ? 320 : 120);
+    playEnds = Date.now() + 320;
+  }
+  // back to the sea that matters now, once nothing is in the air
+  function settleCamera() {
+    if (!view3d || manual || !follow() || S.phase === 'over' || S.sea.stage === 'placing') return;
+    if (canAim()) lookAt('enemy', true);
+  }
+  function lookAt(side, auto = false) {
+    if (focusSea === side) return;
+    focusSea = side; manual = !auto;   // a look you asked for lasts until the next volley
+    if (!auto && view3d && gl) paint(); else arrange();
+    gl?.focus(side);
+  }
+
+  // spectators, replays and a finished game show both fleets all along
+  const seesAll = () => S.phase === 'over' || !!S.me.spectator || !!S.me.eliminated || !!ctx.readOnly;
+  // what each board shows now: the server's results minus those of volleys still in the air
+  function shown(side) {
+    const sea = S.sea, shots = new Map((side === 'enemy' ? sea.myShots : sea.theirShots).map(([r, c, v]) => [r * N + c, v]));
+    const ships = (side === 'enemy' ? sea.enemy : sea.mine).map((s) => ({ ...s }));
+    const air = [playing, ...queue].filter((v) => v && v.cells.length && sideOf(v) === side), afloat = new Set(air.flatMap((v) => v.sunk || []));
+    if (air.length) {
+      const own = new Map(ships.filter((s) => s.cells).flatMap((s) => s.cells.map(([r, c]) => [r * N + c, s])));
+      for (const [i, v] of shots) if (v === 'sunk' && afloat.has(own.get(i)?.name)) shots.set(i, 'hit');
+      for (const v of air) for (const [r, c] of v.cells) shots.delete(r * N + c);
+      for (const s of ships) if (afloat.has(s.name)) { s.sunk = false; if (side === 'enemy' && !seesAll()) s.cells = null; }
+    }
+    return { shots, ships };
+  }
+
+  // ---------- drawing
   function render(s, c) {
     S = s; ctx = c;
-    const sea = S.sea, placing = sea.stage === 'placing';
+    const sea = S.sea;
     if (N !== (sea.n || 10)) buildGrids(sea.n || 10);
-    const playing = sea.player === S.me.id;
-    const ready = sea.ready[S.me.id];
-    if (layoutFor !== S.code + sea.seats.join()) { layoutFor = S.code + sea.seats.join(); layout = []; pick = 0; }
-    if (!ctx.myTurn) sonarMode = false;
-
-    $('sbPlace').hidden = !(placing && playing && !ready);
-    $('sbMine').classList.toggle('placing', placing && playing && !ready);  // drag ships without scrolling the page
-    $('sbFire').hidden = placing;
-    $('sbEnemy').closest('.seas').classList.toggle('firing', !placing);  // phones: your fleet shrinks under the enemy's
-    $('sbEnemyTitle').parentElement.hidden = placing && playing && !ready;
-    $('sbMineTitle').textContent = S.phase === 'over' ? 'Your waters · rival shots' : playing ? 'Your fleet' : `${ctx.player(sea.player)?.name ?? ''}'s fleet`;
-    $('sbEnemyTitle').textContent = S.phase === 'over' ? 'Enemy waters · your hunt' : 'Enemy waters';
-
-    // my board: placement preview, or real fleet with incoming shots
-    const mine = $('sbMine').children;
-    const shipAt = new Map();
-    const myShips = placing && playing && !ready ? layout.map((x, i) => x && { cells: cellsOf(x), idx: i }).filter(Boolean)
-      : sea.mine.map((s, i) => ({ cells: s.cells || [], idx: i, sunk: s.sunk }));
-    for (const s of myShips) for (const x of s.cells) shipAt.set(x.join(), s);
-    const incoming = new Map(sea.theirShots.map(([r, c, v]) => [`${r},${c}`, v]));
-    const mySeat = sea.seats.indexOf(sea.player), post = sea.postScans;
-    const rivalScans = post && mySeat >= 0 ? (post[1 - mySeat] || []) : [];
-    const rivalScanArea = new Set(), rivalScanCentres = new Map();
-    for (const [r, c, n] of rivalScans) {
-      rivalScanCentres.set(`${r},${c}`, n);
-      for (let y = r - 1; y <= r + 1; y++) for (let x = c - 1; x <= c + 1; x++)
-        if (y >= 0 && x >= 0 && y < N && x < N) rivalScanArea.add(`${y},${x}`);
+    const forKey = S.code + sea.seats.join() + N;
+    if (layoutFor !== forKey) { layoutFor = forKey; layout = []; pick = -1; }
+    if (placingNow() && !layout.length && pick < 0) layout = randomLayout();   // a fleet to start from; Clear empties the sea
+    if (!canAim()) { mode = null; aim = -1; }
+    else {
+      if (mode && !ready(mode)) mode = null;
+      if (aim >= 0 && !usable(aim)) aim = -1;
     }
-    const myHull = hulls(myShips.map((x) => x.cells), new Map());
-    const lastIn = sea.theirShots.at(-1), newIn = seenIncoming != null && sea.theirShots.length > seenIncoming;
-    for (let i = 0; i < N * N; i++) {
-      const k = `${Math.floor(i / N)},${i % N}`, cell = mine[i], s = shipAt.get(k), hit = incoming.get(k);
-      cell.className = 'sea-cell' + (s ? ' ship ' + myHull.get(k) : '') + (s && s.sunk ? ' sunk' : '') + (s && placing && s.idx === pick ? ' picked' : '')
-        + (rivalScanArea.has(k) ? ' scanned-other' : '')
-        + (newIn && lastIn && `${lastIn[0]},${lastIn[1]}` === k ? (hit === 'miss' ? ' plop' : ' boom') : '');
-      // pegs, not emoji: a white ring for a miss, a red peg for a hit
-      cell.textContent = '';
-      const scanCount = rivalScanCentres.get(k);
-      if (scanCount != null) cell.textContent = String(scanCount);
-      if (hit) { cell.classList.add(hit === 'miss' ? 'peg-miss' : 'peg-hit'); cell.title = hit === 'miss' ? 'Miss' : `Hit${s ? ` on your ${s.name || 'ship'}` : ''}`; }
-      else if (rivalScanArea.has(k)) cell.title = scanCount == null ? 'Inside an opponent sonar scan' : `Opponent sonar: ${scanCount} ship squares in this 3×3 scan`;
-      cell.disabled = !(placing && playing && !ready);
-    }
+    if (sea.stage === 'placing') focusSea = 'mine';
+    else if (seenN === 0 && !playing && !queue.length && focusSea === 'mine') { focusSea = 'enemy'; $('sbPanel').closest('aside')?.scrollTo?.(0, 0); }   // battle stations
+    takeVolleys();
+    if (!playing) settleCamera();
+    ambience(S.phase === 'playing' && !ctx.readOnly);
+    paint();
+  }
 
-    // enemy board: my shots, sunk ships, sonar scans
-    const enemy = $('sbEnemy').children;
-    const shots = new Map(sea.myShots.map(([r, c, v]) => [`${r},${c}`, v]));
-    const revealed = new Set(sea.enemy.filter((s) => s.cells).flatMap((s) => s.cells.map((x) => x.join())));
-    const scanned = new Map();
-    for (const [r, c, n] of sea.scans) for (let y = Math.max(0, r - 1); y <= Math.min(N - 1, r + 1); y++) for (let x = Math.max(0, c - 1); x <= Math.min(N - 1, c + 1); x++) {
-      const key = `${y},${x}`, records = scanned.get(key) || [];
-      records.push({ centre: `${'ABCDEFGHIJKL'[r]}${c + 1}`, count: n });
-      scanned.set(key, records);
+  // hull shapes for the flat board: a rounded bow, a square stern, joined along the length
+  function hulls(ships) {
+    const into = new Map();
+    for (const { cells } of ships) {
+      if (!cells?.length) continue;
+      const h = cells.length > 1 && cells[0][0] === cells[1][0];
+      cells.forEach(([r, c], k) => into.set(r * N + c, `hull ${h ? 'h' : 'v'} ${k === 0 ? 'bow' : k === cells.length - 1 ? 'stern' : 'mid'}`));
     }
-    const scanCentre = new Map(sea.scans.map(([r, c, n]) => [`${r},${c}`, n]));
-    const enemyHull = hulls(sea.enemy.map((x) => x.cells), new Map());
-    const newOut = seenShots != null && sea.myShots.length > seenShots;
-    for (let i = 0; i < N * N; i++) {
-      const k = `${Math.floor(i / N)},${i % N}`, cell = enemy[i], v = shots.get(k);
-      const isLast = sea.last && `${sea.last[0]},${sea.last[1]}` === k;
-      cell.className = 'sea-cell' + (revealed.has(k) ? ' ship ' + (enemyHull.get(k) || '') : '') + (v === 'sunk' ? ' sunk' : '') + (scanned.has(k) ? ' scanned' : '')
-        + (isLast ? ' last' : '') + (isLast && newOut ? (v === 'miss' ? ' plop' : ' boom') : '');
-      cell.textContent = scanCentre.has(k) && !v ? String(scanCentre.get(k)) : '';
-      const row = Math.floor(i / N), col = i % N;
-      cell.dataset.result = v || 'untried';
-      const scanInfo = (scanned.get(k) || []).map(x => `sonar centered ${x.centre}, ${x.count} ship squares in scan`).join('; ');
-      cell.setAttribute('aria-label', `Target row ${'ABCDEFGHIJKL'[row]}, column ${col + 1}: ${v || 'untried'}${scanInfo ? `; ${scanInfo}` : ''}`);
-      cell.title = v ? v[0].toUpperCase() + v.slice(1) : 'Untried';
-      if (v) { cell.classList.add(v === 'miss' ? 'peg-miss' : 'peg-hit'); cell.title = v === 'miss' ? 'Miss' : v === 'sunk' ? 'Sunk' : 'Hit'; }
-      cell.disabled = false; // keep previous shots reachable for keyboard and screen-reader review
-      cell.setAttribute('aria-disabled', String(!ctx.myTurn || (!!v && !sonarMode && !torp)));
+    return into;
+  }
+  // sonar and scout results on a board: which squares each covered, and where its number goes
+  function findings(scans, scouts) {
+    const areas = new Map(), tags = new Map();
+    const note = (i, text) => { const l = areas.get(i) || []; l.push(text); areas.set(i, l); };
+    for (const [r, c, n] of scans) {
+      for (let y = Math.max(0, r - 1); y <= Math.min(N - 1, r + 1); y++) for (let x = Math.max(0, c - 1); x <= Math.min(N - 1, c + 1); x++)
+        note(y * N + x, `sonar centered ${name(r, c)}, ${n} ship squares in scan`);
+      tags.set(r * N + c, String(n));
     }
+    for (const [d, i, n] of scouts) {
+      for (let k = 0; k < N; k++) note(d === 'h' ? i * N + k : k * N + i, `scout flight over ${d === 'h' ? `row ${ROWS[i]}` : `column ${i + 1}`}, ${n} ship squares`);
+      let at = d === 'h' ? i * N + N - 1 : (N - 1) * N + i;
+      if (tags.has(at)) at -= d === 'h' ? 1 : N;
+      tags.set(at, `✈${n}`);
+    }
+    return { areas, tags };
+  }
 
-    // sounds: a splash for a miss, a boom for a hit, and a callout when a ship goes down
-    const sunkMine = sea.mine.filter((x) => x.sunk).length, sunkTheirs = sea.enemy.filter((x) => x.sunk).length;
-    if (newOut || newIn) {
-      const v = newOut ? shots.get(`${sea.last?.[0]},${sea.last?.[1]}`) : lastIn?.[2];
-      ctx.sfx(v === 'miss' ? 'splash' : 'boom');
-      if (v !== 'miss' && newIn) {
-        ctx.buzz(80);
-        // a hit on my fleet: the (small, on a phone) grid pulses and says which ship
-        const grid = $('sbMine'), s = shipAt.get(`${lastIn[0]},${lastIn[1]}`);
-        grid.classList.remove('hit-pulse'); void grid.offsetWidth; grid.classList.add('hit-pulse');
-        Kit.flyText(grid, `Hit on your ${s?.name || sea.mine[s?.idx]?.name || 'ship'}!`, 'bad');
+  // landed: the volley that has just come down, for the flat boards' splashes and blasts
+  function paint(landed = null) {
+    if (!S || !$('sbWrap')) return;
+    const sea = S.sea, placing = placingNow(), over = S.phase === 'over', watching = sea.player !== S.me.id;
+    const waters = { enemy: shown('enemy'), mine: shown('mine') };
+    if (placing) waters.mine.ships = layout.map((x, i) => x && { name: spec()[i][0], size: x[2], cells: cellsOf(x), picked: i === pick }).filter(Boolean);
+    const rival = sea.seats.indexOf(sea.player) >= 0 ? 1 - sea.seats.indexOf(sea.player) : 1;
+    const marks = {
+      enemy: findings(airScan('sonar') ? sea.scans.slice(0, -1) : sea.scans, airScan('scout') ? (sea.scouts || []).slice(0, -1) : sea.scouts || []),
+      mine: findings(sea.postScans?.[rival] || [], sea.postScouts?.[rival] || []),
+    };
+    const inAir = playing?.cells?.length ? { side: sideOf(playing), cells: new Set(playing.cells.map(([r, c]) => r * N + c)) } : null;
+    const lastV = {};   // the newest landed volley against each sea keeps an outline
+    for (const v of sea.volleys || []) if (v.cells.length && v !== playing && !queue.includes(v)) lastV[sideOf(v)] = new Set(v.cells.map(([r, c]) => r * N + c));
+
+    for (const side of ['enemy', 'mine']) {
+      const cells = $(side === 'enemy' ? 'sbEnemy' : 'sbMine').children, { shots, ships } = waters[side], { areas, tags } = marks[side];
+      const hull = hulls(ships), at = new Map(ships.filter((s) => s.cells).flatMap((s) => s.cells.map(([r, c]) => [r * N + c, s])));
+      const down = landed && sideOf(landed) === side ? new Map(landed.cells.map(([r, c, v]) => [r * N + c, v])) : null;
+      for (let i = 0; i < N * N; i++) {
+        const cell = cells[i], v = shots.get(i), s = at.get(i), scan = areas.get(i), tag = tags.get(i);
+        cell.className = 'sea-cell' + (s ? ' ship ' + hull.get(i) : '') + (v === 'sunk' ? ' sunk' : '') + (s?.picked ? ' picked' : '')
+          + (scan ? (side === 'enemy' ? ' scanned' : ' scanned-other') : '') + (lastV[side]?.has(i) ? ' last' : '')
+          + (inAir?.side === side && inAir.cells.has(i) ? ' inbound' : '') + (down?.has(i) ? (down.get(i) === 'miss' ? ' plop' : ' boom') : '');
+        cell.dataset.result = v || 'untried';
+        cell.textContent = '';
+        if (tag && !(v && !tag.startsWith('✈'))) cell.append(Object.assign(document.createElement('i'), { className: 'sb-tag', textContent: tag }));
+        const what = v || (side === 'enemy' ? 'untried' : s ? s.name : 'open water'), row = ROWS[Math.floor(i / N)], col = i % N + 1;
+        cell.setAttribute('aria-label', `${side === 'enemy' ? 'Target' : 'Your sea,'} row ${row}, column ${col}: ${what}${v && s ? ` (${s.name})` : ''}${scan ? `; ${scan.join('; ')}` : ''}`);
+        cell.title = `${row}${col} · ${v ? { miss: 'Miss', hit: 'Hit', sunk: 'Sunk' }[v] : side === 'enemy' ? 'Untried' : s ? s.name : 'Open water'}${s && v ? ` · ${s.name}` : ''}`;
+        // earlier shots stay reachable for the keyboard and screen readers
+        if (side === 'enemy') cell.setAttribute('aria-disabled', String(!ctx.myTurn || (!!v && !mode)));
+        else cell.setAttribute('aria-disabled', String(!placing));
       }
     }
-    if (render.sunk && sunkTheirs > render.sunk[1]) Kit.callout('💥 SUNK!', 'gold');
-    else if (render.sunk && sunkMine > render.sunk[0]) Kit.callout('🌊 Ship lost', 'bad');
-    render.sunk = [sunkMine, sunkTheirs];
-    seenShots = sea.myShots.length; seenIncoming = sea.theirShots.length;
+    $('sbMine').classList.toggle('placing', placing);
+    const whose = (id) => `${ctx.player(id)?.name ?? ''}'s sea`;
+    $('sbEnemyTitle').textContent = watching ? whose(sea.seats[rival]) : over ? 'Enemy waters · your hunt' : 'Enemy waters';
+    $('sbMineTitle').textContent = watching ? whose(sea.player) : over ? 'Your waters · rival shots' : 'Your fleet';
 
-    // side panel
-    let status;
-    if (placing) status = !playing ? '⚓ Fleets are being placed…' : ready ? '⚓ Ready — waiting for your opponent…'
-      : pick >= 0 && pick < spec().length ? `Place your ${spec()[pick][0]} (${spec()[pick][1]}) — ${horizontal ? 'horizontal' : 'vertical'}` : 'Fleet placed — tap Ready (or tap a ship to move it).';
-    else status = ctx.myTurn ? `🎯 Fire! ${sea.shotsLeft > 1 ? `${sea.shotsLeft} shots left` : ''}` : S.phase === 'playing' ? 'Incoming…' : 'Battle over';
-    $('sbStatus').textContent = status;
+    paintDeck(waters);
+    paintAim();
+    arrange();
+    if (view3d) {
+      const colour = (id) => ctx.player(id)?.color || '#4dabf7', rivalId = sea.seats.find((x) => x !== sea.player);
+      gl.sync({
+        n: N, placing, over, colours: { mine: colour(sea.player), enemy: colour(rivalId) },
+        mine: { ...waters.mine, ...marks.mine }, enemy: { ...waters.enemy, ...marks.enemy }, last: lastV,
+        sank: landed?.sunk ? { side: sideOf(landed), names: landed.sunk } : null,   // these go down now; others sunk earlier are wrecks already
+      });
+    }
+  }
+  const airScan = (kind) => [playing, ...queue].some((v) => v?.kind === kind && v.by === S.sea.player);
+
+  function paintAim() {
+    const cells = $('sbEnemy').children, on = new Set(canAim() ? area(aim) : []);
+    for (let i = 0; i < cells.length; i++) cells[i].classList.toggle('aim', on.has(i));
+    if (view3d) gl.aim([...on], mode);
+  }
+  // the Fire button: for fingers, which aim before they fire
+  function paintShoot() {
+    const b = $('sbShoot'), show = canAim() && (touchy || matchTouch()) && !(oneTap() && !mode);
+    b.hidden = !show;
+    if (!show) return;
+    const verb = mode ? `${POWER[mode].icon} ${POWER[mode].name}` : '🎯 Fire';
+    b.disabled = aim < 0;
+    b.textContent = aim < 0 ? (mode ? `${verb}: tap a square` : '🎯 Tap a square to aim')
+      : mode === 'scout' ? `${verb}: ${dir === 'h' ? `row ${ROWS[Math.floor(aim / N)]}` : `column ${aim % N + 1}`}` : `${verb} at ${nameOf(aim)}`;
+  }
+  const matchTouch = () => typeof window !== 'undefined' && !!window.matchMedia?.('(hover: none)').matches;
+
+  const ready = (key) => {
+    const sea = S.sea;
+    if (sea.opening) return false;
+    return sea.powers ? (sea.minePowers || []).some((p) => p.key === key && p.state === 'ready') : key === 'sonar' ? sea.sonar > 0 : key === 'torpedo' ? sea.torpedo > 0 : false;
+  };
+  function paintPowers() {
+    const box = $('sbPowers'), sea = S.sea;
+    const list = sea.powers ? sea.minePowers || [] : ['sonar', 'torpedo'].filter((k) => sea[k] > 0).map((k) => ({ key: k, state: 'ready', ship: '' }));
+    box.innerHTML = '';
+    box.hidden = !list.length || sea.player !== S.me.id || S.phase !== 'playing';
+    const sonarShip = list.find((p) => p.key === 'sonar' && p.state === 'ready');   // two on the big sea: only one lights up
+    for (const p of list) {
+      const def = POWER[p.key], on = mode === p.key && (p.key !== 'sonar' || p === sonarShip);
+      const b = el('button', `sb-power ${p.state}${on ? ' on' : ''}`);
+      b.type = 'button'; b.dataset.power = p.key;
+      b.append(el('span', 'ic', def.icon), el('b', '', def.name + (on && TURNS.has(p.key) ? (dir === 'h' ? ' ↔' : ' ↕') : '')),
+        el('small', '', p.state === 'used' ? 'used' : p.state === 'lost' ? 'lost with the ship' : p.ship || 'once'));
+      b.disabled = p.state !== 'ready' || !canAim() || !!sea.opening;
+      b.title = `${p.ship ? `${p.ship}: ` : ''}${def.tip}${p.state === 'ready' ? '' : ` (${p.state})`}`;
+      b.setAttribute('aria-pressed', String(on));
+      b.onclick = () => choose(p.key);
+      box.append(b);
+    }
+  }
+
+  function paintDeck(waters) {
+    const sea = S.sea, placing = sea.stage === 'placing', placer = placingNow(), over = S.phase === 'over', isReady = sea.ready[S.me.id], watching = sea.player !== S.me.id;
+    $('sbPlace').hidden = !placer;
+    $('sbFire').hidden = placing || over;
+    $('sbInfo').hidden = placing;
+    const st = $('sbStatus');
+    st.innerHTML = '';
+    const placed = placer && layout.filter(Boolean).length === spec().length;
+    const aimHint = mode && mode !== 'rapid' ? `${POWER[mode].icon} ${POWER[mode].tip}${TURNS.has(mode) ? '. Tap the button again to turn it.' : '.'}` : '';
+    st.append(el('b', '', placing
+      ? watching ? '⚓ Fleets are being placed…' : isReady ? '⚓ Ready. Waiting for the other fleet…'
+        : pick >= 0 && !layout[pick] ? `Place your ${spec()[pick][0]} (${spec()[pick][1]} squares)` : placed ? 'Drag a ship to move it, tap it twice to turn it.' : 'Choose a ship to place.'
+      : over ? 'Battle over' : ctx.myTurn ? aimHint || (sea.opening ? '🎯 You open fire: a short first turn, no powers.' : '🎯 Your turn: fire!') : watching ? `${ctx.player(S.turn)?.name ?? ''} is aiming…` : '🌊 Incoming fire…'));
+    if (!placing && ctx.myTurn && sea.shotsLeft > 1) {
+      const pips = el('span', 'sb-shells'); pips.title = `${sea.shotsLeft} shots left`;
+      pips.setAttribute('aria-label', `${sea.shotsLeft} shots left`); pips.setAttribute('role', 'img');
+      for (let k = 0; k < sea.shotsLeft; k++) pips.append(el('i'));
+      st.append(pips);
+    }
     const list = $('sbShips'); list.innerHTML = '';
-    spec().forEach(([name, len], i) => {
-      const b = ctx.el('button', 'ship-btn' + (i === pick ? ' on' : '') + (layout[i] ? ' done' : ''), `${name} ${'■'.repeat(len)}`);
-      b.onclick = () => { pick = i; ctx.rerender(); };
+    if (placer) spec().forEach(([label, len], i) => {
+      const b = el('button', 'ship-btn' + (i === pick ? ' on' : '') + (layout[i] ? ' done' : '')), hull = el('span', 'sb-hull');
+      b.type = 'button';
+      for (let k = 0; k < len; k++) hull.append(el('i'));
+      b.append(el('span', 'nm', label), hull);
+      if (sea.powers) { const p = POWER[POWER_OF[label]]; if (p) { b.append(el('small', '', `${p.icon} ${p.name}`)); b.lastChild.dataset.icon = p.icon; b.title = p.tip; } }
+      b.onclick = () => { pick = i; paint(); };
       list.append(b);
     });
-    $('sbReady').disabled = layout.filter(Boolean).length !== spec().length;
-    $('sbSonar').hidden = !sea.sonar;
-    $('sbSonar').disabled = !ctx.myTurn;
-    $('sbSonar').classList.toggle('on', sonarMode);
-    if (!sea.torpedo || !ctx.myTurn) { torp = null; torpAim = -1; }
-    $('sbTorp').hidden = !sea.torpedo;
-    $('sbTorp').disabled = !ctx.myTurn;
-    $('sbTorp').classList.toggle('on', !!torp);
-    $('sbTorp').textContent = torp === 'h' ? '💥 Torpedo ↔' : torp === 'v' ? '💥 Torpedo ↕' : '💥 Torpedo';
-    const scanLog = $('sbScanLog');
-    scanLog.hidden = !sea.scans.length;
-    scanLog.innerHTML = '';
-    if (sea.scans.length) {
-      scanLog.append(ctx.el('b', '', 'Your sonar scans'));
-      for (const [r, c, count] of sea.scans) {
-        const coord = (y, x) => `${'ABCDEFGHIJKL'[y]}${x + 1}`;
-        scanLog.append(ctx.el('div', '', `${coord(r, c)}: ${coord(Math.max(0, r - 1), Math.max(0, c - 1))}–${coord(Math.min(N - 1, r + 1), Math.min(N - 1, c + 1))}, ${count} ship squares (scan, not a hit)`));
-      }
-    }
-    $('sbEnemy').classList.toggle('torp', !!torp);
-    if (torp && torpAim >= 0) paintAim(torpAim);   // keep the previewed line through a redraw
-    // each fleet as ship silhouettes, one segment per square: hit squares of your own ships are marked,
-    // and sunk ships are struck through
-    const fleet = (label, ships, own) => {
-      const row = ctx.el('div', 'sb-fleet'); row.append(ctx.el('small', '', label));
+    $('sbReady').disabled = !placed;
+    $('sbRotate').disabled = !layout[pick];
+    paintPowers(); paintShoot();
+    $('sbOneTapWrap').hidden = !(touchy || matchTouch());
+
+    // both fleets as silhouettes: your own hits are marked, sunk ships struck through, powers beside them
+    const fleet = (label, ships, own, powers) => {
+      const row = el('div', 'sb-fleet'); row.append(el('small', '', label));
       for (const sh of ships) {
-        const hull = ctx.el('span', 'sb-hull' + (sh.sunk ? ' sunk' : '')); hull.title = sh.name + (sh.sunk ? ' (sunk)' : '');
-        const hits = own && sh.cells ? sh.cells.filter((x) => incoming.has(x.join())).length : sh.sunk ? sh.size : 0;
-        for (let k = 0; k < (sh.size || sh.cells?.length || 0); k++) hull.append(ctx.el('i', k < hits ? 'x' : ''));
+        const p = powers?.find((x) => x.ship === sh.name), size = sh.size || sh.cells?.length || 0;
+        const hull = el('span', 'sb-hull' + (sh.sunk ? ' sunk' : ''));
+        const state = p && !sh.sunk ? (p.state === 'used' ? `, ${POWER[p.key].name} used` : `, ${POWER[p.key].name} ready`) : '';
+        const hits = sh.sunk ? size : own && sh.cells ? sh.cells.filter(([r, c]) => waters.mine.shots.has(r * N + c)).length : 0;
+        hull.title = `${sh.name}${sh.sunk ? ' (sunk)' : own && hits ? ` (${hits} of ${size} hit)` : ''}${state}`;
+        hull.setAttribute('role', 'img'); hull.setAttribute('aria-label', hull.title);
+        for (let k = 0; k < size; k++) hull.append(el('i', k < hits ? 'x' : ''));
+        if (p && !sh.sunk && p.state !== 'lost') hull.append(el('span', p.state === 'used' ? 'pw used' : 'pw', POWER[p.key].icon));
         row.append(hull);
       }
       return row;
     };
-    $('sbFleets').innerHTML = '';
-    $('sbFleets').append(fleet('Enemy', sea.enemy, false), fleet('Yours', sea.mine, true));
-    const review = $('sbReview');
-    review.hidden = S.phase !== 'over';
-    if (S.phase === 'over') {
-      const hits = sea.myShots.filter(([, , v]) => v !== 'miss').length;
-      const misses = sea.myShots.filter(([, , v]) => v === 'miss').length;
-      const myScans = sea.scans.length;
-      review.textContent = `Post-game hunt · your shots: ${hits} hits, ${misses} misses · your sonar scans: ${myScans}. Purple marks show the opponent’s scans of your waters (${rivalScans.length}); each centre gives their count.`;
+    const fl = $('sbFleets');
+    fl.innerHTML = '';
+    if (!placing) fl.append(fleet(watching ? ctx.player(sea.seats[1 - sea.seats.indexOf(sea.player)])?.name ?? 'Rival' : 'Enemy', waters.enemy.ships, false, sea.enemyPowers), fleet(watching ? ctx.player(sea.player)?.name ?? '' : 'Yours', waters.mine.ships, true, sea.minePowers));
+
+    const log = $('sbScanLog'), scans = airScan('sonar') ? sea.scans.slice(0, -1) : sea.scans, scouts = airScan('scout') ? (sea.scouts || []).slice(0, -1) : sea.scouts || [];
+    log.hidden = !scans.length && !scouts.length;
+    log.innerHTML = '';
+    if (!log.hidden) log.append(el('b', '', 'What you know'));
+    for (const [r, c, count] of scans) {
+      const lim = (v) => Math.max(0, Math.min(N - 1, v));
+      log.append(el('div', '', `📡 ${name(r, c)}: ${name(lim(r - 1), lim(c - 1))}–${name(lim(r + 1), lim(c + 1))}, ${count} ship squares (scan, not a hit)`));
     }
+    for (const [d, i, count] of scouts) log.append(el('div', '', `✈️ ${d === 'h' ? `Row ${ROWS[i]}` : `Column ${i + 1}`}: ${count} ship squares`));
+    paintReview(over, watching);
+  }
+  const POWER_OF = { Carrier: 'scout', Battleship: 'broadside', Cruiser: 'rapid', Submarine: 'torpedo', Destroyer: 'sonar', Frigate: 'sonar' };
+
+  // after the battle: how each side shot
+  function paintReview(over, watching) {
+    const box = $('sbReview'), sea = S.sea;
+    box.hidden = !over;
+    box.innerHTML = '';
+    if (!over) return;
+    const seat = sea.seats.indexOf(sea.player), seats = [seat, 1 - seat];
+    const shots = [sea.myShots, sea.theirShots], fleets = [sea.mine, sea.enemy], powers = [sea.minePowers || [], sea.enemyPowers || []];
+    const hits = shots.map((l) => l.filter((x) => x[2] !== 'miss').length);
+    const afloat = fleets.map((f) => f.filter((s) => !s.sunk).map((s) => s.name));
+    const used = powers.map((l) => l.filter((p) => p.state === 'used').map((p) => POWER[p.key].icon).join('') || 'none');
+    const rows = [
+      ['Shots', ...shots.map((l) => l.length)],
+      ['Hits', ...shots.map((l, k) => `${hits[k]} (${l.length ? Math.round(100 * hits[k] / l.length) : 0}%)`)],
+      ['Best run', ...seats.map((k) => sea.best?.[k] ?? 0)],
+      ...(sea.powers ? [['Powers used', ...used]] : [['Sonar scans', ...seats.map((k) => sea.postScans?.[k]?.length ?? 0)]]),
+      ['Still afloat', ...afloat.map((l) => l.join(', ') || 'none')],
+    ];
+    const t = el('table'), head = el('tr');
+    head.append(el('th', '', ''), ...sea.seats.map((_, k) => { const p = ctx.player(sea.seats[seats[k]]); return el('th', '', !watching && k === 0 ? 'You' : p?.name || 'Rival'); }));
+    t.append(head);
+    for (const [label, ...vals] of rows) { const tr = el('tr'); tr.append(el('th', '', label), ...vals.map((v) => el('td', '', String(v)))); t.append(tr); }
+    box.append(el('h3', '', 'After-action report'), t);
+    if (sea.postScans?.[seats[1]]?.length || sea.postScouts?.[seats[1]]?.length) box.append(el('p', 'hint left', 'Purple squares on your sea show where your rival scanned.'));
   }
 
-  // while placing, a ship can be dragged to a new spot: grab any part of it and it follows your finger,
-  // staying put wherever it wouldn't fit. A tap (no drag) still picks it up.
-  function dragToPlace(grid) {
-    const placing = () => S && S.sea.stage === 'placing' && S.sea.player === S.me.id && !S.sea.ready[S.me.id];
-    const cellAt = (e) => {
-      const el = document.elementFromPoint?.(e.clientX, e.clientY)?.closest?.('.sea-cell');
-      const i = el ? [...grid.children].indexOf(el) : -1;
-      return i < 0 ? null : [Math.floor(i / N), i % N];
-    };
-    grid.addEventListener('pointerdown', (e) => {
-      if (!placing()) return;
-      const i = [...grid.children].indexOf(e.target.closest('.sea-cell'));
-      const r = Math.floor(i / N), c = i % N;
-      const idx = layout.findIndex((x) => x && cellsOf(x).some(([y, z]) => y === r && z === c));
-      if (idx < 0) return;
-      drag = { idx, off: layout[idx][3] ? c - layout[idx][1] : r - layout[idx][0], from: `${r},${c}` };
-      try { grid.setPointerCapture(e.pointerId); } catch {}
-    });
-    grid.addEventListener('pointermove', (e) => {
-      if (!drag) return;
-      const at = cellAt(e);
-      if (!at || at.join() === drag.from) return;
-      drag.from = at.join(); dragged = true;
-      const [, , len, h] = layout[drag.idx];
-      const item = h ? [at[0], at[1] - drag.off, len, h] : [at[0] - drag.off, at[1], len, h];
-      if (fits(item, drag.idx)) { layout[drag.idx] = item; ctx.rerender(); }
-    });
-    const end = () => { drag = null; };
-    grid.addEventListener('pointerup', end);
-    grid.addEventListener('pointercancel', end);
+  // ---------- where things go. Landscape: both seas, controls in the side column. Upright: one sea large, the other
+  // small beside the controls under it.
+  function arrange() {
+    const land = typeof document !== 'undefined' && document.body.classList.contains('land'), placing = S.sea.stage === 'placing', mineOnly = placingNow();
+    const both = !placing && (view3d ? gl.wide() : land), watchingPlace = placing && !mineOnly;
+    const small = both || placing ? null : focusSea === 'enemy' ? 'mine' : 'enemy';
+    const key = [land, view3d, both, small, mineOnly, watchingPlace].join();
+    if (key === deckKey) return;
+    deckKey = key;
+    const wrap = $('sbWrap'), seas = $('sbSeas');
+    wrap.classList.toggle('is-3d', view3d); wrap.classList.toggle('one-sea', !both);
+    const deck = $('sbDeck'), home = land ? $('sbPanel') : $('sbDeckSlot'), mini = $('sbMini');
+    if (deck.parentElement !== home) home.prepend(deck);
+    if (land) { if (mini.parentElement !== home) deck.after(mini); } else if (mini.parentElement !== $('sbUnder')) $('sbUnder').prepend(mini);
+    for (const side of ['enemy', 'mine']) {
+      const box = $(side === 'enemy' ? 'sbEnemySea' : 'sbMineSea'), want = small === side ? $('sbMini') : seas;
+      if (box.parentElement !== want) { if (want === seas && side === 'enemy') seas.prepend(box); else want.append(box); }
+      box.hidden = mineOnly && side === 'enemy';
+    }
+    $('sbMini').hidden = !small;
+    $('sbMini').title = 'Tap to look at this sea';
+    seas.classList.toggle('sr-only', view3d);   // in 3D the flat board is there for the keyboard and screen readers
+    $('sbFollowWrap').hidden = !view3d || both;
+    if (view3d) { gl.resize(); gl.focus(placing ? 'mine' : focusSea); }
   }
 
-  function onMine(i) {
-    if (dragged) { dragged = false; return; }  // the click that ends a drag
-    const r = Math.floor(i / N), c = i % N;
-    const at = layout.findIndex((x) => x && cellsOf(x).some(([y, z]) => y === r && z === c));
-    if (at >= 0) { layout[at] = null; pick = at; return ctx.rerender(); }  // pick a ship back up
-    if (pick < 0 || pick >= spec().length) return;
-    const item = [r, c, spec()[pick][1], horizontal];
-    if (!fits(item, pick)) return ctx.toast("It doesn't fit there.");
-    layout[pick] = item;
-    const next = spec().findIndex((_, k) => !layout[k]);
-    pick = next;
-    ctx.rerender();
+  // ---------- the 3D view
+  function load3d() {
+    const G = gl3();
+    if (!G) return;
+    G.load().then(() => {
+      const box = $('sb3d');
+      if (!box?.isConnected || gl) return;
+      gl = SeaBattle3D.create(box, {
+        down: (side, i, type) => { notePointer(type); return side === 'mine' && dragStart(i); },
+        drag: (side, i) => { if (side === 'mine') dragTo(i); },
+        up: dragEnd,
+        hover: (side, i) => hover(side === 'enemy' ? i : -1),
+        tap: (side, i, type) => {
+          if (dragged) { dragged = false; return; }
+          if (side === 'mine') tapMine(i); else if (side === 'enemy') tapEnemy(i, type);
+        },
+        lost: () => {   // the GPU took the context away: play on flat, and try 3D again shortly
+          drop3d(); setView(false);
+          if (++losses <= 3) lossT = setTimeout(() => { if (want3d()) load3d(); }, 1500 * losses);
+        },
+      });
+      setView(!!gl);
+    }).catch((e) => { console.warn('Sea Battle 3D off:', e); drop3d(); setView(false); });
   }
-
-  function onEnemy(i) {
-    if (!ctx.myTurn) return;
-    const r = Math.floor(i / N), c = i % N;
-    if (sonarMode) { sonarMode = false; return ctx.quiet(ctx.act('sonar', { r, c })); }
-    if (torp && lastPointer !== 'mouse' && torpAim !== i) {   // #660: on a touch screen the first tap shows the line, the second fires
-      torpAim = i; paintAim(i);
-      return ctx.toast('Tap the same square again to fire, or another square to move the line.');
-    }
-    if (torp) {
-      const dir = torp; torp = null; torpAim = -1;
-      for (const cell of $('sbEnemy').children) cell.classList.remove('aim');
-      ctx.sfx('whoosh');
-      return ctx.quiet(ctx.act('torpedo', { r, c, dir }));
-    }
-    ctx.quiet(ctx.act('fire', { r, c }));
+  function drop3d() { const g = gl; gl = null; view3d = false; g?.dispose(); }
+  function setView(on) {
+    if (on && !gl) return load3d();
+    if (!$('sbWrap')) return;
+    view3d = !!on && !!gl;
+    if (!on && gl) drop3d();   // flat by choice: give the GPU back
+    $('sb3d').hidden = !view3d;
+    $('sbView').hidden = false;
+    $('sbView').textContent = view3d ? '▦ Flat board' : '🧊 3D sea';
+    if (!view3d && S && S.sea.stage !== 'placing') focusSea = 'enemy';
+    deckKey = '';
+    if (S) paint();
   }
 
   // both fleets are placed at once, so the top bar says what to do rather than whose turn it is
@@ -332,6 +713,12 @@ UI.seabattle = (() => {
     if (sea.player !== s.me.id) return '⚓ Fleets are being placed…';
     return sea.ready[s.me.id] ? '⚓ Waiting for the other fleet…' : '⚓ Place your fleet';
   }
+  // hold the result card until the last ship has gone down
+  function overDelay() {
+    const left = queue.reduce((a, v) => a + (PLAY[v.kind] || 0.8) * 1000 + 400, playing ? Math.max(0, playEnds - Date.now()) : 0);
+    return left ? left + 2200 : 0;
+  }
+  const debug = { point: (side, i) => gl?.point(side, i), get gl() { return gl; }, busy: () => !!playing || queue.length > 0 };
 
-  return { mount, render, turnText, ownSounds: true };
+  return { mount, render, unmount, turnText, overDelay, ownSounds: true, debug };
 })();

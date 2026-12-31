@@ -22,6 +22,7 @@ def battle(bounty):
     r = server.Room("TEST")
     ann, bo = (r.add_player(n) for n in ("Ann", "Bo"))
     r.switch_game("seabattle")
+    r.settings["powers"] = False  # the older extras: a game without ship powers
     if bounty is not None:
         r.settings["bounty"] = bounty
     r.settings["shots"] = "classic"

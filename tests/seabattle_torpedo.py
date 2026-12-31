@@ -24,6 +24,7 @@ def battle(torpedo, shots="classic"):
     r = server.Room("TEST")
     ann, bo = (r.add_player(n) for n in ("Ann", "Bo"))
     r.switch_game("seabattle")
+    r.settings["powers"] = False  # the older extras: a game without ship powers
     if torpedo is not None:
         r.settings["torpedo"] = torpedo
     r.settings["shots"] = shots
@@ -90,6 +91,7 @@ check("a bot torpedoes down its line of hits", bo.g.torpedo == 0 and ({(4, 5), (
 r = server.Room("TEST")
 ann, bo = (r.add_player(n) for n in ("Ann", "Bo"))
 r.switch_game("seabattle")
+r.settings["powers"] = False  # the older extras: a game without ship powers
 r.settings["sonar"] = True
 r.start()
 g = r.game

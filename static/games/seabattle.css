@@ -1,85 +1,135 @@
 /* seabattle: this game's own rules, loaded with static/games/seabattle.js (needUI in app.js). Shared pieces and
    the theme tokens live in static/style.css, which always loads first. */
-/* a game's action buttons that stay above the phone dock when the board above them is long */
-.stick-bottom { position: sticky; bottom: calc(var(--dock-h, 0px) + 4px); z-index: 4; padding-block: 6px;
-  background: linear-gradient(transparent, var(--bg) 18%); }
-body.light #arena .stick-bottom { background: linear-gradient(transparent, #1d1729 18%); }
-.seas { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-@media (max-width: 860px) {
-  .seas { grid-template-columns: 1fr; gap: 6px; }
-  .seas h3 { margin: 2px 0 4px; }
-  .seas.firing #sbEnemy { width: min(100%, calc(var(--room) - 190px)); min-width: min(100%, 260px); margin: 0 auto; }
-  .seas.firing > div:nth-child(2) { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; }
-  .seas.firing #sbMineTitle { grid-column: 2; grid-row: 1; margin: 0; }
-  .seas.firing #sbMine { grid-column: 1; grid-row: 1 / span 2; width: min(42vw, 150px); gap: 1px; padding: 2px; }
-  .seas.firing #sbMine .sea-cell { font-size: 8px; border-radius: 1px; }
-}
+
+/* ---------- where things go (arrange() in seabattle.js moves the pieces) */
+.sb-wrap { display: flex; flex-direction: column; gap: 8px; }
+.seas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.sb-wrap.one-sea .seas { grid-template-columns: minmax(0, 1fr); }
+.sb-sea h3 { margin: 0 0 4px; }
+.sb-3d { position: relative; width: 100%; height: clamp(280px, calc(var(--room) - 190px), min(97vw, 760px)); border-radius: var(--radius); overflow: hidden;
+  background: #0b4a68; box-shadow: 0 6px 22px #0006; }
+.sb-canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.sb-wrap:has(#sbMine.placing) .sb-canvas { touch-action: none; }   /* ships are dragged about: the page stays put */
+/* upright: the other sea small, with the controls beside it */
+.sb-under { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; }
+.sb-under:has(> .sb-mini[hidden]) { grid-template-columns: minmax(0, 1fr); }
+body.land .sb-under { display: none; }
+.sb-mini { width: min(34vw, 170px); cursor: pointer; }
+.sb-mini h3 { margin: 0 0 3px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-mini .sea-grid { gap: 1px; padding: 2px; pointer-events: auto; }
+.sb-mini .sea-cell { border-radius: 1px; pointer-events: none; }
+.sb-mini .sea-cell::before, .sb-mini .sb-tag { display: none; }
+.sb-wrap.one-sea:not(.is-3d) .seas .sea-grid { width: min(100%, max(260px, calc(var(--room) - 210px))); }
+body.land .seas .sea-grid { width: min(100%, 620px, max(150px, calc(var(--room) - 34px))); }
+body.land .sb-3d { height: max(200px, calc(var(--room) - 4px)); }
+body.land .sb-wrap { gap: 0; }
+
+/* ---------- the flat boards */
 .sea-grid { display: grid; grid-template-columns: repeat(var(--n, 10), minmax(0, 1fr)); gap: 2px; padding: 4px; border-radius: 8px;
-  width: min(100%, 420px); margin: 0 auto; background: linear-gradient(160deg, #0f4c75, #0b3a5b); box-shadow: inset 0 0 20px #0006; }
+  width: 100%; margin: 0 auto; background: linear-gradient(160deg, #0f4c75, #0b3a5b); box-shadow: inset 0 0 20px #0006; }
 .sea-grid.placing { touch-action: none; }
-.sea-cell { aspect-ratio: 1; padding: 0; border: 0; border-radius: 3px; background: linear-gradient(160deg, #2272a8, #1b5e8a); color: #fff; font-size: clamp(10px, 3vw, 16px); }
-.sea-cell.ship { background: linear-gradient(160deg, #a7b3bf, #7d8995); }
-.sea-cell.sunk { background: linear-gradient(160deg, #8a2a2a, #5a1515); }
-.sea-cell.picked { background: var(--accent); }
-.sea-cell.scanned { box-shadow: inset 0 0 0 2px #8ecae6; }
+.sea-cell { position: relative; aspect-ratio: 1; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 3px; color: #fff;
+  background: radial-gradient(120% 60% at 30% 20%, #ffffff14, #0000 60%), linear-gradient(160deg, #2272a8, #1b5e8a); }
+.sea-cell[aria-disabled="true"] { cursor: default; }
+.sea-cell[data-edge]::before { content: attr(data-edge); position: absolute; top: 1px; left: 2px; z-index: 2; font: 700 clamp(8px, 1.9vw, 11px)/1 system-ui, sans-serif; color: #fff; text-shadow: 0 1px 2px #000; }
+.sea-cell.scanned { box-shadow: inset 0 0 0 2px #8ecae6; background: linear-gradient(160deg, #2f8fbf, #2476a3); }
 .sea-cell.scanned-other { outline: 2px dashed #bf83ff; outline-offset: -3px; }
-#sbEnemy .sea-cell.aim { box-shadow: inset 0 0 0 3px #ff922b; background: #ff922b55; }
-.sb-tools { justify-content: center; gap: 8px; }
-.sea-cell.last { outline: 2px solid var(--accent); animation: splash .5s ease-out; }
-.sea-cell:disabled { opacity: 1; cursor: default; }
+.sea-cell.last { outline: 2px solid var(--accent); outline-offset: -1px; z-index: 1; }
+#sbEnemy .sea-cell.aim { box-shadow: inset 0 0 0 3px #ffb000; background: #b9722a; }
+.sea-cell.inbound { animation: seaInbound .5s ease-in-out infinite alternate; }
+@keyframes seaInbound { to { box-shadow: inset 0 0 0 4px #ff5a3c; } }
+.sb-tag { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; font: 800 clamp(10px, 2.8vw, 17px)/1 system-ui, sans-serif; text-shadow: 0 1px 3px #000; pointer-events: none; }
+/* hulls */
 .sea-cell.hull { background: linear-gradient(var(--hd, 180deg), #0000 38%, #ffffff30 38% 46%, #0000 46%), linear-gradient(160deg, #b6c1cc, #7d8995); }
 .sea-cell.hull.v { --hd: 90deg; }
-.sea-cell.hull.h.bow { border-radius: 50% 3px 3px 50% / 50% 3px 3px 50%; }
-.sea-cell.hull.h.stern { border-radius: 3px; }
-.sea-cell.hull.v.bow { border-radius: 50% 50% 3px 3px / 50% 50% 3px 3px; }
-.sea-cell.hull.solo { border-radius: 50%; }
-.sea-cell.hull.sunk { background: linear-gradient(var(--hd, 180deg), #0000 38%, #00000030 38% 46%, #0000 46%), linear-gradient(160deg, #8a2a2a, #4a1010); }
-.sea-cell { position: relative; }
-.sea-cell.boom::after, .sea-cell.plop::after { content: ''; position: absolute; inset: -60%; border-radius: 50%; pointer-events: none; }
-.sea-cell.boom::after { background: radial-gradient(circle, #fff 0 12%, #ffd166 22%, #ef476f 45%, #0000 68%); animation: seaBoom .6s ease-out forwards; }
-.sea-cell.plop::after { border: 2px solid #cfefff; animation: seaPlop .7s ease-out forwards; }
+.sea-cell.hull.h.bow { border-radius: 50% 3px 3px 50%; }
+.sea-cell.hull.v.bow { border-radius: 50% 50% 3px 3px; }
+.sea-cell.hull.picked { background: linear-gradient(160deg, #ffd166, #e09f1f); }
+.sea-cell.hull.sunk { background: linear-gradient(160deg, #5b4a48, #2c2221); }
+/* what a shot found, told apart by shape as well as colour: an open ring for a miss, a flame for a hit, a cross
+   over a dark wreck for a sunk ship */
+.sea-cell::after { pointer-events: none; }
+.sea-cell[data-result="miss"]::after, .sb-key .k-miss { content: ''; border: max(2px, .16em) solid #f1f5ff; border-radius: 50%; }
+.sea-cell[data-result="miss"]::after { position: absolute; inset: 30%; background: #06253a66; }
+.sea-cell[data-result="hit"]::after, .sb-key .k-hit { content: ''; background: no-repeat center / contain
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M13 1c1 5 7 7 7 14a8 8 0 0 1-16 0c0-4 2-6 4-8 0 2 1 3 2 3 2-2 3-5 3-9z' fill='%23ff5a1f' stroke='%23fff' stroke-width='1.4'/%3E%3Cpath d='M12.500 11c.5 3 3.500 3.500 3.500 6.500a4 4 0 0 1-8 0c0-2 1-3 2-4 0 1 .6 1.500 1.200 1.500 1-1 1.300-2.500 1.300-4z' fill='%23ffe066'/%3E%3C/svg%3E"); }
+.sea-cell[data-result="hit"]::after { position: absolute; inset: 13%; filter: drop-shadow(0 1px 2px #000a); }
+#sbEnemy .sea-cell[data-result="hit"] { background: linear-gradient(160deg, #8f3434, #6a2020); }
+.sea-cell[data-result="sunk"]::after, .sb-key .k-sunk { content: ''; background:
+  linear-gradient(45deg, #0000 43%, #ff6b6b 43% 57%, #0000 57%), linear-gradient(-45deg, #0000 43%, #ff6b6b 43% 57%, #0000 57%); }
+.sea-cell[data-result="sunk"]::after { position: absolute; inset: 20%; }
+.sb-key { display: flex; gap: 14px; margin: 6px 0 0; }
+.sb-key span { display: inline-flex; align-items: center; gap: 5px; }
+.sb-key i { display: inline-block; width: 14px; height: 14px; font-size: 12px; }
+/* landings */
+.sea-cell.boom, .sea-cell.plop { z-index: 3; }
+.sea-cell.boom::before, .sea-cell.plop::before { content: ''; position: absolute; inset: -60%; z-index: 3; border-radius: 50%; pointer-events: none; }
+.sea-cell.boom::before { background: radial-gradient(circle, #fff 0 12%, #ffd166 22%, #ef476f 45%, #0000 68%); animation: seaBoom .6s ease-out forwards; }
+.sea-cell.plop::before { border: 3px solid #cfefff; animation: seaBoom .7s ease-out forwards; }
 @keyframes seaBoom { from { transform: scale(.2); opacity: 1; } to { transform: scale(1.3); opacity: 0; } }
-@keyframes seaPlop { from { transform: scale(.2); opacity: 1; } to { transform: scale(1.2); opacity: 0; } }
-.ship-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
-.ship-btn { text-align: left; flex: 1 1 calc(50% - 6px); padding: 8px 10px; }
-.sb-place-actions .row { margin-top: 0; }
-.sb-place-actions .row button { white-space: nowrap; padding-inline: 6px; }
-.ship-btn.on { border: 2px solid var(--accent); }
-.ship-btn.done { opacity: .6; }
-@media (min-width: 861px) {
-  #game .layout > aside .sb-place-actions .row button { font-size: 14px; padding-inline: 4px; }
-}
-/* sea battle: pegs, fleet silhouettes and a pulse when your fleet is hit */
-.sea-cell.peg-miss::after, .sea-cell.peg-hit::after { content: ''; position: absolute; inset: 28%; border-radius: 50%; pointer-events: none; }
-.sea-cell.peg-miss::after { border: 2px solid #f1f5ff; background: #ffffff18; inset: 32%; }
-.sea-cell.peg-hit::after { background: radial-gradient(circle at 35% 30%, #ff9aa8, #e63946 45%, #8d1323); box-shadow: 0 1px 2px #0009, 0 0 6px #ff4d6d88; }
-#sbEnemy .sea-cell[data-edge]::before { content: attr(data-edge); position: absolute; top: 0; left: 1px; z-index: 2; font: 700 8px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 1px 2px #000; }
-#sbEnemy .sea-cell[data-result="miss"]::after, #sbEnemy .sea-cell[data-result="hit"]::after, #sbEnemy .sea-cell[data-result="sunk"]::after { inset: 20%; display: grid; place-items: center; border: 1px solid #fff; border-radius: 3px; background: #101b28; color: #fff; box-shadow: none; font: 800 clamp(9px, 2.5vw, 14px)/1 system-ui, sans-serif; }
-#sbEnemy .sea-cell[data-result="miss"]::after { content: 'M'; }
-#sbEnemy .sea-cell[data-result="hit"]::after { content: 'H'; }
-#sbEnemy .sea-cell[data-result="sunk"]::after { content: 'S'; border-style: double; }
-#sbEnemy .sea-cell[aria-disabled="true"] { cursor: default; }
-.sb-scan-log { margin: 6px 0; font-size: 12px; line-height: 1.4; }
-.sea-cell.peg-hit.last::after { animation: seaBurn 1.1s ease-out; }
-@keyframes seaBurn { 0% { box-shadow: 0 0 0 0 #ffb703cc, 0 0 22px #ff6b35; } 100% { box-shadow: 0 1px 2px #0009, 0 0 6px #ff4d6d88; } }
-.sea-cell.sunk.peg-hit::after { background: radial-gradient(circle at 35% 30%, #777, #333 55%, #111); box-shadow: 0 0 0 1px #e63946; }
-.sea-cell { position: relative; }
-.sb-fleet { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
-.sb-fleet small { min-width: 3.6em; color: var(--muted); }
-.sb-hull { display: inline-flex; gap: 1px; padding: 2px 5px; border-radius: 2px 10px 10px 2px; background: #5c6f86; position: relative; }
-.sb-hull i { width: 8px; height: 8px; border-radius: 50%; background: #cfd8e3; }
-.sb-hull i.x { background: #e63946; }
-.sb-hull.sunk { opacity: .5; }
-.sb-hull.sunk::after { content: ''; position: absolute; left: -2px; right: -2px; top: 50%; height: 2px; background: #ff6b6b; }
 .sea-grid.hit-pulse { animation: sbHit .7s ease-out; }
 @keyframes sbHit { 0% { box-shadow: 0 0 0 0 #e63946; transform: scale(1.04); } 100% { box-shadow: 0 0 0 14px #e6394600; transform: none; } }
-body.calm .sea-grid.hit-pulse { animation: none; }
-/* landscape: the two seas side by side, each as big as the room the shell fits (--room, app.js fitRoom); the narrow-
-   screen firing layout (my sea shrunk into a corner under the enemy's) is for an upright phone */
-body.land .seas:not(#_) { grid-template-columns: 1fr 1fr; gap: 10px; }
-body.land .sea-grid:not(#_) { width: min(100%, 560px, max(150px, calc(var(--room) - 34px))); }
-body.land .seas.firing > div:nth-child(2) { display: block; }
-body.land .seas.firing #sbMine { width: min(100%, 560px, max(150px, calc(var(--room) - 34px))); gap: 2px; padding: 4px; }
-body.land .seas.firing #sbEnemy { width: min(100%, 560px, max(150px, calc(var(--room) - 34px))); min-width: 0; }
-body.land .seas.firing #sbMine .sea-cell { font-size: inherit; border-radius: 3px; }
-body.land .seas h3 { margin: 0 0 4px; }
+body.calm :is(.sea-grid.hit-pulse, .sea-cell.inbound, .sea-cell.boom::before, .sea-cell.plop::before) { animation: none; }
+body.calm :is(.sea-cell.boom, .sea-cell.plop)::before { display: none; }
+body.calm .sea-cell.inbound { box-shadow: inset 0 0 0 4px #ff5a3c; }
+
+/* ---------- the controls */
+.sb-panel { display: flex; flex-direction: column; gap: 8px; }
+.sb-deck { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sb-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 22px; line-height: 1.3; }
+.sb-shells { display: inline-flex; gap: 4px; }
+.sb-shells i { width: 7px; height: 16px; border-radius: 4px 4px 1px 1px; background: linear-gradient(#ffd166 55%, #b9722a 55%); }
+#sbFire { display: flex; flex-direction: column; gap: 8px; }
+#sbShoot { width: 100%; margin: 0; min-height: 46px; }
+.sb-powers { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; }
+.sb-power { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 6px; min-height: 46px; margin: 0; padding: 5px 7px; text-align: left; }
+.sb-power .ic { grid-row: 1 / span 2; font-size: 18px; }
+.sb-power b { font-size: 12px; line-height: 1.15; }
+.sb-power small { color: var(--muted); font-size: 11px; line-height: 1.15; }
+.sb-power.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.sb-power.used, .sb-power.lost { opacity: .5; }
+.sb-power.lost b { text-decoration: line-through; }
+.ship-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; margin-bottom: 8px; }
+.ship-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0; padding: 7px 10px; text-align: left; font-size: 14px; }
+.ship-btn small { color: var(--muted); font-size: 11px; }
+.ship-btn.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ship-btn:not(.done) { border-style: dashed; }
+.sb-place-actions .row { margin: 0 0 8px; }
+.sb-place-actions .row button { flex: 1; white-space: nowrap; padding-inline: 6px; font-size: 14px; }
+#sbReady { width: 100%; margin: 0; }
+.sb-fleet { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
+.sb-fleet > small { min-width: 3.6em; color: var(--muted); }
+.sb-hull { display: inline-flex; align-items: center; gap: 1px; padding: 2px 5px 2px 8px; border-radius: 10px 3px 3px 10px; background: #5c6f86; position: relative; }
+.sb-hull i { width: 8px; height: 8px; border-radius: 50%; background: #cfd8e3; }
+.sb-hull i.x { background: #e63946; }
+.sb-hull .pw { margin-left: 3px; font-size: 11px; line-height: 1; }
+.sb-hull .pw.used { opacity: .35; filter: grayscale(1); }
+.sb-hull.sunk { opacity: .5; }
+.sb-hull.sunk::after { content: ''; position: absolute; left: -2px; right: -2px; top: 50%; height: 2px; background: #ff6b6b; }
+/* upright: five or six ships in one row, and Ready beside the other buttons, so it all fits under the sea */
+.sb-deckslot .ship-list { grid-template-columns: repeat(auto-fit, minmax(66px, 1fr)); gap: 5px; margin-bottom: 6px; }
+.sb-deckslot .ship-btn { align-items: center; gap: 3px; min-height: 48px; padding: 5px 2px; font-size: 12px; }
+.sb-deckslot .ship-btn .sb-hull { padding: 2px 3px 2px 5px; }
+.sb-deckslot .ship-btn .sb-hull i { width: 6px; height: 6px; }
+.sb-deckslot .ship-btn small { font-size: 0; }
+.sb-deckslot .ship-btn small::before { content: attr(data-icon); font-size: 13px; }
+.sb-deckslot .sb-place-actions { display: grid; grid-template-columns: 3fr 2fr; gap: 6px; }
+.sb-deckslot .sb-place-actions .row { margin: 0; gap: 5px; flex-wrap: nowrap; }
+.sb-deckslot .sb-place-actions .row button { margin: 0; padding-inline: 2px; font-size: 13px; }
+.sb-deckslot #sbReady { padding-block: 8px; }
+.sb-deckslot .sb-powers { grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 5px; }
+.sb-deckslot .sb-power { column-gap: 4px; padding: 4px 5px; }
+.sb-deckslot .sb-power .ic { font-size: 15px; }
+.sb-deckslot .sb-power b { font-size: 11px; }
+.sb-deckslot .sb-power small { font-size: 10px; }
+.sb-scan-log { margin: 6px 0; font-size: 12px; line-height: 1.5; }
+.sb-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.sb-opts label { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; font-size: 13px; }
+.sb-opts input { width: 18px; height: 18px; flex: none; margin: 0; }
+.sb-opts label[hidden] { display: none; }
+.sb-opts button { margin: 0; padding: 7px 12px; font-size: 13px; }
+.sb-review h3 { margin: 0 0 6px; }
+.sb-review table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sb-review :is(th, td) { padding: 5px 6px; border-top: 1px solid var(--line, #ffffff1f); text-align: left; vertical-align: top; }
+.sb-review tr:first-child th { border-top: 0; }
+.sb-review tr > th:first-child { color: var(--muted); font-weight: 600; }
