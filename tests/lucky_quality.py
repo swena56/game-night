@@ -152,7 +152,54 @@ v0 = g.view(ps[0])["lucky"]["final"]
 v1 = g.view(ps[1])["lucky"]["final"]
 check("final 3C+1V picks are private to each player", v0["picks"] == {"c": ["C", "D", "M"], "v": ["A"]} and v1["picks"] == {"c": [], "v": []})
 
-# -- 7. Multi-mode bot simulation: finishes cleanly & serializes views
+# -- 7. Bankrupt label, vowel-buy-only wheel, puzzle-consonants spin lock, and Vacation prizes
+r = server.Room("LQ6")
+ps = [r.add_player("Ann"), r.add_player("Bo")]
+r.switch_game("lucky")
+r.settings.update(rounds=2)
+r.start()
+g = r.game
+p = r.players[r.turn]
+labels = [w["label"] for w in g.view(p)["lucky"]["wedges"]]
+check("wheel uses BANKRUPT and VACATION, no vowel wedge", "💀 BANKRUPT" in labels and "🏝️ VACATION" in labels and "vowel" not in g.wedges, labels)
+# Claim a vacation prize
+spot = dict(g.vacation_spot)
+g.act(p, {"type": "spin"})
+g.spin["wedge"] = g.wedges.index("vacation")
+g.on_timeout()
+vc = next(c for c in g.answer if c in L.CONSONANTS)
+g.act(p, {"type": "letter", "letter": vc})
+check("vacation claims dream getaway prize and rotates destination", g.prizes[p.id] == [spot] and g.vacation_spot != spot, spot["name"])
+# Bankrupt wipes bank AND held vacation prizes
+g.act(p, {"type": "spin"})
+g.spin["wedge"] = g.wedges.index("bust")
+g.on_timeout()
+check("BANKRUPT wipes round bank and held vacation prizes", g.bank[p.id] == 0 and g.prizes[p.id] == [] and "BANKRUPT" in r.log[-1]["text"])
+# Reveal ONLY the puzzle's consonants (leaving other English consonants uncalled) -> spinning must be refused!
+q = r.players[r.turn]
+puzzle_cons = {c for c in g.answer if c in L.CONSONANTS}
+g.called |= puzzle_cons
+check("consonants_left is False when all puzzle consonants are up (even with unused alphabet consonants)", not g.consonants_left() and len(set(L.CONSONANTS) - g.called) > 0)
+try:
+    g.act(q, {"type": "spin"})
+    check("spinning refused when puzzle has no more consonants", False)
+except Exception as e:
+    check("spinning refused when puzzle has no more consonants", "consonants" in str(e).lower(), str(e))
+# Solve with a vacation prize -> banks prize & awards Jet Setter at game over
+g.act(q, {"type": "solve", "guess": g.answer})
+g.on_timeout()
+p2 = r.players[r.turn]
+spot2 = dict(g.vacation_spot)
+g.act(p2, {"type": "spin"})
+g.spin["wedge"] = g.wedges.index("vacation")
+g.on_timeout()
+vc2 = next(c for c in g.answer if c in L.CONSONANTS)
+g.act(p2, {"type": "letter", "letter": vc2})
+g.act(p2, {"type": "solve", "guess": g.answer})
+hl2 = {h["title"] for h in g.view(p2)["lucky"]["highlights"]}
+check("solving with Vacation banks its full value and awards Jet Setter", any(spot2["name"] in pt[0] and pt[1] == spot2["value"] for pt in g.last_answer["parts"]) and "Jet Setter" in hl2, hl2)
+
+# -- 8. Multi-mode bot simulation: finishes cleanly & serializes views
 for idx, opts in enumerate([
     {"rounds": 3, "stakes": True, "buy": True},
     {"rounds": 3, "vote": True, "speed": True, "final": True},
