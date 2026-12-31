@@ -9,6 +9,7 @@ const Lucky3D = (() => {
   // ---------- the painted face: words sit upright at the top of the wheel, where the pointer is
   function paintFace(g, size, wedges, o) {
     const C = size / 2, k = size / 2048, slice = TAU / wedges.length;
+    const topCash = Math.max(0, ...wedges.map((x) => (typeof x.value === 'number' ? x.value : 0)));
     g.clearRect(0, 0, size, size);
     wedges.forEach((w, i) => {
       const mid = -Math.PI / 2 + (i + 0.5) * slice, a0 = mid - slice / 2, a1 = mid + slice / 2, col = o.colorOf(w, i), ink = o.inkOf(col);
@@ -22,13 +23,14 @@ const Lucky3D = (() => {
       g.translate(C, C); g.rotate(mid + Math.PI / 2);   // now -y points out through the middle of this wedge
       if (w.value === 'jackpot') {   // foil: slanted bands of light
         for (let b = -8; b < 9; b++) { g.fillStyle = b % 2 ? '#fff7' : '#c77d0048'; g.save(); g.translate(0, -C * 0.6); g.rotate(0.6); g.fillRect(-C, b * 70 * k, C * 2, 28 * k); g.restore(); }
-      } else if (typeof w.value === 'number' && w.value >= 1000) {   // rising-stakes high cash: subtle gold sheen
-        for (let b = -6; b < 7; b += 2) { g.fillStyle = '#fff2'; g.save(); g.translate(0, -C * 0.65); g.rotate(0.55); g.fillRect(-C, b * 86 * k, C * 2, 26 * k); g.restore(); }
+      } else if (typeof w.value === 'number' && (w.value === topCash || w.value >= 1000)) {   // Top Dollar / rising-stakes high cash: silver-gold glitter sheen
+        for (let b = -7; b < 8; b += 2) { g.fillStyle = w.value === topCash ? '#fff5' : '#fff2'; g.save(); g.translate(0, -C * 0.65); g.rotate(0.55); g.fillRect(-C, b * 80 * k, C * 2, 26 * k); g.restore(); }
+        if (w.value === topCash) { g.strokeStyle = '#fff9'; g.lineWidth = 10 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke(); }
       } else if (w.value === 'bust') {
         g.strokeStyle = '#ef476f'; g.lineWidth = 16 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
         g.strokeStyle = '#ff8fa3'; g.lineWidth = 4 * k; g.beginPath(); g.arc(0, 0, C * 0.935, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
-      } else if (w.value === 'mystery' || w.value === 'wild' || w.value === 'buzz' || w.value === 'vowel') {
-        g.strokeStyle = '#ffffff88'; g.lineWidth = 8 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
+      } else if (w.value === 'freeplay' || w.value === 'mystery' || w.value === 'wild' || w.value === 'buzz' || w.value === 'vowel') {
+        g.strokeStyle = w.value === 'freeplay' ? '#ffe8adcc' : '#ffffff88'; g.lineWidth = 10 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
       }
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
       const word = (text, r, px, room) => {

@@ -116,7 +116,43 @@ hl = g.view(p)["lucky"]["highlights"]
 titles = {h["title"] for h in hl}
 check("match highlights generated at game over", r.phase == "over" and "Biggest Spin" in titles and "Sharpshooter" in titles, hl)
 
-# -- 6. Multi-mode bot simulation: finishes cleanly & serializes views
+# -- 6. Wheel of Fortune Free Play consonant cash, all-shown solve guard, and Final 3C+1V bonus picks
+r = server.Room("LQ5")
+ps = [r.add_player("Ann"), r.add_player("Bo")]
+r.switch_game("lucky")
+r.settings.update(rounds=2, final=True)
+r.start()
+g = r.game
+p = r.players[r.turn]
+g.act(p, {"type": "spin"})
+g.spin["wedge"] = g.wedges.index("freeplay")
+g.on_timeout()
+hit_c = next(c for c in g.answer if c in L.CONSONANTS)
+g.act(p, {"type": "letter", "letter": hit_c})
+check("free play consonant pays 500 x count", g.bank[p.id] == 500 * g.answer.count(hit_c) and g.stage == "spin" and r.turn == p.id)
+# all letters revealed -> spin refused
+g.called |= set(g.answer)
+try:
+    g.act(p, {"type": "spin"})
+    check("spinning refused when every letter is revealed", False)
+except Exception as e:
+    check("spinning refused when every letter is revealed", "revealed" in str(e), str(e))
+# final round 3 consonants + 1 vowel private picks
+g.act(p, {"type": "solve", "guess": g.answer})
+g.on_timeout()
+g.act(r.players[r.turn], {"type": "solve", "guess": g.answer})
+g.on_timeout()
+g.act(ps[0], {"type": "wager", "amount": 0})
+g.act(ps[1], {"type": "wager", "amount": 0})
+g.act(ps[0], {"type": "final_pick", "letter": "C"})
+g.act(ps[0], {"type": "final_pick", "letter": "D"})
+g.act(ps[0], {"type": "final_pick", "letter": "M"})
+g.act(ps[0], {"type": "final_pick", "letter": "A"})
+v0 = g.view(ps[0])["lucky"]["final"]
+v1 = g.view(ps[1])["lucky"]["final"]
+check("final 3C+1V picks are private to each player", v0["picks"] == {"c": ["C", "D", "M"], "v": ["A"]} and v1["picks"] == {"c": [], "v": []})
+
+# -- 7. Multi-mode bot simulation: finishes cleanly & serializes views
 for idx, opts in enumerate([
     {"rounds": 3, "stakes": True, "buy": True},
     {"rounds": 3, "vote": True, "speed": True, "final": True},

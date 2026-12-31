@@ -52,15 +52,21 @@ def land(g, wedge):
 
 # the wheel
 r, g, (a, b) = game()
-check("the wheel has peek, mystery and buzz", all(w in g.wedges for w in ("peek", "mystery", "buzz")))
+check("the wheel has freeplay, mystery and buzz", all(w in g.wedges for w in ("freeplay", "mystery", "buzz")) and "peek" not in g.wedges)
 check("the view sends this game's wheel", len(g.view(a)["lucky"]["wedges"]) == len(g.wedges))
 r, g, _ = game(bust=False, buzz=False)
 check("low pressure: no bust wedge", "bust" not in g.wedges and "buzz" not in g.wedges)
 
-# #4 peek
+# #4 free play (replaces peek — classic Wheel of Fortune)
 r, g, (a, b) = game()
-p = land(g, "peek")
-check("peek turns over a letter with no cash", len(g.called) == 1 and g.bank[p.id] == 0 and g.stage == "spin" and r.turn == p.id)
+p = land(g, "freeplay")
+miss_ch = next(c for c in L.CONSONANTS if c not in g.answer)
+g.act(p, {"type": "letter", "letter": miss_ch})
+check("free play miss keeps your turn", g.stage == "spin" and r.turn == p.id)
+p = land(g, "freeplay")
+vow = next(c for c in L.VOWELS if c in g.answer and c not in g.called)
+g.act(p, {"type": "letter", "letter": vow})
+check("free play allows a free vowel without losing Pure bonus", g.stage == "spin" and r.turn == p.id and p.id not in g.bought)
 
 # #11 mystery
 r, g, (a, b) = game(seed=2)
