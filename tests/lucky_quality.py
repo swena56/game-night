@@ -116,20 +116,28 @@ hl = g.view(p)["lucky"]["highlights"]
 titles = {h["title"] for h in hl}
 check("match highlights generated at game over", r.phase == "over" and "Biggest Spin" in titles and "Sharpshooter" in titles, hl)
 
-# -- 6. Wheel of Fortune Free Play consonant cash, all-shown solve guard, and Final 3C+1V bonus picks
+# -- 6. Wheel of Fortune 24-slot wheel, Round progression (Classic -> Mystery -> Prize Puzzle -> Championship), Free Spin token, all-shown guard, and Final 3C+1V picks
 r = server.Room("LQ5")
 ps = [r.add_player("Ann"), r.add_player("Bo")]
 r.switch_game("lucky")
-r.settings.update(rounds=2, final=True)
+r.settings.update(rounds=5, final=True, stakes=False)
 r.start()
 g = r.game
 p = r.players[r.turn]
+check("24-slot wheel in Round 1 with Top Dollar 2,500 next to Bankrupt", len(g.wedges) == 24 and g.wedges[2] == "bankrupt" and g.wedges[3] == 2500 and g.wedges.count("bankrupt") == 2)
 g.act(p, {"type": "spin"})
-g.spin["wedge"] = g.wedges.index("freeplay")
+g.spin["wedge"] = g.wedges.index("freespin")
 g.on_timeout()
 hit_c = next(c for c in g.answer if c in L.CONSONANTS)
 g.act(p, {"type": "letter", "letter": hit_c})
-check("free play consonant pays 500 x count", g.bank[p.id] == 500 * g.answer.count(hit_c) and g.stage == "spin" and r.turn == p.id)
+check("free spin earns token + 500 x count", g.free_spins[p.id] == 1 and g.bank[p.id] == 500 * g.answer.count(hit_c) and g.stage == "spin" and r.turn == p.id)
+# Bankrupt wipes bank but Free Spin token lets you keep your turn!
+g.act(p, {"type": "spin"})
+g.spin["wedge"] = g.wedges.index("bankrupt")
+g.on_timeout()
+check("Bankrupt wipes bank but offers Free Spin token to save turn", g.bank[p.id] == 0 and g.stage == "use_freespin" and r.turn == p.id)
+g.act(p, {"type": "use_freespin"})
+check("cashing Free Spin after Bankrupt keeps turn", g.stage == "spin" and r.turn == p.id and g.free_spins[p.id] == 0)
 # all letters revealed -> spin refused
 g.called |= set(g.answer)
 try:
@@ -137,8 +145,19 @@ try:
     check("spinning refused when every letter is revealed", False)
 except Exception as e:
     check("spinning refused when every letter is revealed", "revealed" in str(e), str(e))
-# final round 3 consonants + 1 vowel private picks
+# Advance through Round 2 (Mystery Round: 3500 + 2 Mystery), Round 3 (Prize Puzzle), Round 4 (Championship: 5000), Round 5 -> Final
 g.act(p, {"type": "solve", "guess": g.answer})
+g.on_timeout()
+check("Round 2 Mystery Round has Top Dollar 3,500 and 2 Mystery wedges", len(g.wedges) == 24 and g.wedges[3] == 3500 and g.wedges.count("mystery") == 2 and g.round_theme()["kind"] == "mystery")
+g.act(r.players[r.turn], {"type": "solve", "guess": g.answer})
+g.on_timeout()
+rp = dict(g.round_prize)
+check("Round 3 Prize Puzzle has featured Vacation getaway", g.round_theme()["kind"] == "prize" and rp and rp["value"] >= 1500)
+g.act(r.players[r.turn], {"type": "solve", "guess": g.answer})
+check("solving Prize Puzzle awards its Vacation getaway", any("Prize Puzzle" in pt[0] and pt[1] == rp["value"] for pt in g.last_answer["parts"]))
+g.on_timeout()
+check("Round 4 Championship Round has Top Dollar 5,000", len(g.wedges) == 24 and g.wedges[3] == 5000 and g.round_theme()["kind"] == "champ")
+g.act(r.players[r.turn], {"type": "solve", "guess": g.answer})
 g.on_timeout()
 g.act(r.players[r.turn], {"type": "solve", "guess": g.answer})
 g.on_timeout()
