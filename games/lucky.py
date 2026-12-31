@@ -20,12 +20,12 @@ from . import wordsmith
 VOWELS = "AEIOU"
 CONSONANTS = "BCDFGHJKLMNPQRSTVWXYZ"
 FREQ = "TNSRHLDCMFPGWYBVKXJQZ"  # common English consonants first
-# 24-slot Wheel of Fortune layout (Top Dollar sits right next to Bankrupt; opposite Bankrupt at index 18)
+# 24-slot Wheel of Fortune layout (clean round cash values; Top Dollar sits right next to Bankrupt)
 WEDGES = [
-    500, 650, "bankrupt", 2500, 600, "vacation",
-    700, 550, "wild", 800, 500, "skip",
-    900, 600, "freespin", 750, "mystery", 500,
-    "bankrupt", 850, "steal", 650, "jackpot", "buzz",
+    500, 600, "bankrupt", 2500, 700, "vacation",
+    800, 500, "wild", 900, 600, "skip",
+    900, 700, "freespin", 800, "mystery", 500,
+    "bankrupt", 800, "steal", 600, "jackpot", "buzz",
 ]
 WEDGE_LABEL = {"bankrupt": "BANKRUPT", "bust": "BANKRUPT", "skip": "⛔ LOSE TURN", "wild": "🎁 WILD", "steal": "🦊 STEAL",
                "jackpot": "⚡ JACKPOT", "vacation": "🏝️ VACATION", "freespin": "🎟️ FREE SPIN", "freeplay": "🎟️ FREE SPIN", "vowel": "✨ VOWEL"}
@@ -529,7 +529,7 @@ class Lucky(Game):
                 w.append(700)
             else:
                 w.append(slot)
-        w[3] = theme["top"]
+        w[3] = 2000 if self.s.get("stakes") else theme["top"]
         if theme["kind"] == "mystery":
             w[15] = "mystery"   # Round 2 Mystery Round: second Mystery wedge on the 24-slot wheel
         return w

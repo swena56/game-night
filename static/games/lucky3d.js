@@ -65,17 +65,17 @@ const Lucky3D = (() => {
       }
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
       if (typeof w.value === 'number') {
-        // stacked Wheel-of-Fortune numerals: huge, crisp, zero horizontal squishing (tuned for 24 slots)
-        const digits = String(w.value);
-        const n = digits.length, px = (n <= 3 ? 114 : 92) * k, step = (n <= 3 ? 0.14 : 0.114) * C;
-        const startR = n <= 3 ? 0.855 : 0.87;
+        // tight, crisp stacked Wheel-of-Fortune numerals ($500, $900, $2500)
+        const digits = '$' + String(w.value);
+        const n = digits.length, px = (n <= 4 ? 104 : 88) * k, step = px * 0.9;
+        const startY = -(0.875 * C);
         g.font = `800 ${px}px ${o.font}`;
         g.save();
         g.shadowColor = ink === '#fff' || ink === '#ffffff' ? 'rgba(0,0,0,0.62)' : 'rgba(255,255,255,0.4)';
-        g.shadowBlur = 10 * k; g.shadowOffsetY = 4 * k;
-        g.lineWidth = px * 0.12; g.strokeStyle = ink === '#fff' || ink === '#ffffff' ? '#00000099' : '#ffffff88';
+        g.shadowBlur = 9 * k; g.shadowOffsetY = 3 * k;
+        g.lineWidth = px * 0.13; g.strokeStyle = ink === '#fff' || ink === '#ffffff' ? '#00000099' : '#ffffff88';
         for (let d = 0; d < n; d++) {
-          const y = -(startR - d * step) * C;
+          const y = startY + d * step;
           g.strokeText(digits[d], 0, y); g.fillStyle = ink; g.fillText(digits[d], 0, y);
         }
         g.restore();
