@@ -14,7 +14,7 @@ def game(n=3, **settings):
     r = server.Room("SHOW")
     seats = [r.add_player(name) for name in ("Ada", "Ben", "Cam", "Dan", "Eve", "Fin")[:n]]
     r.switch_game("lucky")
-    r.settings.update(settings)
+    r.settings.update({"lineup": "classic", "bonus": False, **settings})   # one kind of round: the kinds have their own test
     r.start()
     g = r.game
     g.start(seats, random.Random(17))
@@ -43,8 +43,8 @@ def call(g, q, ch, wedge=500):
 
 phrases = [x for deck in L.PUZZLES.values() for x in deck]
 assert len(phrases) == len(set(phrases)) >= 350 and len(L.PUZZLES) >= 16
-assert all(4 <= len(x) <= 40 and x == L.norm(x) and L.difficulty(x) in (1, 2, 3) for x in phrases)
-assert all(max(map(len, x.split())) <= 16 for x in phrases)
+assert all(4 <= len(x) <= 40 and x == L.tidy(x) and L.difficulty(x) in (1, 2, 3) for x in phrases)
+assert all(max(map(len, x.split())) <= 16 for x in phrases)   # (more about them in lucky_puzzles.py)
 
 r, g, (a, b, c) = game()
 assert g.show

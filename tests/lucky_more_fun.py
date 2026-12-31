@@ -28,7 +28,7 @@ def game(n=2, seed=1, **settings):
     r = server.Room(f"LK{seed}")
     ps = [r.add_player(nm) for nm in ("Ann", "Bo", "Cy", "Di")[:n]]
     r.switch_game("lucky")
-    r.settings.update(settings)
+    r.settings.update({"lineup": "classic", "bonus": False, **settings})   # one kind of round: the kinds have their own test
     r.rng = random.Random(seed)
     r.start()
     return r, r.game, ps

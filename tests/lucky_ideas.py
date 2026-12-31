@@ -27,7 +27,7 @@ def game(n=3, **st):
     r = server.Room("LKI")
     ps = [r.add_player(f"P{k}") for k in range(n)]
     r.switch_game("lucky")
-    r.settings.update(st)
+    r.settings.update({"lineup": "classic", "bonus": False, **st})   # one kind of round: the kinds have their own test
     r.start()
     return r, r.game, ps
 
@@ -98,7 +98,8 @@ check("vowels-only flagged when only vowels are hidden", g.view(ps[0])["lucky"][
 r, g, ps = game()
 b = ps[0]; b.bot = "hard"
 g.called = set("TNSR")
-c1 = g.candidates(); c2 = g.candidates()
+word = g.masked().split()[0]
+c1, c2 = (L.bots.candidates(word, "NRST") for _ in range(2))
 check("candidates are cached for the same board", c1 is c2)
 g.stage, g.wedge, g.value = "vowel", "vowel", 100
 r.turn = b.id

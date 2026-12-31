@@ -30,9 +30,10 @@ def game(n=3, seed=1, **settings):
     r = server.Room(f"LS{seed}")
     ps = [r.add_player(nm) for nm in ("Ann", "Bo", "Cy", "Di")[:n]]
     r.switch_game("lucky")
-    r.settings.update(settings)
+    r.settings.update({"lineup": "classic", "bonus": False, **settings})   # one kind of round: the kinds have their own test
     r.start()
     r.lucky_seen = set()
+    L.RECENT.clear()                        # (…nor may it depend on what these names have already met)
     r.game.start(ps, random.Random(seed))   # again, from a known seed (the room's own start isn't repeatable)
     return r, r.game, ps
 

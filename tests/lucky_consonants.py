@@ -1,9 +1,11 @@
-"""Lucky Letters (#671): once every consonant has been called there's no spinning (the view says so, and
-bots solve instead).
+"""Lucky Letters (#671): once every consonant has been called there's no spinning. The view says so, a player may
+pass, and computer players buy, guess or pass: they can't see the answer, so the host turns over a letter when the
+turns go round without one.
 
     python3 tests/lucky_consonants.py
 """
 import os
+import random
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,6 +29,7 @@ def check(name, ok, detail=""):
 r = server.Room("TEST")
 ann, bo = r.add_player("Ann"), r.add_player("Bo")
 r.switch_game("lucky")
+r.settings["mode"] = "classic"
 r.start()
 g = r.game
 p = r.players[r.turn]
@@ -39,10 +42,26 @@ try:
     check("spinning is refused", False)
 except GameError as e:
     check("spinning is refused", "consonant" in str(e), str(e))
-p.bot = "easy"
-before = r.phase, g.round
-g.bot_turn(p)
-check("a bot solves instead of spinning", g.stage in ("solved",) or r.phase == "over" or g.round != before[1], (g.stage, r.phase))
+g.act(p, {"type": "pass"})
+check("…so a player may pass", r.turn != p.id and g.stage == "spin", (r.turn, g.stage))
+
+for seed in range(12):
+    random.seed(seed)
+    r = server.Room("TEST")
+    for level in ("easy", "normal", "hard"):
+        r.add_player(level.title()).bot = level
+    r.switch_game("lucky")
+    r.settings["mode"] = "classic"
+    r.start()
+    g, steps = r.game, 0
+    g.called = set(lucky.CONSONANTS)
+    while g.stage != "solved" and steps < 80:
+        steps += 1
+        assert g.stage in ("spin", "vowel"), g.stage   # never the wheel: there's nothing left to call
+        g.bot_turn(r.players[r.turn])
+    if g.stage != "solved":
+        break
+check("bots finish such a puzzle without a spin", g.stage == "solved", (seed, g.masked(), g.answer, steps))
 
 print("all ok" if not fails else "FAILED")
 sys.exit(1 if fails else 0)
