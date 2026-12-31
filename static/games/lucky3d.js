@@ -79,15 +79,27 @@ const Lucky3D = (() => {
           g.strokeText(digits[d], 0, y); g.fillStyle = ink; g.fillText(digits[d], 0, y);
         }
         g.restore();
-      } else {
-        // icon near the rim + bold radial lettering along the spoke (tuned for 24 slots)
-        const [icon, ...rest] = String(w.label).split(' '), label = rest.join(' ');
-        g.font = `${80 * k}px ${o.font}`; g.fillStyle = ink; g.fillText(icon, 0, -0.88 * C);
+      } else if (w.value === 'bankrupt' || w.value === 'bust') {
+        // classic Wheel of Fortune BANKRUPT: no skull, bold white-silver text reading from the outer rim inward
         g.save();
-        g.translate(0, -0.57 * C); g.rotate(-Math.PI / 2);
+        g.translate(0, -0.61 * C); g.rotate(Math.PI / 2);
+        let px = 76 * k;
+        g.font = `800 ${px}px ${o.font}`;
+        const label = 'BANKRUPT', maxW = 0.62 * C, wide = g.measureText(label).width;
+        if (wide > maxW) { px = (px * maxW) / wide; g.font = `800 ${px}px ${o.font}`; }
+        g.shadowColor = 'rgba(0,0,0,0.85)'; g.shadowBlur = 10 * k;
+        g.lineWidth = px * 0.1; g.strokeStyle = '#000000cc';
+        g.strokeText(label, 0, 0); g.fillStyle = '#ffffff'; g.fillText(label, 0, 0);
+        g.restore();
+      } else {
+        // icon near the rim + bold radial lettering reading from the outer rim inward
+        const [icon, ...rest] = String(w.label).split(' '), label = rest.join(' ') || icon;
+        if (rest.length) { g.font = `${80 * k}px ${o.font}`; g.fillStyle = ink; g.fillText(icon, 0, -0.88 * C); }
+        g.save();
+        g.translate(0, -(rest.length ? 0.56 : 0.61) * C); g.rotate(Math.PI / 2);
         let px = 66 * k;
         g.font = `800 ${px}px ${o.font}`;
-        const maxW = 0.45 * C, wide = g.measureText(label).width;
+        const maxW = (rest.length ? 0.45 : 0.6) * C, wide = g.measureText(label).width;
         if (wide > maxW) { px = (px * maxW) / wide; g.font = `800 ${px}px ${o.font}`; }
         g.shadowColor = ink === '#1a1004' || ink === '#111' ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.7)';
         g.shadowBlur = 8 * k; g.shadowOffsetX = 2 * k;

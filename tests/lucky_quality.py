@@ -180,7 +180,7 @@ r.start()
 g = r.game
 p = r.players[r.turn]
 labels = [w["label"] for w in g.view(p)["lucky"]["wedges"]]
-check("wheel uses BANKRUPT and VACATION, no vowel wedge", "💀 BANKRUPT" in labels and "🏝️ VACATION" in labels and "vowel" not in g.wedges, labels)
+check("wheel uses BANKRUPT (no skull) and VACATION, no vowel wedge", "BANKRUPT" in labels and "💀 BANKRUPT" not in labels and "🏝️ VACATION" in labels and "vowel" not in g.wedges, labels)
 # Claim a vacation prize
 spot = dict(g.vacation_spot)
 g.act(p, {"type": "spin"})

@@ -10,92 +10,109 @@ UI.lucky = (() => {
   let sv = null;           // solving on the board: { key, fill: { tile: letter }, cur, open }
   let charge = null;       // the Spin button held down: when it started
   const clearFlips = () => { flipTimers.forEach(clearTimeout); flipTimers = []; };
-  // broadcast-style synthesized audio (uses Snd when available, falls back to ctx.sfx)
+  // broadcast-style synthesized WebAudio (uses the app's master out() bus directly so it always plays when sound is on)
   const CHIME_NOTES = [523.25, 659.25, 783.99, 987.77, 1046.5, 1174.66, 1318.51];
+  let _nbuf = null;
+  function withAudio(fn) {
+    if (typeof prefs !== 'undefined' && (!prefs.sound || !prefs.moves)) return false;
+    if (document.hidden || typeof window.out !== 'function') return false;
+    try {
+      const dst = window.out(), A = dst.context;
+      if (A.state === 'suspended') A.resume();
+      if (!_nbuf || _nbuf.sampleRate !== A.sampleRate) {
+        _nbuf = A.createBuffer(1, Math.floor(A.sampleRate * 0.5), A.sampleRate);
+        const d = _nbuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      fn(A, dst, A.currentTime + 0.004);
+      return true;
+    } catch { return false; }
+  }
+  const lkTone = (A, dst, t, f0, f1, dur, vol, type = 'sine') => {
+    const o = A.createOscillator(), g = A.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(25, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + Math.min(0.008, dur * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(dst); o.start(t); o.stop(t + dur + 0.02);
+  };
+  const lkNoise = (A, dst, t, f0, f1, q, dur, vol) => {
+    const s = A.createBufferSource(), fl = A.createBiquadFilter(), g = A.createGain();
+    s.buffer = _nbuf; fl.type = 'bandpass'; fl.Q.value = q;
+    fl.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) fl.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(fl).connect(g).connect(dst); s.start(t, Math.random() * 0.15); s.stop(t + dur + 0.02);
+  };
   const lkSfx = {
+    spinStart(power = 0.5) {
+      const p = Math.max(0, Math.min(1, power));
+      if (!withAudio((A, dst, t) => {
+        // weighty studio wheel launch whoosh + crisp initial peg engagement
+        lkNoise(A, dst, t, 240, 900 + p * 600, 1.4, 0.22 + p * 0.1, 0.18 + p * 0.08);
+        lkTone(A, dst, t, 150 + p * 40, 260 + p * 120, 0.14, 0.1, 'triangle');
+      })) ctx?.sfx?.('whoosh');
+    },
     peg(speed) {
-      if (typeof Snd !== 'undefined') {
-        const s = Math.max(0, Math.min(1, speed));
-        Snd.play((t, K) => {
-          const d = K.at({ room: 'room', send: 0.15, vol: 0.42 });
-          K.burst(d, t, { type: 'bandpass', f: 1150 + s * 650, q: 3.2, vol: 0.24, tau: 0.008 });
-          K.mode(d, t, 540 + s * 220, 0.14, 0.018, { type: 'triangle' });
-        });
-      } else ctx?.sfx?.('tick');
+      const s = Math.max(0, Math.min(1, speed));
+      if (!withAudio((A, dst, t) => {
+        // iconic crisp Wheel-of-Fortune plastic/wood flapper click on each peg
+        const j = 0.96 + Math.random() * 0.08;
+        lkNoise(A, dst, t, (1650 + s * 950) * j, 700, 2.8, 0.026, 0.26 + s * 0.08);
+        lkTone(A, dst, t, (780 + s * 320) * j, 340 * j, 0.032, 0.18 + s * 0.05, 'triangle');
+      })) ctx?.sfx?.('tick');
     },
     chime(step) {
-      if (typeof Snd !== 'undefined') {
-        const f = CHIME_NOTES[Math.min(step, CHIME_NOTES.length - 1)];
-        Snd.play((t, K) => {
-          const d = K.at({ room: 'hall', send: 0.45, vol: 0.55 });
-          K.mode(d, t, f, 0.22, 0.22, { detune: 0.008 });
-          K.mode(d, t, f * 2, 0.07, 0.11, { detune: 0.008 });
-        });
-      } else ctx?.sfx?.('flip');
+      const f = CHIME_NOTES[Math.min(step, CHIME_NOTES.length - 1)];
+      if (!withAudio((A, dst, t) => {
+        lkTone(A, dst, t, f, f, 0.42, 0.18, 'sine');
+        lkTone(A, dst, t, f * 2, f * 2, 0.22, 0.06, 'sine');
+      })) ctx?.sfx?.('flip');
     },
     miss() {
-      if (typeof Snd !== 'undefined') {
-        Snd.play((t, K) => {
-          const d = K.at({ room: 'room', send: 0.2, vol: 0.46 });
-          K.mode(d, t, 196, 0.2, 0.09, { f1: 175, type: 'triangle' });
-          K.mode(d, t + 0.09, 155, 0.22, 0.14, { f1: 140, type: 'triangle' });
-        });
-      } else ctx?.sfx?.('bad');
+      if (!withAudio((A, dst, t) => {
+        lkTone(A, dst, t, 196, 175, 0.14, 0.16, 'triangle');
+        lkTone(A, dst, t + 0.1, 155, 138, 0.2, 0.18, 'triangle');
+      })) ctx?.sfx?.('bad');
     },
     bust() {
-      if (typeof Snd !== 'undefined') {
-        Snd.play((t, K) => {
-          const d = K.at({ room: 'hall', send: 0.35, vol: 0.52 });
-          K.sweep(d, t, { f0: 210, f1: 148, dur: 0.22, vol: 0.18, type: 'triangle' });
-          K.sweep(d, t + 0.2, { f0: 146, f1: 92, dur: 0.38, vol: 0.2, type: 'triangle' });
-        });
-      } else ctx?.sfx?.('wrong');
+      if (!withAudio((A, dst, t) => {
+        // classic Wheel of Fortune Bankrupt slide-whistle drop
+        lkTone(A, dst, t, 420, 92, 0.72, 0.2, 'sawtooth');
+        lkTone(A, dst, t, 210, 56, 0.76, 0.16, 'triangle');
+      })) ctx?.sfx?.('wrong');
     },
     fanfare() {
-      if (typeof Snd !== 'undefined') {
-        Snd.play((t, K) => {
-          const d = K.at({ room: 'hall', send: 0.55, vol: 0.52 });
-          [523.25, 659.25, 783.99, 987.77, 1174.66].forEach((f, i) => {
-            K.mode(d, t + i * 0.065, f, 0.16, 0.42, { detune: 0.008 });
-            K.mode(d, t + i * 0.065, f * 2, 0.05, 0.2, { detune: 0.008 });
-          });
+      if (!withAudio((A, dst, t) => {
+        [523.25, 659.25, 783.99, 987.77, 1174.66].forEach((f, i) => {
+          lkTone(A, dst, t + i * 0.065, f, f, 0.48, 0.15, 'sine');
+          lkTone(A, dst, t + i * 0.065, f * 2, f * 2, 0.24, 0.05, 'triangle');
         });
-      } else ctx?.sfx?.('fanfare');
+      })) ctx?.sfx?.('fanfare');
     },
     sparkle() {
-      if (typeof Snd !== 'undefined') {
-        Snd.play((t, K) => {
-          const d = K.at({ room: 'hall', send: 0.42, vol: 0.44 });
-          [659.25, 880, 1174.66].forEach((f, i) => K.mode(d, t + i * 0.05, f, 0.14, 0.24));
-        });
-      } else ctx?.sfx?.('power');
+      if (!withAudio((A, dst, t) => {
+        [659.25, 880, 1174.66].forEach((f, i) => lkTone(A, dst, t + i * 0.05, f, f, 0.28, 0.13, 'sine'));
+      })) ctx?.sfx?.('power');
     },
     vacation() {
-      if (typeof Snd !== 'undefined') {
-        Snd.play((t, K) => {
-          const d = K.at({ room: 'hall', send: 0.5, vol: 0.5 });
-          [587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, i) => {
-            K.mode(d, t + i * 0.055, f, 0.16, 0.26, { type: 'triangle' });
-            K.mode(d, t + i * 0.055, f * 2, 0.05, 0.12);
-          });
+      if (!withAudio((A, dst, t) => {
+        [587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, i) => {
+          lkTone(A, dst, t + i * 0.055, f, f, 0.3, 0.15, 'triangle');
+          lkTone(A, dst, t + i * 0.055, f * 2, f * 2, 0.15, 0.05, 'sine');
         });
-      } else ctx?.sfx?.('fanfare');
+      })) ctx?.sfx?.('fanfare');
     },
     tap() {
-      if (typeof Snd !== 'undefined') {
-        Snd.play((t, K) => {
-          const d = K.at({ room: 'room', send: 0.1, vol: 0.3 });
-          K.mode(d, t, 760, 0.12, 0.014, { type: 'triangle' });
-        });
-      } else ctx?.sfx?.('tick');
+      if (!withAudio((A, dst, t) => {
+        lkTone(A, dst, t, 820, 620, 0.025, 0.09, 'triangle');
+      })) ctx?.sfx?.('tick');
     },
     countdown() {
-      if (typeof Snd !== 'undefined') {
-        Snd.play((t, K) => {
-          const d = K.at({ room: 'room', send: 0.12, vol: 0.26 });
-          K.mode(d, t, 880, 0.12, 0.028);
-        });
-      }
+      withAudio((A, dst, t) => {
+        lkTone(A, dst, t, 880, 880, 0.05, 0.08, 'sine');
+      });
     },
   };
   let N = 24, SLICE = (Math.PI * 2) / N, wedgeKey = '';
@@ -166,9 +183,10 @@ UI.lucky = (() => {
       pegs.push(`<circle cx="${(cx + (r - 2.5) * Math.cos(a0)).toFixed(1)}" cy="${(cy + (r - 2.5) * Math.sin(a0)).toFixed(1)}" r="1.7" fill="#fff4c2" stroke="#8a5a00" stroke-width="0.5"/>`);
       const mid = ((a0 + SLICE / 2) * 180) / Math.PI;
       // #925: a long label gets smaller type (and a tighter run) so it stays inside its slice
-      const label = String(w.label), fs = Math.max(5.5, Math.min(9, 58 / Math.max(1, [...label].length)));
-      parts.push(`<text x="${cx + r * 0.88}" y="${cy}" transform="rotate(${mid} ${cx} ${cy})" text-anchor="end" dominant-baseline="middle"
-        font-size="${fs.toFixed(1)}" font-weight="800" fill="${inkOf(colorOf(w, i))}"${[...label].length > 6 ? ' textLength="60" lengthAdjust="spacingAndGlyphs"' : ''}>${label}</text>`);
+      const label = w.value === 'bankrupt' || w.value === 'bust' ? 'BANKRUPT' : String(w.label);
+      const fs = Math.max(5, Math.min(8.5, 54 / Math.max(1, [...label].length)));
+      parts.push(`<text x="${cx - r * 0.88}" y="${cy}" transform="rotate(${mid + 180} ${cx} ${cy})" text-anchor="start" dominant-baseline="middle"
+        font-size="${fs.toFixed(1)}" font-weight="800" fill="${inkOf(colorOf(w, i))}"${[...label].length > 6 ? ' textLength="58" lengthAdjust="spacingAndGlyphs"' : ''}>${label}</text>`);
     });
     return `<svg viewBox="0 0 200 200" class="lk-wheel"><defs>
       <radialGradient id="lkSvgSheen"><stop offset="0%" stop-color="#000" stop-opacity=".42"/><stop offset="48%" stop-color="#000" stop-opacity=".12"/><stop offset="86%" stop-color="#fff" stop-opacity=".14"/><stop offset="100%" stop-color="#000" stop-opacity=".22"/></radialGradient>
@@ -281,7 +299,7 @@ UI.lucky = (() => {
   let gfxBusy = false;
 
   // the wheel stops: every wedge has its own word, sound and light
-  const LAND = { bankrupt: ['wrong', '💀 BANKRUPT', 'bad'], bust: ['wrong', '💀 BANKRUPT', 'bad'], jackpot: ['fanfare', '⚡ JACKPOT', 'gold'], steal: ['whoosh', '🦊 STEAL', 'gold'], skip: ['thud', '⛔ LOSE A TURN', 'bad'], wild: ['power', '🎁 WILD', 'gold'],
+  const LAND = { bankrupt: ['wrong', 'BANKRUPT', 'bad'], bust: ['wrong', 'BANKRUPT', 'bad'], jackpot: ['fanfare', '⚡ JACKPOT', 'gold'], steal: ['whoosh', '🦊 STEAL', 'gold'], skip: ['thud', '⛔ LOSE A TURN', 'bad'], wild: ['power', '🎁 WILD', 'gold'],
     vacation: ['fanfare', '🏝️ VACATION', 'gold'], vowel: ['tag', '✨ VOWEL', 'cool'], freespin: ['power', '🎟️ FREE SPIN', 'gold'], freeplay: ['power', '🎟️ FREE SPIN', 'gold'], mystery: ['power', '❓ MYSTERY', 'gold'], buzz: ['fanfare', '🔔 BUZZ: anyone can solve!', 'gold'] };
   function land(spin) {
     const w = spin.wedge;
@@ -399,6 +417,7 @@ UI.lucky = (() => {
     const now = performance.now();
     if (!canSpin() || now - asked < 700) return;   // one tap, one spin, however slow the answer
     asked = now;
+    lkSfx.spinStart(power);
     ctx.act('spin', { power: Math.round(Math.max(0, Math.min(1, power)) * 100) / 100 }).catch((e) => { asked = 0; if (coast) { rest = currentAngle(performance.now()) % TAU; coast = null; } ctx.toast(e?.message || String(e)); });
   }
   function spinButton() {
@@ -641,8 +660,10 @@ UI.lucky = (() => {
       seenSpin = L.spin.id;
       const now = performance.now(), from = currentAngle(now), dur = L.spin.secs * 1000, dir = L.spin.by === S.me?.id ? spinDir : 1;
       drag = coast = null;
-      if (L.spin.left > 0) anim = { from, to: targetAngle(L.spin, from, dir), start: now - (dur - L.spin.left * 1000), dur, wedge: L.wedges[L.spin.wedge] };
-      else { rest = targetAngle(L.spin, from) % TAU; anim = null; }
+      if (L.spin.left > 0) {
+        anim = { from, to: targetAngle(L.spin, from, dir), start: now - (dur - L.spin.left * 1000), dur, wedge: L.wedges[L.spin.wedge] };
+        if (L.spin.by !== S.me?.id) lkSfx.spinStart(0.5);
+      } else { rest = targetAngle(L.spin, from) % TAU; anim = null; }
       dirty = true; spinDir = 1;
     }
     if (L.stage !== prevStage) { prevStage = L.stage; dirty = true; }

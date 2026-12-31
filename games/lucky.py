@@ -27,7 +27,7 @@ WEDGES = [
     900, 600, "freespin", 750, "mystery", 500,
     "bankrupt", 850, "steal", 650, "jackpot", "buzz",
 ]
-WEDGE_LABEL = {"bankrupt": "💀 BANKRUPT", "bust": "💀 BANKRUPT", "skip": "⛔ LOSE TURN", "wild": "🎁 WILD", "steal": "🦊 STEAL",
+WEDGE_LABEL = {"bankrupt": "BANKRUPT", "bust": "BANKRUPT", "skip": "⛔ LOSE TURN", "wild": "🎁 WILD", "steal": "🦊 STEAL",
                "jackpot": "⚡ JACKPOT", "vacation": "🏝️ VACATION", "freespin": "🎟️ FREE SPIN", "freeplay": "🎟️ FREE SPIN", "vowel": "✨ VOWEL"}
 VACATIONS = [
     {"icon": "🌴", "name": "Maui Beach Resort", "value": 1600, "note": "Oceanfront suite & sunset luau"},
