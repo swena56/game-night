@@ -32,6 +32,7 @@ r = server.Room("TEST")
 ann, bo = r.add_player("Ann"), r.add_player("Bo")
 r.switch_game("lucky")
 r.settings["rounds"] = 2
+r.settings["mode"] = "classic"
 r.start()
 g = r.game
 v = g.view(ann)["lucky"]
@@ -96,6 +97,7 @@ r3 = server.Room("TEST3")
 for n in ("A", "B"):
     r3.add_player(n).bot = "hard"
 r3.switch_game("lucky")
+r3.settings["mode"] = "classic"
 r3.start()
 random.seed(3)
 for _ in range(3000):

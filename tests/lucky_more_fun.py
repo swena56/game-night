@@ -89,7 +89,7 @@ g.on_timeout()
 check("an empty buzz goes back to the spinner", g.stage == "spin" and r.turn == p.id)
 
 # #2 speed round, #1 vote
-r, g, (a, b) = game(seed=5, rounds=2, speed=True)
+r, g, (a, b) = game(seed=5, rounds=2, speed=True, mode="classic")
 g.act(r.players[r.turn], {"type": "solve", "guess": g.answer})
 g.on_timeout()
 check("the last puzzle is a speed round", g.stage == "speed" and r.turn is None)
@@ -125,7 +125,7 @@ g.act(p, {"type": "solve", "guess": g.answer})
 check("two in a row: streak bonus", any("in a row" in x[0] for x in g.last_answer["parts"]), g.last_answer["parts"])
 
 # #10 risk
-r, g, (a, b) = game(seed=8)
+r, g, (a, b) = game(seed=8, mode="classic")
 for q in (a, b):
     q.bot = None
 g.total = {a.id: 300, b.id: 2000}
@@ -135,7 +135,7 @@ p = land(g, "skip")
 check("the trailing player is offered a risk spin", g.stage == "risk" and r.turn == a.id)
 g.act(a, {"type": "risk"})
 check("risking pays 200 and spins again", g.total[a.id] == 100 and g.stage == "wheel")
-r, g, (a, b) = game(seed=9)
+r, g, (a, b) = game(seed=9, mode="classic")
 g.total = {a.id: 300, b.id: 2000}
 while r.turn != a.id:
     g.next_player(risk=False)

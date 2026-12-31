@@ -88,6 +88,7 @@ function renderOver() {
     box.append(tbl);
   }
   if (bloom) box.append(UI.bloom.gardenResults());
+  if (S.gameId === "lucky" && S.lucky?.highlights) box.append(UI.lucky.gameResults(S.lucky));
   const daily = S.putt?.daily;
   if (daily) box.append(el('div', 'over-note', `Daily ${daily.date} UTC · ${daily.assisted ? 'Preview-assisted' : 'Competitive'}`));
   if (mineRow && typeof mineRow.score === 'number') {

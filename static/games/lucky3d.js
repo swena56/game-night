@@ -25,6 +25,13 @@ const Lucky3D = (() => {
       } else if (w.value === 'bust') {
         g.strokeStyle = '#ef476f'; g.lineWidth = 14 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
       }
+      // Twin pinstripes and a diamond at the foot of each wedge.
+      g.strokeStyle = '#fff8'; g.lineWidth = 5 * k;
+      for (const radius of [0.31, 0.69, 0.976]) {
+        g.beginPath(); g.arc(0, 0, C * radius, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
+      }
+      g.save(); g.translate(0, -0.48 * C); g.scale(0.65, 1.6); g.rotate(Math.PI / 4);
+      g.fillStyle = '#fff6'; g.fillRect(-36 * k, -36 * k, 72 * k, 72 * k); g.restore();
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
       const word = (text, r, px, room) => {
         g.font = `800 ${px * k}px ${o.font}`;
@@ -33,7 +40,7 @@ const Lucky3D = (() => {
         g.lineWidth = px * 0.13 * k; g.strokeStyle = ink === '#fff' ? '#0007' : '#fff6';
         g.strokeText(text, 0, -r * C); g.fillStyle = ink; g.fillText(text, 0, -r * C);
       };
-      if (typeof w.value === 'number') word(String(w.value), 0.865, 142, 262);
+      if (typeof w.value === 'number') word(String(w.value), 0.84, 156, 252);
       else {
         const [icon, ...rest] = String(w.label).split(' ');
         g.font = `${116 * k}px ${o.font}`; g.fillStyle = ink; g.fillText(icon, 0, -0.88 * C);
@@ -113,7 +120,7 @@ const Lucky3D = (() => {
       lamp.rotation.z = -x * 0.055;
     });
     // the stand: two legs and a foot, behind the wheel
-    const wood = std(0x2a2148, 0.35, 0.4), gold = std(0xffc94d, 0.85, 0.26);
+    const wood = std(0x2a2148, 0.35, 0.4), gold = std(0xffd56d, 0.78, 0.21);
     for (const s of [-1, 1]) { const leg = add(scene, new T.BoxGeometry(0.7, 7.4, 0.5), wood, s * 1.75, -3.1, -0.75); leg.rotation.z = s * 0.42; }
     add(scene, new T.BoxGeometry(9.2, 0.5, 2.6), wood, 0, FLOOR + 0.25, -0.5);
     add(scene, new T.BoxGeometry(9.24, 0.09, 2.64), gold, 0, FLOOR + 0.52, -0.5);
@@ -127,7 +134,7 @@ const Lucky3D = (() => {
     paint();
     const faceMat = std(0xffffff, 0.08, low ? 0.6 : 0.3, { map: faceTex });
     add(wheel, new T.CircleGeometry(R, 96), faceMat, 0, 0, 0.31);
-    const drum = add(wheel, new T.CylinderGeometry(R + 0.72, R + 0.6, 0.55, 96), std(0x1c1433, 0.4, 0.35)); drum.rotation.x = Math.PI / 2;
+    const drum = add(wheel, new T.CylinderGeometry(R + 0.72, R + 0.6, 0.55, 96), std(0x29244a, 0.65, 0.24)); drum.rotation.x = Math.PI / 2;
     add(wheel, new T.TorusGeometry(R + 0.04, 0.13, 14, 120), gold, 0, 0, 0.33);
     add(wheel, new T.TorusGeometry(R + 0.72, 0.13, 14, 120), gold, 0, 0, 0.22);
     // pegs between the wedges, and the bulbs: one draw call each
@@ -204,6 +211,10 @@ const Lucky3D = (() => {
         else if (flash) on = (i + step) % 2 ? 1 : 0.15;
         else on = (i + step) % 3 ? 0.35 : 1;
         col.copy(i % 2 ? c1 : c0).multiplyScalar(on);
+        if (!s.spinning && s.hue && Math.cos(i * TAU / BULBS + s.angle) > 0.965) {
+          col.set('#fff0a0').multiplyScalar(1.65);
+          on = 1;
+        }
         bulbs.setColorAt(i, col);
         if (gc) gc.setXYZ(i, col.r * on, col.g * on, col.b * on);
       }
