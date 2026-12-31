@@ -6,6 +6,7 @@ there instead: one sonar scan each, a torpedo, and a scan for every ship sunk.
 
 Every shot, scan and flight is a numbered volley (self.volleys): the browser plays
 each one once, in order, on the sea it belongs to."""
+import itertools
 import random
 import time
 
@@ -21,6 +22,8 @@ RAPID_SHOTS = 2
 # Seconds each volley takes to play out on screen (static/games/seabattle.js has the same numbers): log lines and
 # callouts wait for the landing, and so does the next bot shot.
 PLAY = {"shot": 0.8, "broadside": 1.1, "torpedo": 1.2, "sonar": 1.0, "scout": 1.5, "rapid": 0.5}
+LAUNCH = 0.8                       # the launch, shown before the first missile of a turn comes in
+MISSILES = ("shot", "broadside")
 VOLLEYS_SENT = 8
 
 
@@ -171,9 +174,12 @@ class SeaBattle(Game):
     def volley(self, p, kind, **extra):
         """Note a volley for the browsers to play; it lands after the ones still playing."""
         now = time.time()
-        self.lands = max(now, self.lands) + PLAY[kind]
+        turn = itertools.takewhile(lambda v: v["by"] == p.id, reversed(self.volleys))
+        launch = kind in MISSILES and not any(v["kind"] in MISSILES for v in turn)
+        secs = PLAY[kind] + LAUNCH * launch
+        self.lands = max(now, self.lands) + secs
         self.volley_no += 1
-        v = {"n": self.volley_no, "by": p.id, "kind": kind, "cells": [], **extra}
+        v = {"n": self.volley_no, "by": p.id, "kind": kind, "secs": secs, "launch": launch, "cells": [], **extra}
         self.volleys = [*self.volleys, v][-VOLLEYS_SENT:]
         return v
 

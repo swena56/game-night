@@ -125,16 +125,18 @@ const SeaBattle3D = (() => {
     const spot = (side, i) => [X(side, i % n), Z(Math.floor(i / n))];
 
     // ---------- the water
-    const water = keep(OceanKit.waterMaterial(T, { nw: low ? 3 : 5, disp: 0, spec: low ? 260 : 600, gain: 6 }));
+    const water = keep(OceanKit.waterMaterial(T, { nw: low ? 3 : 5, disp: 0, spec: low ? 260 : 600, gain: 6, ripples: low ? 4 : 8, detail: !low }));
     const waves = OceanKit.waveSet(-0.6, low ? 3 : 5, WAVES);
     water.setWaves(waves);
     water.uniforms.uDeep.value.set(0x0a4c70); water.uniforms.uShal.value.set(0x2793ad); water.uniforms.uSun.value.set(-0.62, 0.55, -0.56).normalize();   // low enough that its glare falls outside the boards
     water.uniforms.uSunC.value.multiplyScalar(0.35);
     const ocean = new T.Mesh(keep(new T.PlaneGeometry(160, 160)), water); ocean.rotation.x = -Math.PI / 2; scene.add(ocean);
     let clock = 0;
-    const swell = (x, z) => OceanKit.waveAt(waves, x, z, clock);
+    // the swell, and whatever a splash or a blast has just sent through it
+    const swell = (x, z) => { const w = OceanKit.waveAt(waves, x, z, clock), q = OceanKit.rippleAt(water, x, z); return { h: w.h + q.h, gx: w.gx + q.gx, gz: w.gz + q.gz }; };
+    let shade = null;
     if (!low) {   // ship shadows on the water (the wave shader takes none itself)
-      const shade = new T.Mesh(keep(new T.PlaneGeometry(60, 40)), keep(new T.ShadowMaterial({ opacity: 0.32 })));
+      shade = new T.Mesh(keep(new T.PlaneGeometry(60, 40)), keep(new T.ShadowMaterial({ opacity: 0.32 })));
       shade.rotation.x = -Math.PI / 2; shade.position.y = 0.012; shade.receiveShadow = true; scene.add(shade);
     }
 
@@ -297,7 +299,7 @@ const SeaBattle3D = (() => {
           f.sinking = Math.min(1, f.sinking + dt / 2.4);
           if (Math.random() < dt * 14) puff(f.x + (Math.random() - 0.5) * f.size * (f.yaw ? 0.2 : 0.8), 0.15, f.z + (Math.random() - 0.5) * f.size * (f.yaw ? 0.8 : 0.2), 1, 'bubble');
           if (f.sinking >= 1) { f.sunk = 1; f.sinking = 0; }
-        } else if (f.sunk && !low && !still() && Math.random() < dt * 0.9) puff(f.x, 0.15, f.z, 1, 'smoke');
+        } else if (f.sunk && !low && !still() && Math.random() < dt * 0.9) puff(f.x, 0.15, f.z, 1, 'wisp');
         const d = f.sunk ? 1 : f.sinking ? ease(f.sinking) : 0, w = swell(f.x, f.z), rock = still() ? 0 : 1 - d * 0.8;
         // going down: she lists, breaks in the middle, and both ends settle with their decks awash
         const heave = d ? Math.sin(Math.min(1, d * 1.6) * Math.PI) * 0.16 : 0;
@@ -308,67 +310,207 @@ const SeaBattle3D = (() => {
       }
     }
 
-    // ---------- particles: one pool of soft round points for spray, fire, smoke and wakes
-    const PMAX = low ? 260 : 700, P = [];
-    const pGeo = keep(new T.BufferGeometry()), pPos = new Float32Array(PMAX * 3), pCol = new Float32Array(PMAX * 4), pSize = new Float32Array(PMAX);
-    pGeo.setAttribute('position', new T.BufferAttribute(pPos, 3)); pGeo.setAttribute('tone', new T.BufferAttribute(pCol, 4)); pGeo.setAttribute('size', new T.BufferAttribute(pSize, 1));
+    // ---------- particles: one pool of billows, each a patch of noise lit from one side. Fire adds its light and turns
+    // into smoke that covers, in the same draw (premultiplied colours).
+    const PMAX = low ? 320 : 900, P = [];
+    const billow = (() => {   // four tiles: three clouds and a plain soft dot; red is the light on it, alpha its thickness
+      const S2 = 64, W = S2 * 2, px = new Uint8Array(W * W * 4), rnd = Array.from({ length: 4096 }, () => Math.random());
+      const at = (x, y) => rnd[((y & 63) << 6) | (x & 63)], mix = (a, b, t) => a + (b - a) * t, sm = (t) => t * t * (3 - 2 * t);
+      const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = sm(x - i), v = sm(y - j); return mix(mix(at(i, j), at(i + 1, j), u), mix(at(i, j + 1), at(i + 1, j + 1), u), v); };
+      const thick = (t, x, y) => {
+        const d = Math.hypot(x, y);
+        if (t === 3) return Math.max(0, 1 - d) ** 1.4;
+        const q = noise(x * 2.4 + t * 17 + 9, y * 2.4 + 9) * 0.55 + noise(x * 5 + t * 29 + 20, y * 5 + 20) * 0.3 + noise(x * 11 + t * 7 + 30, y * 11 + 30) * 0.15;
+        return Math.max(0, Math.min(1, (1.12 - d * 1.25 + (q - 0.5) * 1.5) * 1.5)) * Math.min(1, Math.max(0, (1 - d) * 5));
+      };
+      for (let t = 0; t < 4; t++) for (let y = 0; y < S2; y++) for (let x = 0; x < S2; x++) {
+        const u = (x + 0.5) / S2 * 2 - 1, v = (y + 0.5) / S2 * 2 - 1, a = thick(t, u, v), lit = t === 3 ? 0.7 : 0.55 + (a - thick(t, u - 0.14, v - 0.14)) * 0.9 - (u + v) * 0.16;
+        px.set([Math.max(0, Math.min(1, lit)) * 255, 0, 0, a * 255], (((t >> 1) * S2 + y) * W + (t & 1) * S2 + x) * 4);
+      }
+      const tex = keep(new T.DataTexture(px, W, W, T.RGBAFormat));
+      tex.magFilter = tex.minFilter = T.LinearFilter; tex.needsUpdate = true;
+      return tex;
+    })();
+    const pGeo = keep(new T.BufferGeometry()), pPos = new Float32Array(PMAX * 3), pCol = new Float32Array(PMAX * 4), pForm = new Float32Array(PMAX * 4);
+    pGeo.setAttribute('position', new T.BufferAttribute(pPos, 3)); pGeo.setAttribute('tone', new T.BufferAttribute(pCol, 4)); pGeo.setAttribute('form', new T.BufferAttribute(pForm, 4));   // size, turn, tile, glow
     const pMat = keep(new T.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uH: { value: 500 } },
-      vertexShader: 'attribute vec4 tone; attribute float size; uniform float uH; varying vec4 vT; void main() { vT = tone; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = size * uH / -mv.z; }',
-      fragmentShader: 'varying vec4 vT; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vT.rgb, vT.a * (1.0 - smoothstep(0.35, 1.0, d))); }',
+      transparent: true, depthWrite: false, uniforms: { uH: { value: 500 }, uTex: { value: billow } },
+      blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor,
+      vertexShader: `attribute vec4 tone, form; uniform float uH; varying vec4 vT; varying vec4 vF;
+        void main() { vT = tone; vF = vec4(cos(form.y), sin(form.y), form.z, form.w); vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = min(form.x * uH / -mv.z, 480.0); }`,
+      fragmentShader: `uniform sampler2D uTex; varying vec4 vT; varying vec4 vF;
+        void main() {
+          vec2 c = gl_PointCoord - 0.5; c = vec2(c.x * vF.x - c.y * vF.y, c.x * vF.y + c.y * vF.x);
+          if (dot(c, c) > 0.24) discard;
+          vec4 s = texture2D(uTex, (c + 0.5 + vec2(mod(vF.z, 2.0), floor(vF.z * 0.5 + 0.01))) * 0.5);
+          float a = vT.a * s.a; gl_FragColor = vec4(vT.rgb * mix(0.2 + 1.7 * s.r, 1.0, vF.w * 0.6) * a, a * (1.0 - vF.w));
+        }`,
     }));
     const cloud = new T.Points(pGeo, pMat); cloud.frustumCulled = false; cloud.renderOrder = 5; scene.add(cloud);
     const R = (a, b) => a + Math.random() * (b - a);
-    const KINDS = {   // speed out, speed up, gravity, life, size, growth, colours, opacity
-      spray: () => ({ v: R(0.2, 1.1), up: R(1.8, 4.6), g: 8.5, life: R(0.5, 1), s: R(0.09, 0.2), grow: 0.1, c: [0.9, 0.97, 1], a: 0.9 }),
-      foam: () => ({ v: R(0.3, 0.9), up: 0, g: 0, life: R(0.5, 1.1), s: R(0.14, 0.3), grow: 0.35, c: [0.92, 0.98, 1], a: 0.5 }),
-      fire: () => ({ v: R(0.4, 2.2), up: R(0.6, 2.8), g: 1.5, life: R(0.25, 0.6), s: R(0.22, 0.5), grow: -0.2, c: Math.random() < 0.4 ? [1, 0.92, 0.55] : [1, 0.5, 0.1], a: 1 }),
-      ember: () => ({ v: R(1, 3.4), up: R(1.6, 4.4), g: 8, life: R(0.5, 1), s: R(0.05, 0.1), grow: 0, c: [1, 0.7, 0.25], a: 1 }),
-      smoke: () => ({ v: R(0.05, 0.4), up: R(0.4, 1.1), g: -0.1, life: R(0.9, 2), s: R(0.2, 0.42), grow: 0.5, c: [0.16, 0.16, 0.18], a: 0.42 }),
+    const FIRE = [[0, 1, 0.95, 0.75], [0.14, 1, 0.74, 0.28], [0.34, 0.98, 0.4, 0.07], [0.58, 0.42, 0.13, 0.05], [0.8, 0.13, 0.11, 0.1], [1, 0.2, 0.19, 0.19]];
+    const JET = [[0, 1, 0.8, 0.45], [0.12, 0.95, 0.88, 0.8], [0.4, 0.82, 0.83, 0.85], [1, 0.74, 0.76, 0.79]];
+    // speed out, speed up, gravity, drag, life, size, growth (all at once at first, if fast), colour or ramp, opacity, glow
+    const KINDS = {
+      flash: () => ({ v: 0, up: 0, life: 0.15, s: 3.4, grow: -1.2, c: [1, 0.86, 0.55], a: 0.95, glow: 1, dot: 1 }),
+      fire: () => ({ v: R(0.4, 3.4), up: R(0.4, 3.2), g: -0.4, drag: 4.2, life: R(0.55, 1.15), s: R(0.3, 0.55), grow: R(0.6, 1.1), fast: 1, ramp: FIRE, a: 0.95, glow: 0.92, cool: 0.5 }),
+      ember: () => ({ v: R(1.2, 4.4), up: R(1.8, 5.2), g: 9, drag: 0.6, life: R(0.5, 1.1), s: R(0.05, 0.11), grow: -0.03, c: [1, 0.72, 0.3], a: 1, glow: 1, dot: 1 }),
+      chunk: () => ({ v: R(0.8, 2.6), up: R(2.4, 5), g: 9.5, life: 2, s: R(0.07, 0.15), grow: 0, c: [0.1, 0.1, 0.11], a: 1, wet: 1 }),
+      smoke: () => ({ v: R(0.1, 0.7), up: R(0.7, 1.9), g: 0, drag: 1.1, life: R(1.3, 2.6), s: R(0.35, 0.6), grow: R(1, 1.7), c: Array(3).fill(R(0.1, 0.34)), a: 0.55, rise: 1, wind: 1 }),
+      wisp: () => ({ v: 0.08, up: R(0.3, 0.6), g: 0, drag: 0.4, life: R(1.4, 2.4), s: R(0.16, 0.28), grow: 0.6, c: [0.24, 0.24, 0.25], a: 0.3, rise: 1, wind: 1, slow: 1 }),
+      jet: () => ({ v: R(0.02, 0.5), up: R(2.4, 6.6), g: 9.5, life: 1.6, s: R(0.16, 0.34), grow: 0.42, c: Math.random() < 0.35 ? [0.62, 0.82, 0.88] : [0.92, 0.97, 0.99], a: 0.5 }),
+      spray: () => ({ v: R(1, 2.7), up: R(1.6, 4), g: 9.5, life: 1.2, s: R(0.07, 0.17), grow: 0.12, c: [0.94, 0.98, 1], a: 0.85 }),
+      mist: () => ({ v: R(0.2, 0.9), up: R(0.2, 0.9), g: 0, drag: 1.6, life: R(0.8, 1.7), s: R(0.4, 0.7), grow: 1, c: [0.9, 0.95, 0.97], a: 0.24, rise: 1, wind: 1 }),
+      foam: () => ({ v: R(0.05, 0.4), up: 0, g: 0, drag: 1, life: R(0.6, 1.3), s: R(0.14, 0.3), grow: 0.4, c: [0.92, 0.98, 1], a: 0.5 }),
+      froth: () => ({ v: R(0.1, 1.9), up: 0, g: 0, drag: 2.6, life: R(1.2, 2.8), s: R(0.16, 0.34), grow: 0.42, c: [0.86, 0.95, 0.97], a: 0.34 }),
+      plop: () => ({ v: R(0.05, 0.3), up: R(0, 0.7), g: 3, life: R(0.3, 0.6), s: R(0.05, 0.1), grow: 0.14, c: [0.9, 0.97, 1], a: 0.7 }),
       bubble: () => ({ v: R(0.05, 0.4), up: R(0.1, 0.6), g: 1, life: R(0.4, 0.9), s: R(0.1, 0.24), grow: 0.2, c: [0.85, 0.96, 1], a: 0.7 }),
-      trail: () => ({ v: 0.03, up: 0.05, g: 0, life: R(0.2, 0.42), s: R(0.07, 0.13), grow: 0.25, c: [0.95, 0.95, 0.95], a: 0.4 }),
+      flame: () => ({ v: R(0, 0.12), up: 0, g: 0, life: R(0.07, 0.13), s: R(0.2, 0.32), grow: -0.1, c: [1, 0.7, 0.3], a: 1, glow: 1, dot: 1 }),
+      trail: () => ({ v: R(0, 0.09), up: R(0, 0.1), g: 0, life: R(0.6, 1.2), s: R(0.15, 0.22), grow: 0.5, ramp: JET, a: 0.42, wind: 1 }),
+      blast: () => ({ v: R(0.4, 2.6), up: R(0, 0.5), g: -0.1, drag: 2.4, life: R(0.9, 1.9), s: R(0.3, 0.55), grow: R(0.8, 1.5), ramp: JET, a: 0.6, wind: 1 }),
     };
-    function puff(x, y, z, count, kind) {
+    function puff(x, y, z, count, kind, size = 1) {
       if (still()) return;
       for (let k = 0; k < (low ? Math.ceil(count / 2) : count) && P.length < PMAX; k++) {
         const o = KINDS[kind](), a = Math.random() * 6.283;
-        P.push({ x, y, z, vx: Math.cos(a) * o.v, vy: o.up, vz: Math.sin(a) * o.v, t: 0, ...o });
+        P.push({ x, y, z, vx: Math.cos(a) * o.v, vy: o.up, vz: Math.sin(a) * o.v, t: 0, turn: Math.random() * 6.283, spin: R(-0.7, 0.7), tile: o.dot ? 3 : Math.floor(Math.random() * 3), g: 0, ...o, s: o.s * size, grow: o.grow * size });
       }
+    }
+    const tone = [0, 0, 0];
+    function ramp(r, u) {
+      let k = 1; while (k < r.length - 1 && r[k][0] < u) k++;
+      const a = r[k - 1], b = r[k], t = Math.min(1, Math.max(0, (u - a[0]) / (b[0] - a[0])));
+      for (let j = 0; j < 3; j++) tone[j] = a[j + 1] + (b[j + 1] - a[j + 1]) * t;
+      return tone;
     }
     function drawParticles(dt) {
       for (let k = P.length - 1; k >= 0; k--) {
         const p = P[k]; p.t += dt;
-        if (p.t >= p.life || p.y < -0.05) { P[k] = P[P.length - 1]; P.pop(); continue; }
-        p.vy -= p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        if (p.t >= p.life || p.y < -0.05) { if (p.wet && p.y < 0) puff(p.x, 0.03, p.z, 2, 'plop'); P.splice(k, 1); continue; }   // in order: older smoke stays behind
+        const d = p.drag ? Math.exp(-p.drag * dt) : 1;
+        p.vx *= d; p.vz *= d; p.vy = p.vy * d - p.g * dt;
+        p.x += (p.vx + (p.wind ? 0.3 * Math.min(1, p.t) : 0)) * dt; p.y += p.vy * dt; p.z += (p.vz - (p.wind ? 0.12 * Math.min(1, p.t) : 0)) * dt; p.turn += p.spin * dt;
       }
       P.forEach((p, k) => {
-        const u = p.t / p.life;
-        pPos.set([p.x, p.y, p.z], k * 3); pCol.set([...p.c, p.a * (1 - u * u)], k * 4); pSize[k] = Math.max(0.01, p.s + p.grow * u);
+        const u = p.t / p.life, c = p.ramp ? ramp(p.ramp, u) : p.c, fade = (p.rise ? Math.min(1, u * 5) : 1) * (1 - u * u);
+        pPos[k * 3] = p.x; pPos[k * 3 + 1] = p.y; pPos[k * 3 + 2] = p.z;
+        pCol[k * 4] = c[0]; pCol[k * 4 + 1] = c[1]; pCol[k * 4 + 2] = c[2]; pCol[k * 4 + 3] = p.a * fade;
+        pForm[k * 4] = Math.max(0.01, p.s + p.grow * (p.fast ? 1 - (1 - u) ** 3 : u)); pForm[k * 4 + 1] = p.turn; pForm[k * 4 + 2] = p.tile;
+        pForm[k * 4 + 3] = (p.glow || 0) * (p.cool ? Math.max(0, 1 - u / p.cool) : 1);
       });
       pGeo.setDrawRange(0, P.length);
-      for (const a of ['position', 'tone', 'size']) pGeo.attributes[a].needsUpdate = true;
+      for (const a of ['position', 'tone', 'form']) pGeo.attributes[a].needsUpdate = true;
     }
 
     // ---------- things in flight. Each: { t, secs, tick(u, dt), end() }, removed when done
     let flights = [], fire = [];
     const fly = (secs, tick, end, delay = 0) => { flights.push({ t: -delay, secs, tick, end }); };
-    const shellGeo = keep(new T.SphereGeometry(0.15, 14, 10)), shellMat = keep(new T.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.35, metalness: 0.7 }));
+    const shellMat = keep(new T.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.35, metalness: 0.7 }));
     const add = (m) => { scene.add(m); return m; };
-    // a shell from somewhere believable: a ship of the firing fleet when we may see it, else over the rival's horizon
-    function muzzle(side) {
-      if (side === 'enemy') { const guns = [...fleet.values()].filter((f) => f.side === 'mine' && !f.sunk && !f.sinking); if (guns.length) { const g = guns[Math.floor(Math.random() * guns.length)]; return [g.x, 0.4, g.z]; } }
-      return [X(side === 'enemy' ? 'mine' : 'enemy', n / 2 - 0.5) + R(-2, 2), 0.6, -n * 0.75];
+    const blastLight = low ? null : add(new T.PointLight(0xffa050, 0, 9, 2));   // always there, dark between blasts: switching a light on would rebuild every shader
+
+    // the missile: nose along -x, like the ships' bows
+    const missileGeo = (() => {
+      const k = kit(T), along = [0, 0, Math.PI / 2];
+      k.cyl(-0.16, 0, 0, 0.07, 0.32, 0xe8ecef, { rot: along, seg: 14 }); k.cyl(0.17, 0, 0, 0.07, 0.34, 0xe8ecef, { rot: along, seg: 14 });
+      k.cyl(-0.42, 0, 0, 0.07, 0.2, 0xc43a30, { rot: along, seg: 14, top: 0.008 }); k.cyl(-0.2, 0, 0, 0.0715, 0.05, 0x2a3037, { rot: along, seg: 14 }); k.cyl(0.36, 0, 0, 0.05, 0.06, 0x2a3037, { rot: along, seg: 12, top: 0.065 });
+      for (const [h, d] of [[0.34, 0.014], [0.014, 0.34]]) { k.box(0.27, 0, 0, 0.12, h, d, 0x59636d); k.box(-0.02, 0, 0, 0.07, h * (h > d ? 0.7 : 1), d * (d > h ? 0.7 : 1), 0x59636d); }
+      return k.build().map(keep);
+    })();
+    const missileMat = keep(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.1 })); missileMat.color.setScalar(1.7);   // it must read from its shaded side too
+    const NOSE = new T.Vector3(-1, 0, 0), DIR = new T.Vector3();
+    // a missile along a path: at(u) gives its place; it leaves flame and smoke behind it however few frames there are
+    function missile(secs, delay, at, { scale = 1, gap = 0.2, puffs = 1, end } = {}) {
+      const g = new T.Group(); g.scale.setScalar(scale); g.visible = false;
+      for (const q of missileGeo) { const m = new T.Mesh(q, missileMat); m.castShadow = !low; g.add(m); }
+      let was = null, left = 0;
+      fly(secs, (u) => {
+        const p = at(u); g.visible = true;
+        const to = at(Math.min(1, u + 0.02)), from = at(Math.max(0, u - 0.001)); DIR.set(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        if (DIR.lengthSq() > 1e-8) g.quaternion.setFromUnitVectors(NOSE, DIR.normalize());
+        g.position.set(...p);
+        const tail = [p[0] - DIR.x * 0.42 * scale, p[1] - DIR.y * 0.42 * scale, p[2] - DIR.z * 0.42 * scale];
+        if (was) {
+          const len = Math.hypot(tail[0] - was[0], tail[1] - was[1], tail[2] - was[2]); left += len;
+          const step = gap * (low ? 1.7 : 1), k = Math.min(16, Math.floor(left / step));
+          for (let j = 0; j < k; j++) { const v = Math.min(1, (j + 0.5) / k); puff(was[0] + (tail[0] - was[0]) * v, was[1] + (tail[1] - was[1]) * v, was[2] + (tail[2] - was[2]) * v, 1, 'trail', puffs); }
+          if (k) left -= k * step;
+        }
+        puff(...tail, 2, 'flame', puffs * puffs);
+        was = tail;
+      }, () => { scene.remove(g); end?.(); }, delay);
+      add(g);
     }
-    function shell(from, x, z, secs, delay) {
-      const m = new T.Mesh(shellGeo, shellMat); m.visible = false; m.castShadow = !low;
-      const high = 2.2 + Math.hypot(x - from[0], z - from[2]) * 0.18;
-      let started = false;
-      fly(secs - delay, (u) => {
-        if (!started) { started = true; m.visible = true; puff(from[0], from[1], from[2], 8, 'fire'); puff(from[0], from[1], from[2], 5, 'smoke'); }
-        m.position.set(from[0] + (x - from[0]) * u, from[1] * (1 - u) + 4 * high * u * (1 - u), from[2] + (z - from[2]) * u);
-        puff(m.position.x, m.position.y, m.position.z, 1, 'trail');
-      }, () => scene.remove(m), delay);
-      add(m);
+    // the way in: from beyond the edge of the picture on the firing side, high up, diving on the square
+    function strikeFrom(side, x, z, secs, delay) {
+      const s = side === 'enemy' ? 1 : -1, x0 = both ? s * (n + GAP + 5) : originX(side) + (s > 0 ? n + 5 : -5), z0 = z * 0.4 + (both ? -2 : n * 0.35), y0 = 7.5;
+      missile(secs - delay, delay, (u) => { const e = u * (0.6 + 0.4 * u); return [x0 + (x - x0) * e, 0.1 + y0 * (1 - e) ** 1.35, z0 + (z - z0) * e]; }, { scale: 1.25 });
+    }
+
+    // ---------- the launch camera: a small second picture of the missile leaving its ship. Ours goes up beside us; the
+    // rival's rises off a dark shape on the horizon, which says nothing about where or what the ship is.
+    const CX = 300, eye = new T.PerspectiveCamera(40, 0.8, 0.1, 400), frameEl = document.createElement('div');
+    frameEl.className = 'sb-cam'; frameEl.hidden = true; stage.append(frameEl);
+    let show = null, set = null;
+    function launchSet() {   // sea, sky and one ship, off to the side of the same scene so that it needs no lights of its own
+      const deep = new T.Mesh(keep(new T.PlaneGeometry(220, 130).rotateX(-Math.PI / 2)), water); deep.position.set(CX, 0, -50);
+      const cv = document.createElement('canvas'); cv.width = 8; cv.height = 128;
+      const g = cv.getContext('2d'), G = g.createLinearGradient(0, 128, 0, 0); G.addColorStop(0, '#cfe6fa'); G.addColorStop(0.35, '#9cc8f0'); G.addColorStop(1, '#3a8ae0'); g.fillStyle = G; g.fillRect(0, 0, 8, 128);
+      const air = new T.Mesh(keep(new T.PlaneGeometry(300, 90)), keep(new T.MeshBasicMaterial({ map: keep(new T.CanvasTexture(cv)) }))); air.position.set(CX, 44.5, -112);
+      const ship = new T.Group(), dark = keep(new T.MeshStandardMaterial({ vertexColors: true, color: 0x39444f, roughness: 1 }));
+      ship.add(new T.Mesh(), new T.Mesh()); ship.position.x = CX;
+      const all = new T.Group(); all.add(deep, air, ship); all.visible = false; scene.add(all);
+      return { all, ship, dark };
+    }
+    function launchCam(side, x, count, secs) {
+      set ||= launchSet();
+      const ours = side === 'enemy', W = stage.clientWidth, H = stage.clientHeight, w = Math.round(Math.min(230, Math.max(116, W * 0.33))), h = Math.round(Math.min(w * 1.25, H * 0.72));
+      const cx = originX(side) + n / 2, left = both ? ours ? W - w - 10 : 10 : x > cx ? 10 : W - w - 10;   // over the far side from the target
+      Object.assign(frameEl.style, { left: `${left}px`, top: '10px', width: `${w}px`, height: `${h}px` });
+      frameEl.dataset.side = side; frameEl.textContent = ours ? '🚀 Launch' : '⚠️ Incoming'; frameEl.hidden = false;
+      const mates = [...fleet.values()].filter((f) => f.side === 'mine' && !f.sunk && !f.sinking && f.size), f = ours && mates.length ? mates[Math.floor(Math.random() * mates.length)] : null;
+      const size = f ? f.size : 4;
+      const parts = f ? f.halves.map((m) => m.geometry) : model('Battleship', 4, 0x59636d);
+      set.ship.children.forEach((m, k) => { m.geometry = parts[k]; m.material = f ? hullMat : set.dark; });
+      const z0 = f ? 0 : -17, s = f ? 1 : 1.5, yaw = f ? -0.62 : 0.12;
+      set.ship.scale.set(s, s * 1.25, s * 1.28); set.ship.position.z = z0; set.ship.rotation.y = yaw; set.size = size;
+      eye.aspect = w / h; eye.updateProjectionMatrix();
+      show = { t: 0, secs: secs + 0.3, rect: [left, H - 10 - h, w, h], ours: !!f, kick: 0 };
+      for (let k = 0; k < count; k++) {
+        const off = (k - (count - 1) / 2) * 0.34, px = CX + off * Math.cos(yaw), pz = z0 - off * Math.sin(yaw), delay = 0.1 + k * 0.07;
+        fly(0.01, () => {}, () => { puff(px, 0.6, pz, 1, 'flash'); puff(px, 0.5, pz, f ? 15 : 9, 'blast'); if (!k) { water.ripple(px + 0.3, pz + 0.7, 0.8); if (show) show.kick = 1; } }, delay);
+        missile(secs - 0.1, delay, (u) => { const v = u * u; return [px - v * (f ? 0.5 : 1.6), 0.45 + v * (f ? 6.4 : 10), pz + v * (f ? 0.5 : 9)]; }, { gap: f ? 0.13 : 0.28, puffs: f ? 1.5 : 2.2, scale: f ? 1.15 : 1.7 });
+      }
+    }
+    function drawLaunch(dt) {
+      if (!show) return;
+      show.t += dt;
+      if (show.t >= show.secs) { show = null; frameEl.hidden = true; set.all.visible = false; return; }
+      const u = Math.min(1, show.t / show.secs), w = swell(CX, 0), j = (show.kick *= Math.exp(-dt * 5)) * 0.05;
+      set.all.visible = true; set.ship.position.y = w.h * 1.4; set.ship.rotation.x = w.gz * 0.5 + (show.ours ? -0.05 * show.kick : 0);
+      eye.position.set(CX + 0.9 + R(-j, j), 1.25 + w.h + R(-j, j), show.ours ? 7.6 : 5); eye.lookAt(CX - 0.1, (show.ours ? 1.7 : 2.3) + ease(u) * 1.1, show.ours ? 0 : -10);
+    }
+    function renderLaunch() {
+      if (!show || !renderer.renderPart) return;
+      const [x, y, w, h] = show.rect, U = water.uniforms, big = pMat.uniforms.uH.value, auto = renderer.shadowMap.autoUpdate, fine = U.uFine?.value.clone();
+      pMat.uniforms.uH.value = h * renderer.getPixelRatio() / (2 * Math.tan(eye.fov * Math.PI / 360));
+      U.uFog.value.set(30, 105); U.uFine?.value.set(8, 32); renderer.shadowMap.autoUpdate = false;
+      renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.setScissorTest(true);
+      renderer.renderPart(scene, eye);
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, stage.clientWidth, stage.clientHeight);
+      pMat.uniforms.uH.value = big; U.uFog.value.set(140, 520); if (fine) U.uFine.value.copy(fine); renderer.shadowMap.autoUpdate = auto;
+    }
+
+    // ---------- where it comes down
+    function splash(x, z, s = 1) {   // a tall column, a crown of spray round it, mist hanging after it
+      puff(x, 0.05, z, Math.round(30 * s), 'jet'); puff(x, 0.05, z, Math.round(26 * s), 'spray'); puff(x, 0.3, z, Math.round(7 * s), 'mist'); puff(x, 0.04, z, Math.round(16 * s), 'froth');
+      water.ripple(x, z, s);
+    }
+    function explode(x, z, s = 1) {   // flash, fireball rolling up into black smoke, sparks, wreckage falling in the water
+      puff(x, 0.5, z, 1, 'flash'); puff(x, 0.25, z, Math.round(26 * s), 'fire'); puff(x, 0.3, z, Math.round(18 * s), 'ember'); puff(x, 0.3, z, Math.round(9 * s), 'chunk');
+      puff(x, 0.1, z, Math.round(10 * s), 'spray'); puff(x, 0.04, z, Math.round(9 * s), 'froth'); water.ripple(x, z, 0.85 * s);
+      for (const [t, k] of [[0.1, 5], [0.28, 5], [0.5, 4]]) fly(0.01, () => {}, () => puff(x, 0.45, z, Math.round(k * s), 'smoke'), t);
+      if (blastLight) { blastLight.position.set(x, 1.1, z); blastLight.intensity = 9 * s; }
     }
     function plane(side, v, secs) {
       const g = new T.Group(), body = keep(new T.MeshStandardMaterial({ color: 0xe9eef2, roughness: 0.5 })), mark = keep(new T.MeshStandardMaterial({ color: state.colours[side === 'enemy' ? 'mine' : 'enemy'], roughness: 0.5 }));
@@ -394,16 +536,20 @@ const SeaBattle3D = (() => {
     function torpedo(side, cells, secs) {
       const pts = cells.map(([r, c]) => [X(side, c), Z(r)]), a = pts[0], b = pts[pts.length - 1], across = a[1] === b[1];
       const from = across ? [originX(side) - 1.2, a[1]] : [a[0], n / 2 + 1.2], to = across ? [b[0], b[1]] : [a[0], a[1]];
+      let next = 0.05;
       const m = new T.Mesh(keep(new T.CylinderGeometry(0.07, 0.07, 0.6, 10)), shellMat); m.rotation.z = across ? Math.PI / 2 : 0; m.rotation.x = across ? 0 : Math.PI / 2;
-      fly(secs, (u) => { const e = u * u * 0.35 + u * 0.65; m.position.set(from[0] + (to[0] - from[0]) * e, 0.0, from[1] + (to[1] - from[1]) * e); puff(m.position.x, 0.04, m.position.z, 2, 'foam'); }, () => scene.remove(m));
+      fly(secs, (u) => { const e = u * u * 0.35 + u * 0.65; m.position.set(from[0] + (to[0] - from[0]) * e, 0.0, from[1] + (to[1] - from[1]) * e); puff(m.position.x, 0.04, m.position.z, 2, 'foam'); if (u > next) { next += 0.25; water.ripple(m.position.x, m.position.z, 0.22); } }, () => scene.remove(m));
       add(m);
     }
     function launch(v, side, secs) {
       const cells = v.cells.map(([r, c]) => r * n + c);
       if (cells.length) { fire = [{ side, cells }]; paintTints(); }
       if (still()) return;
-      if (v.kind === 'shot') { const [x, z] = spot(side, cells[0]); shell(muzzle(side), x, z, secs, 0); }
-      else if (v.kind === 'broadside') { const m = muzzle(side); cells.forEach((i, k) => { const [x, z] = spot(side, i); shell([m[0] + (k - 1.5) * 0.25, m[1], m[2]], x, z, secs, k * 0.06); }); }
+      if ((v.kind === 'shot' || v.kind === 'broadside') && cells.length) {
+        const lead = Math.min(v.lead || 0, secs - 0.35), at = cells.map((i) => spot(side, i));
+        if (lead > 0.3) launchCam(side, at[0][0], cells.length, lead);
+        at.forEach(([x, z], k) => strikeFrom(side, x, z, secs, lead + k * 0.06));
+      }
       else if (v.kind === 'torpedo' && cells.length) torpedo(side, v.cells, secs);
       else if (v.kind === 'sonar') sweep(side, v.r, v.c, secs);
       else if (v.kind === 'scout') plane(side, v, secs);
@@ -413,11 +559,10 @@ const SeaBattle3D = (() => {
       fire = []; paintTints();
       for (const [r, c, res] of v.cells) {
         const x = X(side, c), z = Z(r);
-        if (res === 'miss') { puff(x, 0.05, z, 26, 'spray'); puff(x, 0.04, z, 9, 'foam'); }
-        else { puff(x, 0.25, z, 22, 'fire'); puff(x, 0.25, z, 14, 'ember'); puff(x, 0.3, z, 10, 'smoke'); GL3.shake(camera, res === 'sunk' ? 0.5 : 0.3); }
+        if (res === 'miss') splash(x, z); else { explode(x, z, res === 'sunk' ? 1.25 : 1); GL3.shake(camera, res === 'sunk' ? 0.55 : 0.36); }
       }
       if (v.sunk) for (const f of fleet.values()) if (f.side === side && f.sinking && f.sinking < 0.05)
-        for (let k = 0; k < f.size; k++) { const d = k - (f.size - 1) / 2; fly(0.01, () => {}, () => { const x = f.x + (f.yaw ? 0 : d), z = f.z + (f.yaw ? d : 0); puff(x, 0.25, z, 12, 'fire'); puff(x, 0.3, z, 7, 'smoke'); puff(x, 0.05, z, 6, 'spray'); }, 0.12 + 0.14 * k); }
+        for (let k = 0; k < f.size; k++) { const d = k - (f.size - 1) / 2; fly(0.01, () => {}, () => { const x = f.x + (f.yaw ? 0 : d), z = f.z + (f.yaw ? d : 0); explode(x, z, 0.6); }, 0.14 + 0.17 * k); }
       wake();
     }
 
@@ -506,13 +651,15 @@ const SeaBattle3D = (() => {
     function frame(now) {
       raf = requestAnimationFrame(frame);
       if (!state || !stage.clientWidth) return;
-      const busy = now < busyTill || flights.length || P.length || [...fleet.values()].some((f) => f.sinking), gap = busy ? 0 : still() ? 500 : low ? 66 : 32;
+      const busy = now < busyTill || flights.length || show || P.some((p) => !p.slow) || [...fleet.values()].some((f) => f.sinking), gap = busy ? 0 : still() ? 500 : low ? 66 : 32;
       if (now - last < gap - 4) return;
       const real = Math.min(0.3, (now - last) / 1000 || 0.016), dt = Math.min(0.05, real); last = now;   // the camera and shells keep to the clock on a slow device
       if (!still()) clock += dt;
       water.uniforms.uT.value = clock;
       for (const f of [...flights]) { f.t += real; if (f.t >= 0 && f.t < f.secs) f.tick(f.t / f.secs, dt); if (f.t >= f.secs) { flights.splice(flights.indexOf(f), 1); f.end?.(); } }
-      drawShips(dt); drawMarks(); drawParticles(dt);
+      if (shade?.visible && !renderer.shadowMap.enabled) { shade.visible = false; stg.key.castShadow = false; }   // GL3 dropped the shadows on a slow device: the last ones drawn would stay
+      if (blastLight) blastLight.intensity = blastLight.intensity < 0.02 ? 0 : blastLight.intensity * Math.exp(-dt * 9);
+      drawShips(dt); drawMarks(); drawLaunch(real); drawParticles(dt);
       for (const m of buoys) { const [x, z] = m.userData.at, w = swell(x, z); m.position.set(x, 0.12 + w.h, z); m.rotation.set(w.gz * 1.6, 0, -w.gx * 1.6); }
       tintMat.opacity = still() || !(aimCells.length || fire.length) ? 0.4 : 0.42 + 0.1 * Math.sin(now / 130);
       const want = views[both ? 'both' : focusOn];
@@ -524,6 +671,7 @@ const SeaBattle3D = (() => {
       }
       camera.position.set(cam.x, cam.y, cam.z); camera.lookAt(cam.tx, 0, cam.tz); GL3.tickShake(camera, dt);
       if (busy) renderer.render(scene, camera); else renderer.renderStill(scene, camera);
+      renderLaunch();
     }
 
     function sync(s) {
@@ -551,7 +699,7 @@ const SeaBattle3D = (() => {
       for (const m of tagTex.values()) { m.map.dispose(); m.dispose(); }
       scene.traverse((m) => { if (m.isInstancedMesh) m.dispose?.(); });
       for (const x of trash) x.dispose();
-      stg.dispose(); renderer.dispose(); canvas.remove();
+      stg.dispose(); renderer.dispose(); canvas.remove(); frameEl.remove();
     }
     // where a square is on the page (the browser tests tap there)
     function point(side, i) {
@@ -560,7 +708,7 @@ const SeaBattle3D = (() => {
       return { x: b.left + (V1.x + 1) / 2 * b.width, y: b.top + (1 - V1.y) / 2 * b.height };
     }
     raf = requestAnimationFrame(frame);
-    return { sync, aim, launch, impact, focus, resize, dispose, point, wide: isWide, canvas, get fleet() { return fleet; }, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures, low, both, focusOn, settled: ['x', 'y', 'z', 'tz'].every((a) => Math.abs((views[both ? 'both' : focusOn]?.[a] ?? 1e9) - cam[a]) < 0.05) }) };
+    return { sync, aim, launch, impact, focus, resize, dispose, point, wide: isWide, canvas, get fleet() { return fleet; }, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures, low, both, focusOn, launching: !!show, parts: P.length, settled: ['x', 'y', 'z', 'tz'].every((a) => Math.abs((views[both ? 'both' : focusOn]?.[a] ?? 1e9) - cam[a]) < 0.05) }) };
   }
 
   return { create };

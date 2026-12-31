@@ -66,8 +66,13 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
       await p.click('#sbShoot');
       await until(p, (n) => S.sea.myShots.length > n, s.shots);
       check('phone: the result is held until the shell lands', await p.evaluate((k) => UI.seabattle.debug.busy() && document.querySelectorAll('#sbEnemy .sea-cell')[k].dataset.result === 'untried', i));
+      check('phone: the launch is shown in a corner, clear of the square aimed at', await p.evaluate((k) => { const f = document.querySelector('.sb-cam'), b = f.getBoundingClientRect(), t = UI.seabattle.debug.point('enemy', k); return !f.hidden && UI.seabattle.debug.gl.info().launching && !(t.x > b.left && t.x < b.right && t.y > b.top && t.y < b.bottom); }, i));
+      await shot(p, 'phone-launch');
       await until(p, (k) => document.querySelectorAll('#sbEnemy .sea-cell')[k].dataset.result !== 'untried', i);
       check('phone: then it shows', true);
+      await shot(p, 'phone-landed');
+      await until(p, () => document.querySelector('.sb-cam').hidden);
+      check('phone: and the launch picture goes', true);
       // incoming fire swings the camera to my sea, and the last-shot outline stays on the right one
       if (!(await state(p)).over) {
         await myTurn(p);
@@ -178,10 +183,16 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
       const p = await open();
       await solo(p); await in3d(p); await p.click('#sbReady'); await myTurn(p);
       await p.evaluate(() => act('fire', { r: 4, c: 4 }));
-      await myTurn(p);
-      p.on('dialog', (d) => d.accept().catch(() => {}));
-      await p.reload(); await in3d(p); await sleep(600);
-      check('rejoin: earlier shots are there and are not played again', await p.evaluate(() => document.querySelectorAll('#sbEnemy .sea-cell')[44].dataset.result !== 'untried' && !(UI.seabattle.debug.busy() && S.turn === S.me.id)));
+      await until(p, () => S.sea.myShots.length > 0);
+      for (const when of ['with a missile in the air', 'on my turn']) {
+        if (when === 'on my turn') await myTurn(p);
+        const top = await p.evaluate(() => S.sea.volleys.at(-1).n);
+        if (when !== 'on my turn') p.on('dialog', (d) => d.accept().catch(() => {}));
+        await p.reload(); await in3d(p);
+        const after = await p.evaluate(() => ({ shot: document.querySelectorAll('#sbEnemy .sea-cell')[44].dataset.result, coming: UI.seabattle.debug.coming(), all: S.sea.volleys.map((v) => v.n) }));
+        check(`rejoin ${when}: earlier shots are there, and only new ones play`, after.shot !== 'untried' && after.coming.every((n) => n > top), { top, ...after });
+        if (process.env.VERBOSE) console.log('     ', top, JSON.stringify(after));
+      }
       await done(p, 'rejoin');
     },
     async watch() {   // two people and a spectator, on the big sea
