@@ -88,7 +88,7 @@ UI.bloom = (() => {
   const colorOf = (i) => player(i)?.color ?? '#a79fbd';
   const landColor = (i) => (V().mode === 'teams' ? TEAMS[V().side[i]][0] : colorOf(i));
   const kindOf = (i) => Math.max(0, COLORS.indexOf(landColor(i)));   // which flowers seat i grows: one silhouette per colour
-  const sideTotal = (s) => count.reduce((n, c, i) => n + (V().side[i] === s ? c : 0), 0);
+  const sideTotal = (s) => (net?.c ?? count).reduce((n, c, i) => n + (V().side[i] === s ? c : 0), 0);
   const share = (s) => sideTotal(s) / G.n;
   const sides = () => [...new Set(V().side.filter((_, i) => net.k[i]?.[6] !== GONE))];
   const sideName = (s) => (V().mode === 'teams' ? TEAMS[s][1] : nameOf(V().side.indexOf(s)));
@@ -96,6 +96,7 @@ UI.bloom = (() => {
   const foe = (i, j) => V().side[i] !== V().side[j];
   const ours = (t, i) => land[t] && V().side[land[t] - 1] === V().side[i];
   const perk = (kind, s) => wonders.some((w) => w[0] === kind && w[2] === s);
+  const tilesText = (n) => `${n} tile${n === 1 ? '' : 's'}`;
   const pct = (x) => `${Math.round(x * 100)}%`;
   const calm = () => !motionOK();
   const leader = () => { const all = sides().map((s) => [sideTotal(s), s]).sort((a, b) => b[0] - a[0]); return all.length > 1 && all[0][0] > all[1][0] ? all[0][1] : null; };
@@ -156,10 +157,10 @@ UI.bloom = (() => {
     const now = T(), m = me(), mineToo = m != null && a === m;
     if (kind === 'r') {
       seed(a, b, now);
-      if (mineToo) { if (ribbons[a].length % 2) pluck(); if (ribbons[a].length === 15) coach?.long(); }
-    } else if (kind === 'g') bloomed(a, b, c, d, undelta(e), now);
+      if (mineToo) { if (ribbons[a].length % 2) pluck(); if (ribbons[a].length === 15 && !net.k[a][9]) coach?.long(); }
+    } else if (kind === 'g') bloomed(a, b, c, d, undelta(e), now, from);
     else if (kind === 'z') unseed(a, undelta(b));
-    else if (kind === 'x') cut(a, b, c, now);
+    else if (kind === 'x') cut(a, b, c, now, d);
     else if (kind === 'd') {
       if (bots[a]) bots[a].dashAt = now;
       if (!mineToo) snd.dash(bots[a]?.p, 0.5);
@@ -208,7 +209,7 @@ UI.bloom = (() => {
   }
 
   // kind: 0 a loop, 1 a knot, 2 seed bomb, 3 rain, 4 bees, 5 a new home, 6 a cut ribbon
-  function bloomed(i, from, kind, stolen, tiles, now) {
+  function bloomed(i, from, kind, stolen, tiles, now, loop) {
     if (kind <= 1) unseed(i, ribbons[i]);
     if (!tiles.length) return;
     // the bloom runs outward from the robot as a wave; a big one a little faster per tile
@@ -220,21 +221,39 @@ UI.bloom = (() => {
     gl?.petals(tiles, landColor(i));
     const mid = unit(tiles.reduce((p, t) => mix(p, 1, G.pts[t], 1), [0, 0, 0]));
     if (kind <= 3) snd.bloom(n, mineToo, mid);
-    if (mineToo && kind <= 3 && n >= 3) {
-      pop(`+${big * 100 < 9.95 ? (big * 100).toFixed(1) : Math.round(big * 100)}%`, bots[i]?.p ?? mid, stolen > n / 3 ? 'gold' : 'good', big);
-      if (big > 0.05) { buzz(30); gl?.shake(Math.min(0.5, big * 3)); }
+    const [streak, record] = loop || [0, false];
+    const great = kind <= 1 && big >= 0.08;
+    if (kind <= 1 && (great || streak >= 2)) {
+      // Follow the same tile times as the expanding bloom, even across the horizon.
+      const stride = Math.max(1, Math.ceil(n / (great ? 90 : 24)));
+      for (let j = 0; j < n; j += stride) {
+        const t = tiles[j];
+        flowers.push({ t, at: born[t], gold: great || streak >= 3, size: great ? 1 : Math.min(0.85, streak * 0.26) });
+      }
+      if (mineToo) snd.flourish(streak, great);
+    }
+    if (mineToo && kind <= 1) {
+      const gains = '+' + tilesText(n) + (stolen ? ` · ${stolen} stolen` : '');
+      const praise = [great ? '🌍 Giant bloom' : '', record ? 'Personal best' : '', streak >= 3 ? `🌸 ×${streak} combo` : ''].filter(Boolean);
+      pop(gains, bots[i]?.p ?? mid, stolen || great ? 'gold' : 'good');
+      if (praise.length) say(praise.join(' · '), 1900);
+      if (big > 0.05) { buzz(30); if (!calm()) gl?.shake(Math.min(0.5, big * 3)); }
       coach?.looped();
+    } else if (mineToo && kind <= 3 && n >= 3) {
+      pop(`+${big * 100 < 9.95 ? (big * 100).toFixed(1) : Math.round(big * 100)}%`, bots[i]?.p ?? mid, stolen > n / 3 ? 'gold' : 'good', big);
+      if (stolen) say(`${tilesText(stolen)} stolen`, 1600);
     }
   }
 
   const HOW = [(who) => `✂️ ${who} cut your ribbon`, (who) => `🌺 ${who}'s bloom overgrew you`, () => '☄️ Struck from above', () => '🐞 A beetle chewed your ribbon'];
-  function cut(j, by, how, now) {
+  function cut(j, by, how, now, lost) {
     const tiles = ribbons[j], m = me(), at = bots[j]?.p;
     gl?.shreds(tiles, landColor(j)); gl?.puff(at, landColor(j), 14, 2.6);
     unseed(j, tiles);
     if (bots[j]) bots[j].cutAt = now;
     if (j === m) {
-      banner(HOW[how](by >= 0 ? nameOf(by) : ''), 2000, 'bad'); snd.lost(); buzz([60, 40, 90]); gl?.shake(0.6);
+      const n = lost ?? tiles.length;
+      banner(HOW[how](by >= 0 ? nameOf(by) : '') + (n ? ` · ${tilesText(n)} lost` : ''), 2000, 'bad'); snd.lost(); buzz([60, 40, 90]); gl?.shake(0.6);
     } else if (by === m) { pop('✂️ Snip!', bots[m]?.p ?? at, 'gold'); snd.snip(); buzz(40); coach?.snip(); } else if (tiles.length > 4) snd.snip(at);
   }
 
@@ -257,6 +276,15 @@ UI.bloom = (() => {
         for (let k = 0; k < notes; k++) bell(K, d, t + k * 0.055, hz(root + [0, 2, 4, 5, 7, 9][k]), 0.09 - k * 0.006, 0.22 + k * 0.03);
         K.burst(d, t, { type: 'lowpass', f: 900, f1: 380, q: 0.4, vol: Math.min(0.09, 0.03 + n * 0.0005), tau: 0.09 + Math.min(0.12, n * 0.0006), attack: 0.02 });
       }, own ? 1 : 0.32, own ? null : p),
+      flourish: (streak, great) => put((t, K, d) => {
+        const notes = great ? [5, 7, 9, 10, 12, 14] : [7, 9, 10, 12].slice(0, Math.min(4, streak));
+        notes.forEach((n, i) => bell(K, d, t + 0.32 + i * 0.07, hz(n), 0.065, 0.38));
+      }),
+      beat: (s) => put((t, K, d) => {
+        const beats = s > 12 ? 1 : s > 5 ? 2 : 4;
+        for (let i = 0; i < beats; i++) bell(K, d, t + i / beats, hz([0, 2, 4, 2][(20 - s + i) % 4]) / 2, 0.055, 0.16);
+        if (s <= 5) bell(K, d, t, hz(10 - s), 0.10, 0.23);
+      }),
       snip: (p) => put((t, K, d) => { for (const w of [0, 0.06]) K.burst(d, t + w, { type: 'highpass', f: 3200, q: 0.5, vol: 0.08, tau: 0.008 }); bell(K, d, t + 0.07, hz(9), 0.07, 0.12); }, p ? 0.4 : 1, p),
       lost: () => put((t, K, d) => { bell(K, d, t, hz(5), 0.1, 0.16); bell(K, d, t + 0.13, hz(3), 0.1, 0.18); bell(K, d, t + 0.28, hz(0), 0.11, 0.3); K.burst(d, t, { type: 'lowpass', f: 420, q: 0.5, vol: 0.16, tau: 0.06 }); }),
       back: () => put((t, K, d) => { bell(K, d, t, hz(2), 0.06, 0.12); bell(K, d, t + 0.09, hz(5), 0.07, 0.18); }),
@@ -391,7 +419,7 @@ UI.bloom = (() => {
     };
     stage.addEventListener('contextmenu', (e) => e.preventDefault());
     stage.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button') || !G) return;
+      if (e.target.closest('button, .bm-final') || !G) return;
       if (me() == null) { watch = { i: nextWatch(1), at: performance.now() }; return; }
       if (e.pointerType === 'mouse') { e.preventDefault(); if (e.button === 2) useItem(); else dash(); return; }
       if (drag) return;
@@ -517,7 +545,7 @@ UI.bloom = (() => {
     }
     stepBots(dt, now); stepCamera(dt, now);
     (gl || flat)?.draw(dt, now);
-    hud(now);
+    hud(now); drawHints();
   }
 
   // ------------------------------------------------------------ on top of the picture
@@ -536,7 +564,10 @@ UI.bloom = (() => {
     if (!at || !layer || layer.childElementCount > 8) return;
     const e = ctx.el('b', `bm-pop ${cls}${calm() ? ' still' : ''}`, text);
     e.style.left = `${at[0]}px`; e.style.top = `${at[1]}px`; e.style.fontSize = `${Math.round(20 + Math.min(20, size * 130))}px`;
-    layer.append(e); setTimeout(() => e.remove(), 1300);
+    layer.append(e);
+    const half = e.offsetWidth / 2 + 6;
+    e.style.left = clamp(at[0], half, layer.clientWidth - half) + 'px';
+    setTimeout(() => e.remove(), 1300);
   }
 
   // a few words for a first game: one thing at a time, and never again once you've done it
@@ -572,6 +603,7 @@ UI.bloom = (() => {
 
   function hud(now, force = false) {
     if (!G || !net) return;
+    if (me() == null || !live()) danger = homeTile = null;
     nameTags(now);
     if (now > bannerOff) { const b = $('bmBanner'); if (!b.hidden) b.hidden = true; }
     if (now > sayOff && !$('bmSay').hidden) $('bmSay').hidden = true;
@@ -585,8 +617,10 @@ UI.bloom = (() => {
     hudAt = now;
     const v = V();
     const clock = $('bmClock'), secs = Math.ceil(net.st === 'count' ? v.secs : left);
-    clock.textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+    clock.textContent = rush && net.st === 'play' && secs <= 5 ? `⏱ ${secs}`
+      : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
     clock.classList.toggle('low', net.st === 'play' && left < 20);
+    updateRush(now, left);
     const lead = leader(), my = m == null ? null : v.side[m];
     const pie = $('bmMine'), s = my ?? lead ?? 0;
     pie.textContent = `${v.mode === 'wild' ? '🌍 ' : lead === s ? '👑 ' : ''}${pct(share(s))}${v.goal ? ` of ${pct(v.goal)}` : ''}`;
@@ -625,22 +659,126 @@ UI.bloom = (() => {
     sideScores();
   }
 
+  let sunset = 0, lastBeat = 21, lastLead = null, nextLead = 0;
+  function updateRush(now, left) {
+    const gap = $('bmGap'), clock = $('bmClock'), active = rush && net.st === 'play';
+    gap.hidden = !active;
+    clock.classList.toggle('last', active && left <= 5);
+    if (!active) return;
+    sunset = smooth(1 - left / 20);
+    const rank = sides().sort((a, b) => sideTotal(b) - sideTotal(a));
+    const [first, second] = rank, my = V().side[me()];
+    if (second == null) { gap.hidden = true; return; }
+    const ahead = sideTotal(first) - sideTotal(second);
+    const behind = my == null ? 0 : sideTotal(first) - sideTotal(my);
+    const lead = ahead > 0 ? first : null;
+    gap.textContent = behind ? `${tilesText(behind)} behind ${sideName(first)}` : !ahead ? 'Tied for first'
+      : `${my == null ? sideName(first) + ' leads' : 'Leading'} by ${tilesText(ahead)}`;
+    if (!live()) return;
+    const secs = Math.ceil(left);
+    if (secs > 0 && secs < lastBeat) { lastBeat = secs; snd.beat(secs); }
+    if (lead != null && lead !== lastLead) {
+      if (lastLead != null && now >= nextLead && now >= bannerOff && left > 5) {
+        banner(`${sideName(lead)} takes the lead!`, 1100, 'lead');
+        nextLead = now + 3500;
+      }
+      lastLead = lead;
+    }
+  }
+
   // names ride above the robots; a rival who is after your ribbon turns red, and gets an arrow when they're off the screen
   let danger = null;
   function threat() {
     const m = me(), mineR = ribbons[m]; danger = null;
-    if (mineR.length < 3 || !live()) return;
+    homeTile = null;
+    if (!mineR.length || !mine || !live()) return;
+    let nearest = -Infinity;
+    for (let t = 0; t < G.n; t++) if (ours(t, m)) {
+      const score = dot(mine.p, G.pts[t]);
+      if (score > nearest) { nearest = score; homeTile = t; }
+    }
+    if (net.k[m][9] > 0) return;
     let best = 7 * G.w;
     const near = (p, h, who) => {
       for (const t of mineR) {
         const a = angle(p, G.pts[t]); if (a >= best) continue;
         const to = toward(p, G.pts[t]); if (to && h && dot(to, h) < 0.3 && a > 2 * G.w) continue;
-        best = a; danger = who;
+        best = a; danger = { ...who, tile: t };
       }
     };
     bots.forEach((b, i) => { if (b?.p && foe(i, m) && b.state !== OUT && b.state !== GONE) near(b.p, b.h, { i, p: b.p }); });
     for (const g of bugs.values()) near(g.p, g.h, { bug: true, p: g.p });
   }
+  // Project the same guidance and flower wave onto both views.
+  let flowers = [], homeTile = null;
+  function drawHints() {
+    const view = gl || flat, canvas = $('bmHints'), g = canvas.getContext('2d');
+    if (!view || !g) return;
+    const w = canvas.clientWidth, h = canvas.clientHeight, px = Math.min(devicePixelRatio, 2);
+    if (canvas.width !== Math.round(w * px) || canvas.height !== Math.round(h * px)) {
+      canvas.width = Math.round(w * px); canvas.height = Math.round(h * px);
+      g.setTransform(px, 0, 0, px, 0, 0);
+    }
+    g.clearRect(0, 0, w, h);
+    if (net.st !== 'play' || S.phase !== 'playing') return;
+    const now = T(), still = calm();
+    flowers = flowers.filter((f) => {
+      const age = (now - f.at) / 0.78;
+      if (age >= 1) return false;
+      if (age < 0) return true;
+      const [x, y, visible] = view.screen(G.pts[f.t], 0.48);
+      if (!visible) return true;
+      const size = f.size * (still ? 6 : 10 * smooth(age * 4));
+      g.save(); g.translate(x, y); g.globalAlpha = 1 - smooth((age - 0.4) / 0.6);
+      g.fillStyle = f.gold ? '#fff2ac' : '#fff7fb';
+      for (let j = 0; j < 5; j++) {
+        g.rotate(Math.PI * 0.4); g.beginPath(); g.ellipse(0, size * 0.6, size * 0.32, size * 0.55, 0, 0, 7); g.fill();
+      }
+      g.fillStyle = '#ff922b'; g.beginPath(); g.arc(0, 0, size * 0.4, 0, 7); g.fill(); g.restore();
+      return true;
+    });
+    for (const [i, ribbon] of ribbons.entries()) {
+      const thorn = net.k[i][9] > 0;
+      if (!thorn && (!danger || i !== me())) continue;
+      for (const t of ribbon) {
+        if (!thorn && t !== danger.tile && !G.ring[danger.tile].includes(t)) continue;
+        const [x, y, visible] = view.screen(G.pts[t], 0.23);
+        if (!visible || x < -60 || y < -60 || x > w + 60 || y > h + 60) continue;
+        const points = G.corners[t].map((c) => view.screen(c, 0.23));
+        g.beginPath();
+        for (const [a, b] of points) g.lineTo(a, b);
+        g.closePath();
+        g.lineWidth = 4; g.strokeStyle = thorn ? '#164725' : '#92143a'; g.stroke();
+        g.lineWidth = 2; g.strokeStyle = thorn ? '#bbf76a' : '#fff4dc'; g.stroke();
+        if (thorn) {
+          g.fillStyle = '#bdff68';
+          for (let j = 0; j < points.length; j += 2) {
+            const [a, b] = points[j];
+            g.beginPath(); g.ellipse(a, b, 5, 2.6, Math.atan2(b - y, a - x) + 0.8, 0, 7); g.fill();
+          }
+        } else {
+          g.fillStyle = '#ff184b88'; g.fill();
+          if (t === danger.tile) {
+            g.fillStyle = '#a30c32'; g.beginPath(); g.arc(x, y, 10, 0, 7); g.fill();
+            g.fillStyle = '#fff'; g.font = 'bold 16px system-ui'; g.textAlign = 'center'; g.fillText('!', x, y + 6);
+          }
+        }
+      }
+    }
+    if (mine && homeTile != null && ribbons[me()]?.length) {
+      const dir = toward(mine.p, G.pts[homeTile]);
+      if (!dir) return;
+      const [x, y, visible] = view.screen(mine.p, 0.45);
+      if (!visible) return;
+      const [tx, ty] = view.screen(along(mine.p, dir, G.w), 0.45);
+      const a = Math.atan2(ty - y, tx - x), dist = clamp(Math.hypot(tx - x, ty - y) * 1.35, 40, 70);
+      g.save(); g.translate(x + dist * Math.cos(a), y + dist * Math.sin(a));
+      g.fillStyle = '#102634df'; g.strokeStyle = '#c5ffaf'; g.lineWidth = 1.6;
+      g.rotate(a); g.beginPath(); g.arc(0, 0, 11, 0.65, Math.PI * 2 - 0.65); g.lineTo(18, 0); g.closePath(); g.fill(); g.stroke();
+      g.rotate(-a); g.fillStyle = '#c5ffaf'; g.beginPath(); g.moveTo(-6, 0); g.lineTo(0, -6); g.lineTo(6, 0); g.lineTo(4, 0); g.lineTo(4, 5); g.lineTo(-4, 5); g.lineTo(-4, 0); g.fill(); g.restore();
+    }
+  }
+
   function nameTags(now) {
     const layer = $('bmNames'), view = gl || flat;
     if (!layer || !view) return;
@@ -690,6 +828,7 @@ UI.bloom = (() => {
     }
     g.globalAlpha = 1;
     const dotAt = (p, color, s, edge) => { const [x, y] = at(p); g.beginPath(); g.arc(x, y, s * px, 0, 7); g.fillStyle = color; g.fill(); if (edge) { g.strokeStyle = edge; g.lineWidth = 1.2 * px; g.stroke(); } };
+    if (danger) dotAt(G.pts[danger.tile], '#ff385d', 3, '#fff');
     for (const [, t] of net.pods || []) dotAt(G.pts[t], '#fff', 1.8);
     for (const [, t, side] of wonders) dotAt(G.pts[t], side < 0 ? '#cfc8da' : V().mode === 'wild' ? '#8ce99a' : sideColor(side), 2.8, '#fff');
     for (const f of falling) dotAt(G.pts[f.t], '#ff5a3c', 3 + Math.sin(performance.now() / 90));
@@ -703,10 +842,44 @@ UI.bloom = (() => {
   }
 
   // the last word: the shares count up while the planet turns
+  const AWARDS = {
+    best: ['🌍 World Gardener', 'tile'], cuts: ['✂️ Ribbon Reaper', 'cut'],
+    stolen: ['🦝 Garden Thief', 'tile'], best_streak: ['🛡️ Untouchable', 'loop'],
+    bugs: ['🐞 Bug Catcher', 'beetle'],
+  };
+
+  // Shared by the turning planet and the room's results card, beside Rematch.
+  function gardenResults(stats = true) {
+    const v = V(), box = ctx.el('section', 'bm-awards');
+    if (Object.keys(v.awards || {}).length) {
+      box.append(ctx.el('h3', '', 'Garden Awards'));
+      for (const [key, [label, unit]] of Object.entries(AWARDS)) {
+        if (!v.awards[key]) continue;
+        const [n, seats] = v.awards[key], row = ctx.el('div', 'bm-prize');
+        row.append(ctx.el('b', '', label), ctx.el('span', '', `${seats.map(nameOf).join(', ')} · ${n} ${unit}${n === 1 ? '' : 's'}`));
+        box.append(row);
+      }
+    }
+    if (stats) {
+      const details = ctx.el('details');
+      details.append(ctx.el('summary', '', 'Player stats'));
+      v.stats.forEach(([cuts, lost, best, stolen, longest, loops, bugs, , streak], i) => {
+        if (v.k[i][6] === GONE) return;
+        const line = ctx.el('div', 'bm-stat');
+        const score = v.mode === 'wild' ? `${bugs} beetles` : `${cuts} cuts · ${stolen} stolen`;
+        line.append(ctx.el('b', '', `${nameOf(i)} · ${tilesText(v.c[i])}`),
+          `${loops} loops · best ${tilesText(best)} · streak ${streak || 0} · ${score} · ${lost} lost · longest ribbon ${longest}`);
+        details.append(line);
+      });
+      box.append(details);
+    }
+    return box;
+  }
+
   function showFinale(now) {
     const box = $('bmFinal'), v = V();
     if (!finale) {
-      const wild = v.mode === 'wild', list = wild ? v.seats.map((_, i) => [count[i], i]) : sides().map((s) => [sideTotal(s), s]);
+      const wild = v.mode === 'wild', list = wild ? v.seats.map((_, i) => [net.c[i], i]) : sides().map((s) => [sideTotal(s), s]);
       list.sort((a, b) => b[0] - a[0]);
       box.textContent = ''; box.hidden = false; $('bmStage').classList.add('done');
       if (wild) box.append(ctx.el('b', 'bm-goal', `🌍 ${pct(share(0))} in bloom`));
@@ -717,9 +890,20 @@ UI.bloom = (() => {
         fill.style.background = wild ? colorOf(s) : sideColor(s); track.append(fill); row.append(name, track, num); box.append(row);
         return { row, fill, num, share: n / G.n, s };
       });
-      finale = { at: now, rows, done: S.phase === 'over', wild };
+      const reveal = ctx.el('div', 'bm-reveal');
+      if (!wild && list.length > 1) {
+        const gap = list[0][0] - list[1][0];
+        reveal.append(ctx.el('div', 'bm-margin', gap ? `Won by ${tilesText(gap)}` : 'Tied for first'));
+      }
+      reveal.hidden = true; box.append(reveal);
+      finale = { at: now, rows, reveal, done: S.phase === 'over' || calm(), wild };
     }
     const k = finale.done ? 1 : smooth((now - finale.at - 700) / 2600), top = Math.max(0.01, ...finale.rows.map((r) => r.share));
+    if (k === 1 && v.awards && !finale.awards) {
+      finale.awards = gardenResults(false);
+      finale.reveal.append(finale.awards);
+      finale.reveal.hidden = false;
+    }
     if (finale.k === k) return;
     finale.k = k;
     for (const r of finale.rows) { r.num.textContent = `${(r.share * k * 100).toFixed(k === 1 ? 0 : 1)}%`; r.fill.style.width = `${r.share * k / top * 100}%`; }
@@ -727,7 +911,7 @@ UI.bloom = (() => {
       finale.rung = true;
       const lead = leader();
       if (!finale.wild && lead != null) finale.rows.find((r) => r.s === lead)?.row.classList.add('won');
-      if (!finale.done) { snd.win(); if (me() != null && (finale.wild ? V().ok : lead === v.side[me()])) ctx.confetti(); }
+      if (S.phase !== 'over') { snd.win(); if (me() != null && (finale.wild ? V().ok : lead === v.side[me()])) ctx.confetti(); }
     }
   }
 
@@ -759,11 +943,14 @@ UI.bloom = (() => {
     S = ctx = net = G = gl = flat = mine = cam = steer = sentD = mouse = drag = coach = finale = watch = danger = null;
     seq = -1; bots = []; labels = []; falling = []; wonders = []; ribbons = []; rows = []; bugs = new Map(); keys = new Set();
     held = rush = false; hudAt = radarAt = bannerOff = sayOff = askedAt = lastCount = dragEnd = adopted = 0; note = 2;
+    lastBeat = 21; sunset = nextLead = 0; lastLead = homeTile = null; flowers = [];
     t0 = last = performance.now();
     main.innerHTML = `<div class="bm"><div class="bm-stage" id="bmStage">
+      <canvas id="bmHints" aria-hidden="true"></canvas>
       <div class="bm-names" id="bmNames"></div><div class="bm-names" id="bmPops"></div>
       <div class="bm-top"><canvas class="bm-radar" id="bmRadar" aria-label="The whole planet"></canvas>
         <div class="bm-info"><div class="bm-bar" id="bmBar"></div><div class="bm-line"><b id="bmMine"></b><b id="bmClock"></b><span class="bm-won" id="bmWon"></span></div>
+          <div class="bm-buff" id="bmGap" hidden></div>
           <div class="bm-buff" id="bmBuff" hidden></div></div></div>
       <svg class="bm-arrow" id="bmArrow" viewBox="-16 -16 32 32" hidden aria-hidden="true"><path d="M13 0 L-7 -11 L-3 0 L-7 11 Z" fill="currentColor" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>
       <div class="bm-banner" id="bmBanner" hidden></div>
@@ -821,6 +1008,7 @@ UI.bloom = (() => {
       key: { color: 0xfff0d8, i: 1.02, pos: [0, 40, 0], area: 10.5, near: 4, far: 52, map: 1024 },
       env: { walls: 0x6d6788, lamp: 0xffffff, glow: 1.5, accent: 0x9aa4ff, floor: 0x4b4468 },
     });
+    const daylight = st.key.color.clone(), gold = C('#ffba75'), dayAir = C('#8fb4ff'), duskAir = C('#ff9954');
     const N = V().seats.length, tints = Array.from({ length: N }, (_, i) => C(landColor(i)));
 
     // ---- pieces
@@ -1310,6 +1498,8 @@ UI.bloom = (() => {
       const [x, y, z] = [0, 1, 2].map((n) => cam.p[n] * 0.78 + cam.u[n] * 0.3 - rt[n] * 0.55);
       st.key.target.position.set(cam.p[0] * R, cam.p[1] * R, cam.p[2] * R);
       st.key.position.set(x * 26, y * 26, z * 26).add(st.key.target.position);
+      st.key.color.copy(daylight).lerp(gold, sunset);
+      U.uAir.value.copy(dayAir).lerp(duskAir, sunset).multiplyScalar(0.2);
       st.hemi.position.set(...cam.p);
       GL3.tickShake(camera, dt);
       camera.updateMatrixWorld();
@@ -1390,6 +1580,10 @@ UI.bloom = (() => {
         if (rib[t]) { g.globalAlpha = 0.9; g.fillStyle = '#fff'; g.beginPath(); g.arc(x0, y0, R * G.w * 0.16, 0, 7); g.fill(); }
         const flash = now - born[t]; if (o && flash > 0 && flash < 0.35) { g.globalAlpha = 0.7 * (1 - flash / 0.35); g.fillStyle = '#fff'; g.fill(); }
       }
+      if (sunset) {
+        g.globalAlpha = sunset * 0.23; g.fillStyle = '#ffae52';
+        g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
+      }
       g.globalAlpha = 1; g.textAlign = 'center'; g.textBaseline = 'middle';
       const size = R * G.w, icon = (text, p, s) => { if (dot(p, cam.p) < 0.08) return; const [x, y] = place(p); g.font = `${Math.round(size * s)}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`; g.fillText(text, x, y); };
       for (const [kind, t, side] of wonders) {
@@ -1416,7 +1610,7 @@ UI.bloom = (() => {
 
   const turnText = (s) => (s.phase !== 'playing' || !s.bloom ? null : s.bloom.mode === 'wild' ? `🐞 Bloom ${pct(s.bloom.goal)}` : '🌍 Bloom!');
   const myMove = (s) => s.phase === 'playing' && s.bloom?.me != null;
-  return { mount, unmount, render, fast, turnText, myMove, focus: true, keepTip: true, ownTimer: () => true, globe,
-    _test: { gl: () => gl, flat: () => flat, cam: () => cam, mine: () => mine, net: () => net, bots: () => bots, seq: () => seq, adopted: () => adopted,
+  return { mount, unmount, render, fast, gardenResults, turnText, myMove, focus: true, keepTip: true, ownTimer: () => true, globe,
+    _test: { hints: () => ({ danger, homeTile, flowers: flowers.length }), gl: () => gl, flat: () => flat, cam: () => cam, mine: () => mine, net: () => net, bots: () => bots, seq: () => seq, adopted: () => adopted,
       ground: () => ({ land, rib, ribbons, count, G }), matches: () => matches(V()), steer: point, snd } };
 })();

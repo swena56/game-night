@@ -235,6 +235,8 @@ def deltas(tiles):
 class Runner:
     """One garden robot."""
 
+    streak = best_streak = 0   # also the defaults for matches saved before streaks
+
     def __init__(self):
         self.p, self.h, self.d = (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (1.0, 0.0, 0.0)   # place, heading, wanted heading
         self.tile = 0
@@ -273,14 +275,15 @@ class Bloom(Game):
     max_players = 6
     solo_bots = 3
     replayable = False
-    tip_lines = 2
+    tip_lines = 1  # the in-game coach walks through the first loop
     howto = [
         "Drag anywhere to steer your garden robot (or the mouse, or WASD / arrows). It never stops, and off your own land it leaves a ribbon.",
         "Close a loop, back at your land or across your own ribbon, and everything inside blooms in your colour, rivals' land too. A loop takes the smaller side of the planet: right round the world is worth half of it.",
-        "Drive across a rival's ribbon to cut it: its seeds bloom for you and they start again from home. Guard your own until it's closed. Robots that collide just bounce.",
+        "Drive across a rival's ribbon to cut it: its seeds bloom for you and they start again from home. The house points home. A red ! marks a threatened ribbon and leaves show protection. Robots that collide just bounce.",
         "💨 Dash (Space) sprints for half a second. Pick up or loop a seed pod for an item, and use it with its button (or E): 🌼 blooms a patch round you, 🛡 thorns protect your ribbon, 🍃 is a tailwind, 🌧 makes your land grow.",
         "Wonders help whoever owns the ground under them: 🌬 windmill (faster), 🐝 beehive (land grows by itself), ⛲ spring (quicker dashes), 🌋 volcano (burns the leading rival's land).",
-        "☄️ Meteors hit the leader's land, and everyone speeds up for the last 20 seconds. The biggest share of the planet wins.",
+        "☄️ Meteors hit the leader's land. Spring Rush speeds everyone up for the last 20 seconds and shows the gap in tiles. The biggest share of the planet wins.",
+        "🌸 Close three loops without a cut to start a combo. Garden Awards celebrate your best plays. Neither changes your score.",
         "🐞 Together: bloom the planet up to the mark on the bar (65, 75 or 85% of it) before time runs out; the planet and the clock fit your group. Beetles cut ribbons too; close a loop round one to catch it for extra time.",
     ]
     badges = {**Game.badges,
@@ -686,9 +689,12 @@ class Bloom(Game):
         self.unseed(i, r.ribbon)
         r.ribbon = []
         r.loops += 1
+        r.streak += 1
+        r.best_streak = max(r.best_streak, r.streak)
+        record = len(tiles) > r.best
         r.best = max(r.best, len(tiles))
         self.brain[i].mode = None
-        self.grow(i, tiles, now, 1 if knot else 0)
+        self.grow(i, tiles, now, 1 if knot else 0, [r.streak, record])
         n = len(tiles) / globe(self.f).n
         if n >= 0.25:
             self.award(self.seats[i], "world")
@@ -702,7 +708,7 @@ class Bloom(Game):
                 self.pick(i, pod, now)
         return True
 
-    def grow(self, i, tiles, now, kind):
+    def grow(self, i, tiles, now, kind, loop=None):
         """These tiles bloom for seat i. Rivals' ribbons among them are overgrown, beetles are caught.
         kind: 0 a loop, 1 a knot, 2 seed bomb, 3 rain, 4 bees, 5 a new home, 6 a cut ribbon."""
         side, got, stolen, hit = self.side[i], [], 0, []
@@ -719,7 +725,7 @@ class Bloom(Game):
             got.append(x)
         self.count[i] += len(got)
         self.run[i].stolen += stolen
-        self.event("g", i, self.run[i].tile, kind, stolen, deltas(got))
+        self.event("g", i, self.run[i].tile, kind, stolen, deltas(got), loop)
         for j in hit:
             self.cut(j, now, by=i, how=1)
         fresh = set(got)
@@ -754,7 +760,8 @@ class Bloom(Game):
         self.unseed(j, tiles)
         self.brain[j].mode = None
         v.lost += 1
-        self.event("x", j, -1 if by is None else by, how)
+        v.streak = 0
+        self.event("x", j, -1 if by is None else by, how, len(tiles))
         if by is not None:
             self.run[by].cuts += 1
             if self.run[by].cuts == 4:
@@ -1199,6 +1206,10 @@ class Bloom(Game):
         team = [i for i in here if self.side[i] == top]
         if len(rank) > 1 and self.total(rank[1]) == self.total(top):
             return r.finish(None, f"🤝 A tie: {self.side_name(top)} and {self.side_name(rank[1])} each hold {pct(top)} of the planet.", draw=True)
+        margin = ""
+        if len(rank) > 1:
+            gap = self.total(top) - self.total(rank[1])
+            margin = f" by {gap} tile{'s' if gap != 1 else ''}"
         for i in team:
             if self.share(top) >= 0.5:
                 self.award(self.seats[i], "half")
@@ -1206,9 +1217,19 @@ class Bloom(Game):
                 self.award(self.seats[i], "whole")
         if self.mode == "teams":
             names = " & ".join(self.name_of(i) for i in team)
-            return r.finish(self.pl(team[0]), f"🏆 {TEAM_NAMES[top]} ({names}) wins with {pct(top)} of the planet!",
+            return r.finish(self.pl(team[0]), f"🏆 {TEAM_NAMES[top]} ({names}) wins{margin} with {pct(top)} of the planet!",
                             team_winner_ids=[self.seats[i] for i in team])
-        return r.finish(self.pl(team[0]), f"🏆 {self.name_of(team[0])} wins with {pct(top)} of the planet in bloom!")
+        return r.finish(self.pl(team[0]), f"🏆 {self.name_of(team[0])} wins{margin} with {pct(top)} of the planet in bloom!")
+
+    def garden_awards(self):
+        """All active players sharing a positive high score win the award."""
+        here = [i for i in range(len(self.run)) if self.active(i)]
+        awards = {}
+        for stat in ("best", "cuts", "stolen", "best_streak", "bugs"):
+            high = max((getattr(self.run[i], stat) for i in here), default=0)
+            if high:
+                awards[stat] = [high, [i for i in here if getattr(self.run[i], stat) == high]]
+        return awards
 
     def final_scores(self):
         n = globe(self.f).n         # percent of the planet, as the game shows it
@@ -1273,12 +1294,14 @@ class Bloom(Game):
             "e": [[e[0], *e[2:]] for e in self.events],     # (so a full view never swallows an effect)
             "won": [w[:3] for w in self.wonders], "rush": self.rushing, "gentle": self.gentle, "goal": self.goal if self.mode == "wild" else 0, "bonus": self.bonus,
             "fall": [[f[0], f[1], f[3], round(f[2] - now, 2), f[4]] for f in self.falling],
-            "stats": [[r.cuts, r.lost, r.best, r.stolen, r.longest, r.loops, r.bugs] for r in self.run],
+            "stats": [[r.cuts, r.lost, r.best, r.stolen, r.longest, r.loops, r.bugs, r.streak, r.best_streak] for r in self.run],
             "v": [SPEED, TURN, DASH_X, DASH_T, WIND_X, MILL_X, RUSH_X, KNOCK_X, DASH_COOL],
             "me": i if i is not None and not self.gone[i] else None,
         }
         if self.stage == "final":
             out["ok"] = self.won
+        if self.stage == "final" or self.room.phase == "over":
+            out["awards"] = self.garden_awards()
         return {"bloom": out}
 
     def meta(self, p):

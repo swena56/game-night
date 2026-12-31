@@ -1,6 +1,6 @@
 /* bloom: Planet Bloom. The planet fills the stage; everything else floats over its edges. */
 .bm { width: 100%; }
-.bm-stage { position: relative; overflow: hidden; border-radius: var(--radius); background: #0a0819; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair;
+.bm-stage { container-type: size; position: relative; overflow: hidden; border-radius: var(--radius); background: #0a0819; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair;
   font-family: var(--font-display); color: #fff; }
 .bm-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .bm-stage [hidden] { display: none; }
@@ -9,7 +9,7 @@
 /* the top: the whole planet on a disc, everyone's share, the clock */
 .bm-top { position: absolute; z-index: 3; top: 8px; left: 8px; right: 8px; display: flex; gap: 10px; align-items: flex-start; pointer-events: none; max-width: 620px; }
 .bm-radar { flex: none; width: 92px; height: 92px; border-radius: 50%; box-shadow: 0 0 0 2px #ffffff2e, 0 4px 16px #0008; }
-.bm-info { flex: 1; min-width: 0; display: grid; gap: 6px; padding-top: 4px; justify-items: start; }
+.bm-info { grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; display: grid; gap: 6px; padding-top: 4px; justify-items: start; }
 .bm-bar { display: flex; width: 100%; height: 14px; border-radius: 999px; overflow: hidden; background: #ffffff24; box-shadow: 0 0 0 2px #0006, 0 2px 10px #0006; }
 .bm-bar i { display: block; height: 100%; transition: width .35s; box-shadow: inset 0 3px 0 #ffffff40, inset 0 -3px 0 #0002; }
 .bm-stage.wild .bm-bar { background: linear-gradient(90deg, #ffffff24 0 calc(var(--goal) - .4%), #fff calc(var(--goal) - .4%) calc(var(--goal) + .4%), #ffffff12 calc(var(--goal) + .4%)); }
@@ -37,10 +37,10 @@
 .bm-arrow { position: absolute; z-index: 3; left: 0; top: 0; width: 38px; height: 38px; pointer-events: none; filter: drop-shadow(0 2px 6px #000a); animation: bmBlink .5s infinite alternate; }
 @keyframes bmBlink { to { opacity: .55; } }
 
-.bm-banner { position: absolute; z-index: 4; left: 0; right: 0; top: max(27%, 122px); text-align: center; padding: 0 16px; font-size: clamp(26px, 7vw, 46px); font-weight: 800; pointer-events: none; text-shadow: 0 3px 0 #0005, 0 0 24px #000c; }
+.bm-banner { overflow-wrap: anywhere; position: absolute; z-index: 4; left: 0; right: 0; top: max(27%, 122px); text-align: center; padding: 0 16px; font-size: clamp(26px, 7vw, 46px); font-weight: 800; pointer-events: none; text-shadow: 0 3px 0 #0005, 0 0 24px #000c; }
 .bm-banner.show { animation: bmIn .3s cubic-bezier(.3, 1.6, .6, 1); }
 .bm-banner.count { font-size: clamp(64px, 20vw, 120px); }
-.bm-banner.bad { color: #ffd3da; font-size: clamp(22px, 6vw, 36px); }
+.bm-banner.bad { color: #ffd3da; font-size: clamp(17px, 4.4vw, 26px); }
 @keyframes bmIn { from { transform: scale(.55); opacity: 0; } }
 
 /* the bottom: hints on the left or middle, buttons under the right thumb */
@@ -64,8 +64,8 @@
 .bm-stick i { left: -25px; top: -25px; width: 50px; height: 50px; background: #ffffffb8; box-shadow: 0 3px 12px #0008; }
 
 /* the end: the shares count up beside the turning planet */
-.done :is(.bm-btns, .bm-notes, .bm-buff, .bm-arrow, .bm-stick) { display: none; }
-.bm-final { position: absolute; z-index: 3; left: 50%; bottom: 5%; transform: translateX(-50%); width: min(92%, 400px); display: grid; gap: 7px; padding: 12px 14px; border-radius: 18px; background: #0d0b1cd8; box-shadow: 0 8px 30px #000a; }
+.bm-stage.done :is(.bm-top, .bm-banner, .bm-names, .bm-btns, .bm-notes, .bm-arrow, .bm-stick, .gl3-retry) { display: none; }
+.bm-final { position: absolute; z-index: 3; left: 50%; bottom: 5%; transform: translateX(-50%); width: min(92%, 400px); display: grid; gap: 7px; padding: 12px 14px; border-radius: 18px; max-height: 92%; overflow-y: auto; touch-action: pan-y; background: #110d27ee; box-shadow: 0 8px 30px #000a; }
 .bm-goal { text-align: center; font-size: 22px; }
 .bm-row { display: grid; grid-template-columns: minmax(70px, 41%) 1fr 62px; align-items: center; gap: 9px; font-size: 16px; font-weight: 700; padding: 2px 6px; border-radius: 10px; }
 .bm-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -86,6 +86,42 @@
   .bm-notes { right: auto; width: min(31%, 270px); } .bm-say, .bm-coach { padding: 5px 11px; font-size: 13px; }      /* (beside the planet, not on it) */
 }
 @media (orientation: landscape) { .bm-final { left: auto; right: 4%; bottom: 50%; transform: translateY(50%); width: min(42%, 380px); } }
-.bm-stage .gl3-retry { top: auto; bottom: 14px; left: 14px; right: auto; }
+.bm-stage .gl3-retry { top: 110px; bottom: auto; left: 10px; right: auto; }
 body.calm .bm-stage *, body.calm .bm-stage *::before { animation: none; }
-@media (prefers-reduced-motion: reduce) { .bm-name.after, #bmClock.low, .bm-arrow { animation: none; } }
+
+#bmHints { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+#bmGap { max-width: 100%; font-size: 14px; color: #ffdf86; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#bmClock.last { background: #ffe087; color: #391837; box-shadow: 0 0 0 3px #fc8049, 0 0 20px #ffbb4377; animation-duration: .5s; }
+.bm-banner.lead { color: #ffe087; font-size: clamp(20px, 5vw, 30px); }
+.bm-margin { text-align: center; color: #ffe087; font-size: 17px; }
+.bm-awards { display: grid; gap: 4px; min-width: 0; text-align: left; font: 600 13px/1.35 system-ui, sans-serif; }
+.bm-awards h3 { margin: 0 0 3px; font: 800 18px/1.3 var(--font-display); text-align: center; }
+.bm-final .bm-awards h3 { color: #ffe087; }
+.bm-prize { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 1px 8px; padding: 5px 8px; background: #ffbc3920; border-radius: 8px; overflow-wrap: anywhere; }
+.bm-prize span { font-weight: 500; }
+.bm-awards details > summary { cursor: pointer; padding: 6px 2px; font-weight: 700; }
+.bm-stat { margin: 4px 0; overflow-wrap: anywhere; }
+.bm-stat b { display: block; }
+@media (orientation: landscape) and (max-height: 480px) {
+  .bm-final { width: min(52%, 380px); right: 2%; padding: 8px; gap: 4px; }
+  .bm-prize { padding: 2px 6px; }
+  .bm-row { font-size: 14px; padding-block: 0; }
+  .bm-row b { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bm-stage *, .bm-stage *::before { animation: none !important; transition: none !important; }
+}
+
+/* Keep the room controls within reach even with four awards and a full podium. */
+@media (max-width: 860px) and (min-height: 541px) {
+  #overBanner:has(.bm-awards):not(.folded) > :is(.over-head, .podium, .over-actions) { order: -1; }
+}
+#overScores .bm-awards { color: var(--text); }
+.bm-stage.done { touch-action: pan-y; }
+@container (max-height: 360px) {
+  .bm-final { padding: 7px 10px; gap: 2px; }
+  .bm-row { padding-block: 0; font-size: 13px; }
+  .bm-row b, .bm-margin, .bm-final .bm-awards h3 { font-size: 15px; }
+  .bm-prize { padding: 2px 5px; font-size: 12px; }
+  .bm-stage .gl3-retry { top: 98px; bottom: auto; left: 8px; }
+}

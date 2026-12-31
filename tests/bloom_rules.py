@@ -423,6 +423,37 @@ g.step(1 / 30, now)
 g.end()
 check("time up is a loss", room.phase == "over" and room.winner is None and any("Time's up" in e["text"] for e in room.log))
 
+# ---------------------------------------------------------------- Garden Awards, streaks and margins
+room, ps, g = table(2)
+home = g.run[0].tile
+check("no awards for zero scores", g.garden_awards() == {})
+for n in range(1, 4):
+    bare = next(t for t in ring(g, home, 3) if not g.land[t])
+    lay(g, 0, [bare, home], now)
+    check(f"loop {n} carries its streak and record flag", g.events[-1][-1] == [n, n == 1])
+g.grow(0, [far_tile(g)], now, 2)
+check("items do not advance streaks", g.run[0].streak == 3)
+lay(g, 0, straight(g, far_tile(g), 3), now)
+g.cut(0, now, by=1)
+check("cut reports exposed tiles and resets only the current streak",
+      next(e for e in g.events if e[2] == "x")[-1] == 3 and g.view(ps[0])["bloom"]["stats"][0][-2:] == [0, 3])
+g.run[1].best = g.run[0].best
+g.finale(now)
+awards = g.view(ps[0])["bloom"]["awards"]
+check("ties share the award, unearned awards stay hidden",
+      awards == {"best": [1, [0, 1]], "cuts": [1, [1]], "best_streak": [3, [0]]}, awards)
+check("a watcher joining the finale gets identical awards", g.view(room.add_player("Watcher"))["bloom"]["awards"] == awards)
+room, ps, g = table(1, mode="wild")
+g.run[0].bugs = 2
+check("beetles earn Bug Catcher", g.garden_awards() == {"bugs": [2, [0]]})
+for mode, n in (("ffa", 2), ("teams", 4)):
+    room, ps, g = table(n, mode=mode)
+    g.grow(n - 1, [far_tile(g)], now, 2)
+    g.finale(now)
+    g.end()
+    check(f"{mode} reports a one-tile victory even with matching rounded shares",
+          room.winner == ps[1].id and "by 1 tile with" in room.log[-1]["text"], room.log[-1]["text"])
+
 # ---------------------------------------------------------------- ties, leaving
 room, ps, g = table(2)
 g.finale(now)
