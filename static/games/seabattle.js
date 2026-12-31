@@ -8,6 +8,7 @@ UI.seabattle = (() => {
   const $ = (id) => document.getElementById(id);
   const ROWS = 'ABCDEFGHIJKL';
   // seconds a volley takes to land, the same numbers as PLAY in games/seabattle.py
+  // (each volley brings its own `secs`, longer when it opens with a launch; these stand in for games saved before that)
   const PLAY = { shot: 0.8, broadside: 1.1, torpedo: 1.2, sonar: 1.0, scout: 1.5, rapid: 0.5 };
   const POWER = {
     scout: { icon: '✈️', name: 'Scout plane', tip: 'Counts the ship squares in a whole row or column' },
@@ -21,7 +22,7 @@ UI.seabattle = (() => {
   let S, ctx, N = 0;
   let layout = [], pick = -1, layoutFor = '', drag = null, dragged = false;                 // placing
   let mode = null, dir = 'h', aim = -1, lastPointer = 'mouse', touchy = false;              // aiming
-  let queue = [], playing = null, playT = 0, playEnds = 0, seenN = null;                    // volleys
+  let queue = [], playing = null, playT = 0, soundT = 0, playEnds = 0, seenN = null;                    // volleys
   let focusSea = 'enemy', manual = false, view3d = false, gl = null, deckKey = '', keyFn = null, sizeFn = null, gfxFn = null, retryT = 0, lossT = 0, losses = 0;
 
   const remembered = (key, d) => { try { const v = localStorage.getItem(key); return v == null ? d : v === '1'; } catch { return d; } };
@@ -38,49 +39,47 @@ UI.seabattle = (() => {
   // ---------- sounds (synthesised with the shared kit, sfx.js)
   const play = (fn) => { if (typeof window !== 'undefined' && !ctx?.readOnly) window.Snd?.play(fn); };
   const panOf = (side) => (view3d && gl?.wide() ? (side === 'enemy' ? -0.4 : 0.4) : 0);
+  // Built from filtered noise like the real thing, and kept soft: a game has a hundred shots, so nothing whistles, buzzes
+  // or runs on in the background, and only a hit is loud. `near` 0-1 is how close it happens.
   const sound = {
-    gun: (pan = 0) => play((t, K) => {
-      const d = K.at({ pan, room: 'outdoor', send: 1 });
-      K.burst(d, t, { type: 'lowpass', f: 1800, f1: 160, vol: 0.5, tau: 0.05 });
-      K.mode(d, t, 74, 0.5, 0.09, { f1: 38 });
-      K.sweep(K.at({ pan, send: 0.2, vol: 0.5 }), t + 0.12, { f0: 1500, f1: 520, dur: 0.6, vol: 0.05 });   // the shell coming down
+    launch: (pan = 0, near = 1) => play((t, K) => {   // the motor lights with a thump, roars, and is gone over the horizon
+      const d = K.at({ pan, room: 'outdoor', send: 0.45, vol: 0.45 + 0.55 * near });
+      K.mode(d, t, 70, 0.13, 0.07, { f1: 42 });
+      K.burst(d, t, { type: 'lowpass', f: 520, f1: 190, vol: 0.2, tau: 0.16, dur: 1, attack: 0.07 });
+      K.burst(d, t + 0.03, { type: 'bandpass', f: 1500, f1: 420, q: 0.5, vol: 0.07, tau: 0.15, dur: 0.8, attack: 0.1 });
     }),
-    splash: (pan = 0) => play((t, K) => {
-      const d = K.at({ pan, room: 'outdoor', send: 0.7 });
-      K.burst(d, t, { type: 'lowpass', f: 900, f1: 260, vol: 0.4, tau: 0.09 });
-      K.burst(d, t + 0.05, { type: 'highpass', f: 1800, f1: 5200, vol: 0.14, tau: 0.16, attack: 0.05 });
-      for (let k = 0; k < 4; k++) K.burst(d, t + 0.3 + K.R(0, 0.35), { f: K.R(900, 2200), q: 5, vol: 0.05, tau: 0.02 });
+    incoming: (pan = 0, secs = 0.8) => play((t, K) => {   // air rushing past, no whistle
+      const d = K.at({ pan, room: 'outdoor', send: 0.2 });
+      K.burst(d, t, { type: 'bandpass', f: 380, f1: 820, q: 0.5, vol: 0.09, tau: 0.03, dur: Math.max(0.2, secs), attack: Math.max(0.1, secs * 0.8) });
     }),
-    boom: (pan = 0) => play((t, K) => {
-      const d = K.at({ pan, room: 'outdoor', send: 1 });
-      K.burst(d, t, { type: 'lowpass', f: 2600, f1: 90, vol: 0.75, tau: 0.16 });
-      K.mode(d, t, 58, 0.7, 0.2, { f1: 30 });
-      for (const f of [310, 540, 870]) K.mode(d, t + 0.02, f, 0.06, 0.12);   // struck plate
+    splash: (pan = 0) => play((t, K) => {   // a deep slap, the column going up, water raining back down
+      const d = K.at({ pan, room: 'outdoor', send: 0.35 });
+      K.mode(d, t, 95, 0.12, 0.05, { f1: 50 });
+      K.burst(d, t, { type: 'lowpass', f: 900, f1: 300, vol: 0.17, tau: 0.09, attack: 0.012 });
+      K.burst(d, t + 0.12, { type: 'bandpass', f: 1900, f1: 900, q: 0.4, vol: 0.06, tau: 0.24, attack: 0.16 });
+      for (let k = 0; k < 6; k++) K.burst(d, t + 0.45 + K.R(0, 0.6), { type: 'bandpass', f: K.R(700, 1500), q: 2, vol: 0.022, tau: 0.02, attack: 0.004 });
     }),
-    sink: (pan = 0) => play((t, K) => {
-      const d = K.at({ pan, room: 'outdoor', send: 1 });
-      K.burst(d, t + 0.25, { type: 'lowpass', f: 1500, f1: 60, vol: 0.8, tau: 0.3 });
-      K.sweep(d, t + 0.5, { f0: 150, f1: 62, dur: 1.5, vol: 0.12, type: 'sawtooth', attack: 0.3 });   // the hull groaning
-      K.sweep(d, t + 0.8, { f0: 96, f1: 140, dur: 0.9, vol: 0.07, type: 'sawtooth', attack: 0.3 });
-      for (let k = 0; k < 9; k++) K.mode(d, t + 1 + K.R(0, 1.1), K.R(180, 520), 0.05, 0.03, { f1: K.R(600, 900) });   // bubbles
+    boom: (pan = 0) => play((t, K) => {   // crack, body, a push of low air, the echo off the water, wreckage dropping in
+      const d = K.at({ pan, room: 'outdoor', send: 0.6 });
+      K.burst(d, t, { type: 'lowpass', f: 2600, f1: 600, vol: 0.12, tau: 0.012 });
+      K.burst(d, t, { type: 'lowpass', f: 900, f1: 70, vol: 0.34, tau: 0.17, attack: 0.004 });
+      K.mode(d, t, 58, 0.3, 0.16, { f1: 30 });
+      K.burst(d, t + 0.16, { type: 'lowpass', f: 260, f1: 60, vol: 0.16, tau: 0.4, attack: 0.12 });
+      for (let k = 0; k < 5; k++) K.burst(d, t + 0.6 + K.R(0, 0.7), { type: 'bandpass', f: K.R(500, 1100), q: 1.6, vol: 0.03, tau: 0.025, attack: 0.004 });
     }),
-    ping: (pan = 0) => play((t, K) => { const d = K.at({ pan, room: 'hall', send: 1 }); K.mode(d, t, 1180, 0.2, 0.3); K.mode(d, t + 0.5, 1180, 0.08, 0.25); }),
-    plane: (pan = 0) => play((t, K) => {
-      const d = K.at({ pan, room: 'outdoor', send: 0.4 });
-      K.sweep(d, t, { f0: 118, f1: 84, dur: 1.5, vol: 0.1, type: 'sawtooth', attack: 0.5 });
-      K.sweep(d, t, { f0: 176, f1: 126, dur: 1.5, vol: 0.05, type: 'square', attack: 0.5 });
+    sink: (pan = 0) => play((t, K) => {   // a second blast below decks, then the sea closing over her
+      const d = K.at({ pan, room: 'outdoor', send: 0.55 });
+      K.burst(d, t + 0.3, { type: 'lowpass', f: 600, f1: 60, vol: 0.2, tau: 0.26, attack: 0.02 });
+      K.mode(d, t + 0.3, 48, 0.14, 0.2, { f1: 28 });
+      K.burst(d, t + 0.9, { type: 'lowpass', f: 420, f1: 240, vol: 0.11, tau: 0.3, dur: 1.5, attack: 0.5 });
+      for (let k = 0; k < 7; k++) K.mode(d, t + 1 + k * 0.17 + K.R(0, 0.08), K.R(170, 330), 0.03, 0.03, { f1: K.R(360, 480) });   // bubbles
     }),
-    torpedo: (pan = 0) => play((t, K) => { const d = K.at({ pan, room: 'outdoor', send: 0.5 }); K.burst(d, t, { type: 'lowpass', f: 500, f1: 1300, vol: 0.25, tau: 0.1, dur: 1.1, attack: 0.1 }); }),
-    rapid: () => play((t, K) => { const d = K.at({ send: 0.5 }); for (let k = 0; k < 3; k++) K.burst(d, t + k * 0.09, { f: 2400, q: 3, vol: 0.18, tau: 0.012 }); }),
-    place: () => play((t, K) => { const d = K.at({ send: 0.3 }); K.burst(d, t, { type: 'lowpass', f: 700, vol: 0.14, tau: 0.04 }); }),
+    ping: (pan = 0) => play((t, K) => { const d = K.at({ pan, room: 'hall', send: 0.4 }); K.mode(d, t, 620, 0.09, 0.16); }),
+    plane: (pan = 0) => play((t, K) => { const d = K.at({ pan, room: 'outdoor', send: 0.2 }); K.burst(d, t, { type: 'lowpass', f: 260, f1: 150, vol: 0.12, tau: 0.2, dur: 1.2, attack: 0.4 }); }),
+    torpedo: (pan = 0) => play((t, K) => { const d = K.at({ pan, room: 'outdoor', send: 0.2 }); K.burst(d, t, { type: 'lowpass', f: 380, f1: 620, vol: 0.1, tau: 0.1, dur: 0.9, attack: 0.15 }); }),
+    rapid: () => play((t, K) => { const d = K.at({ send: 0.2 }); for (let k = 0; k < 2; k++) K.burst(d, t + k * 0.1, { type: 'lowpass', f: 900, vol: 0.09, tau: 0.015 }); }),
+    place: () => play((t, K) => { const d = K.at({ send: 0.1 }); K.burst(d, t, { type: 'lowpass', f: 500, vol: 0.07, tau: 0.03 }); }),
   };
-  const seaBed = (K, dst) => {
-    const src = K.loopSrc('brown'), f = K.ctx.createBiquadFilter(), g = K.ctx.createGain();
-    f.type = 'lowpass'; f.frequency.value = 420; g.gain.value = 0;
-    src.connect(f).connect(g).connect(dst);
-    return { set: (v) => g.gain.setTargetAtTime(v * 0.16, K.ctx.currentTime, 0.5), stop: () => { try { src.stop(); } catch {} } };
-  };
-  const ambience = (on) => { if (typeof window !== 'undefined') window.Snd?.bed('sb.sea', seaBed).set(on && (navigator.userActivation?.hasBeenActive ?? true) ? 1 : 0); };   // browsers allow sound only after a tap
 
   // ---------- the screen
   function mount(main, side) {
@@ -151,8 +150,8 @@ UI.seabattle = (() => {
   }
 
   function unmount() {
-    clearTimeout(playT); clearTimeout(retryT); clearTimeout(lossT);
-    queue = []; playing = null; ambience(false);
+    clearTimeout(playT); clearTimeout(soundT); clearTimeout(retryT); clearTimeout(lossT);
+    queue = []; playing = null;
     if (keyFn) document.removeEventListener('keydown', keyFn);
     if (typeof window !== 'undefined') { if (sizeFn) window.removeEventListener('resize', sizeFn); if (gfxFn) window.removeEventListener('gfxchange', gfxFn); }
     keyFn = sizeFn = gfxFn = null;
@@ -334,21 +333,27 @@ UI.seabattle = (() => {
     queue.push(...fresh);
     if (!playing) nextVolley();
   }
-  function stopVolleys() { clearTimeout(playT); queue = []; playing = null; }
+  // the flat board has no launch to show, so nothing to wait for
+  const playFor = (v) => (view3d && v.secs) || PLAY[v.kind] || 0.8;
+  function stopVolleys() { clearTimeout(playT); clearTimeout(soundT); queue = []; playing = null; }
   function nextVolley() {
     clearTimeout(playT);
     playing = queue.shift() || null;
     if (!playing) { if (S) { settleCamera(); paint(); } return; }
     manual = false;
     const v = playing, side = sideOf(v), swing = view3d && !gl.wide() && focusSea !== side && follow() ? 0.4 : 0;
-    const speed = queue.length > 2 ? 2 : 1, secs = (PLAY[v.kind] || 0.8) / speed;   // behind: catch up
+    const speed = queue.length > 2 ? 2 : 1, full = playFor(v),
+      secs = (speed > 1 ? PLAY[v.kind] || 0.8 : full) / speed;   // behind: catch up, without the launch
+    v.lead = v.launch && view3d && speed === 1 ? full - (PLAY[v.kind] || 0.8) : 0;
     if (swing) lookAt(side, true);
     paint();   // the squares under fire
     playT = setTimeout(() => {
       if (view3d) gl?.launch(v, side, secs);
       const pan = panOf(side);
-      if (v.kind === 'shot') sound.gun(pan);
-      else if (v.kind === 'broadside') { sound.gun(pan); setTimeout(() => sound.gun(pan), 110); }
+      if (v.kind === 'shot' || v.kind === 'broadside') {   // the launch sounds where it happens, the rest where it lands
+        if (v.lead || !view3d) sound.launch(-pan, side === 'enemy' ? 1 : 0.4);
+        soundT = setTimeout(() => sound.incoming(pan, secs - v.lead), v.lead * 1000);
+      }
       else (sound[v.kind === 'sonar' ? 'ping' : v.kind === 'scout' ? 'plane' : v.kind])?.(pan);
       playT = setTimeout(() => land(v, side), secs * 1000);
     }, swing * 1000);
@@ -421,7 +426,6 @@ UI.seabattle = (() => {
     else if (seenN === 0 && !playing && !queue.length && focusSea === 'mine') { focusSea = 'enemy'; $('sbPanel').closest('aside')?.scrollTo?.(0, 0); }   // battle stations
     takeVolleys();
     if (!playing) settleCamera();
-    ambience(S.phase === 'playing' && !ctx.readOnly);
     paint();
   }
 
@@ -561,7 +565,7 @@ UI.seabattle = (() => {
     st.append(el('b', '', placing
       ? watching ? '⚓ Fleets are being placed…' : isReady ? '⚓ Ready. Waiting for the other fleet…'
         : pick >= 0 && !layout[pick] ? `Place your ${spec()[pick][0]} (${spec()[pick][1]} squares)` : placed ? 'Drag a ship to move it, tap it twice to turn it.' : 'Choose a ship to place.'
-      : over ? 'Battle over' : ctx.myTurn ? aimHint || (sea.opening ? '🎯 You open fire: a short first turn, no powers.' : '🎯 Your turn: fire!') : watching ? `${ctx.player(S.turn)?.name ?? ''} is aiming…` : '🌊 Incoming fire…'));
+      : over ? 'Battle over' : ctx.myTurn ? aimHint || (sea.opening ? '🎯 You open fire: a short first turn, no powers.' : '🎯 Your turn: fire!') : watching ? `${ctx.player(S.turn)?.name ?? ''} is aiming…` : playing?.cells.length && sideOf(playing) === 'enemy' ? '🚀 On its way…' : '🌊 Incoming fire…'));
     if (!placing && ctx.myTurn && sea.shotsLeft > 1) {
       const pips = el('span', 'sb-shells'); pips.title = `${sea.shotsLeft} shots left`;
       pips.setAttribute('aria-label', `${sea.shotsLeft} shots left`); pips.setAttribute('role', 'img');
@@ -715,10 +719,10 @@ UI.seabattle = (() => {
   }
   // hold the result card until the last ship has gone down
   function overDelay() {
-    const left = queue.reduce((a, v) => a + (PLAY[v.kind] || 0.8) * 1000 + 400, playing ? Math.max(0, playEnds - Date.now()) : 0);
+    const left = queue.reduce((a, v) => a + playFor(v) * 1000 + 400, playing ? Math.max(0, playEnds - Date.now()) : 0);
     return left ? left + 2200 : 0;
   }
-  const debug = { point: (side, i) => gl?.point(side, i), get gl() { return gl; }, busy: () => !!playing || queue.length > 0 };
+  const debug = { point: (side, i) => gl?.point(side, i), get gl() { return gl; }, busy: () => !!playing || queue.length > 0, coming: () => [playing, ...queue].map((v) => v?.n).filter(Boolean) };
 
   return { mount, render, unmount, turnText, overDelay, ownSounds: true, debug };
 })();

@@ -12,6 +12,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import server  # noqa: E402
+from games.seabattle import LAUNCH, PLAY  # noqa: E402
 
 fails = []
 
@@ -53,6 +54,14 @@ g.act(ann, {"type": "torpedo", "r": 8, "c": 1, "dir": "h"})
 last = g.view(bo)["sea"]["volleys"][-1]
 check("a sinking names the ship", last["sunk"] == ["Destroyer"] and [c[2] for c in last["cells"]] == ["hit", "sunk", "miss"], last)
 check("callouts wait for the landing", any(at > time.time() for at, _ in r.later))
+check("each says how long it plays", all(v["secs"] == PLAY[v["kind"]] + LAUNCH * v["launch"] for v in g.volleys))
+check("the first missile of a turn shows its launch, a scan has none", [v["launch"] for v in g.volleys] == [True, True, False, False, False], g.volleys)
+g.stage = "firing"
+g.volleys = []
+for c in (5, 6):
+    g.volley(ann, "shot")
+g.volley(bo, "shot")
+check("only the first of a run", [v["launch"] for v in g.volleys] == [True, False, True])
 check("volleys queue up rather than overlap", g.lands > time.time() + 3)
 
 # whole games: a player's view never shows an unsunk enemy ship, or a private count, until the game is over

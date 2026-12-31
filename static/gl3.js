@@ -96,6 +96,7 @@
       return render(scene, camera);
     };
     r.renderStill = (scene, camera) => { last = 0; use(hooks.idleFullResolution === false ? pr : cap); return render(scene, camera); };
+    r.renderPart = (scene, camera) => render(scene, camera);   // a second view in the same frame: not counted as a frame
     r.quality = () => shown;
     const canvas = r.domElement;
     const lost = (e) => {
