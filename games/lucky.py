@@ -145,6 +145,126 @@ FACTS = {
     "SUMMER CAMP": "The first organized summer camp for kids in the US opened in Connecticut in 1861.",
     "SURPRISE BIRTHDAY PARTY": "The 'Happy Birthday' melody started in 1893 as a classroom song called 'Good Morning to All'.",
     "TREASURE HUNT": "No pirate is proven to have actually buried treasure with a map — except Captain Kidd once.",
+    "FRESHLY SQUEEZED ORANGE JUICE": "It takes roughly 3 to 4 medium oranges to squeeze a single glass of juice.",
+    "GRILLED CHEESE SANDWICH": "Grilled cheese took off in the 1920s after sliced bread and processed cheese hit US stores.",
+    "BLUEBERRY PANCAKES": "Wild blueberries are native to North America and were called 'star berries' for their five-pointed crown.",
+    "STRAWBERRY SHORTCAKE": "Strawberries are the only fruit with their seeds on the outside — around 200 per berry.",
+    "VEGETABLE SOUP": "Archaeologists found evidence of boiled soup dating back over 20,000 years.",
+    "TACO TUESDAY": "A Wyoming restaurant chain actually trademarked the phrase 'Taco Tuesday' in 1989.",
+    "LEMONADE STAND": "One of the earliest recorded kids' lemonade stands ran in New York City in 1879.",
+    "FRUIT SALAD": "Botanically, tomatoes, cucumbers, and avocados are all fruits.",
+    "GARLIC BREAD": "It evolved from Italian bruschetta when garlic-infused butter met crusty loaves in the US.",
+    "ICED CARAMEL LATTE": "Espresso is brewed under about 9 bars of pressure — nine times normal air pressure.",
+    "WARM PRETZEL BITES": "Legend says 7th-century monks folded pretzel dough to look like arms crossed in prayer.",
+    "CHICKEN NOODLE SOUP": "Warm broth genuinely helps clear sinuses faster than plain hot water.",
+    "KITCHEN TABLE": "Before separate dining rooms existed, medieval halls used trestle tables taken down after meals.",
+    "FLUFFY BATH TOWELS": "Terrycloth loops were invented in 19th-century England specifically to trap more water.",
+    "WASHING MACHINE": "The first electric drum washing machine, the Thor, was patented in 1908.",
+    "COFFEE MAKER": "Melitta Bentz invented the paper coffee filter in 1908 using her son's school blotting paper.",
+    "SPARE BEDROOM": "In Victorian homes, the guest room was often the warmest room to impress visitors.",
+    "BOOKSHELF FULL OF NOVELS": "The word 'novel' comes from the Italian 'novella', meaning 'new'.",
+    "WELCOME MAT": "Traditional coir doormats are woven from the tough outer husk of coconuts.",
+    "LAUNDRY BASKET": "Wicker baskets have been woven from willow and rattan for over 5,000 years.",
+    "FRONT PORCH SWING": "Porch swings became a staple of American homes in the late 1800s before air conditioning.",
+    "SQUEAKY FLOORBOARDS": "Floors squeak when wooden boards rub against loose nails as humidity changes.",
+    "JUNK DRAWER": "Surveys suggest the most common item in a household junk drawer is a stray battery or rubber band.",
+    "COAT RACK": "Freestanding bentwood coat racks became iconic in 1860s Viennese cafés.",
+    "FIREPLACE MANTEL": "The word 'mantel' comes from the Old French word for a cloak or hood that caught smoke.",
+    "WINDOW BLINDS": "Despite the name, Venetian blinds originally came from Persia via Venice's trade routes.",
+    "CEILING FAN": "The first ceiling fans in the 1860s were powered by running water and leather belts, not electricity.",
+    "SHOE BENCH": "Taking shoes off at the door is a centuries-old tradition across East Asia and Northern Europe.",
+    "DINING ROOM CHANDELIER": "Early chandeliers held dozens of candles and had to be lowered by pulley to be lit.",
+    "EASY AS PIE": "American slang from the late 1800s — eating a slice of pie takes almost no effort.",
+    "THE EARLY BIRD CATCHES THE WORM": "First printed in a 1605 collection of English proverbs by William Camden.",
+    "A PENNY FOR YOUR THOUGHTS": "Writer John Heywood recorded this phrase in 1546 when a penny bought a loaf of bread.",
+    "BETTER SAFE THAN SORRY": "An Irish proverb popularized in English in the 1830s.",
+    "FALLING AUTUMN LEAVES": "Yellow and orange pigments are inside leaves all summer, hidden by green chlorophyll.",
+    "SNOWCAPPED MOUNTAINS": "High peaks stay snowy in summer because air cools about 6.5 °C for every kilometer up.",
+    "BUBBLING BROOK": "The sound of a brook comes mostly from tiny air bubbles oscillating as water tumbles over stones.",
+    "WILDFLOWER MEADOW": "A single acre of native wildflowers can feed tens of thousands of bees each day.",
+    "MORNING DEW": "Dew forms when grass radiates heat into a clear night sky and cools below the air's dew point.",
+    "FOREST TRAIL": "Trees in a forest share nutrients underground through vast networks of fungal threads.",
+    "MOSSY BOULDER": "Moss has no roots; it absorbs water and minerals straight through its tiny leaves.",
+    "WATERFALL MIST": "Fine waterfall mist creates miniature rainbows whenever sunlight hits it from behind.",
+    "CRYSTAL CLEAR LAKE": "Crater Lake in Oregon is so clear that sunlight penetrates more than 100 meters deep.",
+    "REDWOOD FOREST": "Coast redwoods can live over 2,000 years and grow taller than a 35-story building.",
+    "SNOWY PINE TREES": "Conifers have sloped branches and waxy needles so heavy winter snow slides off safely.",
+    "SUNSET OVER THE BAY": "Sunsets look red because sunlight travels through more atmosphere, scattering blue light away.",
+    "JUMP ROPE": "Dutch settlers brought 'Double Dutch' jump-rope games to New Amsterdam in the 1600s.",
+    "MUSICAL CHAIRS": "In Germany the game is called 'Journey to Jerusalem', and in France 'Les Chaises Musicales'.",
+    "WATER BALLOON FIGHT": "Rubber toy balloons were invented in 1824 by scientist Michael Faraday for gas experiments.",
+    "PILLOW FORT": "Architects have studied kids' blanket forts as an instinctive lesson in tension structures.",
+    "CARD TRICKS": "A standard 52-card deck can be shuffled in more ways than there are atoms on Earth.",
+    "SCAVENGER HUNT": "Gossip columnist Elsa Maxwell popularized modern scavenger hunts at 1930s Hollywood parties.",
+    "SACK RACE": "Potato sack races became a staple of British and American country fairs in the 1800s.",
+    "PINBALL MACHINE": "Pinball was actually banned in New York City from 1942 until 1976 when Roger Sharpe proved it's a game of skill.",
+    "MINIATURE GOLF": "The first rooftop mini-golf courses popped up in 1920s New York using dyed cottonseed hulls for turf.",
+    "DOMINO EFFECT": "A domino can knock over another domino 1.5 times its own height — a chain of 29 could topple a skyscraper.",
+    "PAPER FORTUNE TELLER": "Origami fortune tellers (cootie catchers) appeared in English craft books as early as the 1920s.",
+    "ASTRONAUT TRAINING": "Astronauts practice spacewalks underwater in giant pools to simulate weightlessness.",
+    "MISSION CONTROL": "Apollo 11's guidance computer had less memory than a modern musical greeting card.",
+    "ALIEN SPACESHIP": "The term 'flying saucer' was coined in 1947 after a pilot described objects skipping like saucers on water.",
+    "ZERO GRAVITY": "Astronauts on the ISS still feel 90% of Earth's gravity — they float because they are in continuous free fall.",
+    "DISTANT GALAXY": "Light from the Andromeda Galaxy takes 2.5 million years to reach our eyes.",
+    "MARS ROVER": "Radio signals between Earth and Mars take anywhere from 4 to 24 minutes one way.",
+    "CONSTELLATION MAP": "Astronomers officially divide the entire night sky into 88 constellations.",
+    "BICYCLE HELMET": "Modern foam bike helmets spread impact forces over milliseconds to protect the brain.",
+    "BIRTHDAY CANDLES": "Ancient Greeks put lit candles on round moon-shaped honey cakes to honor Artemis.",
+    "UMBRELLA STAND": "The word 'umbrella' comes from the Latin 'umbra', meaning shade — they were first for sun, not rain.",
+    "POCKET KNIFE": "The Swiss Army Knife was designed in 1891 so soldiers could open cans and service gear.",
+    "FLASHLIGHT": "Early flashlights were called that because weak 1899 batteries only worked in brief flashes.",
+    "WIND CHIMES": "Ancient Roman 'tintinnabula' were bronze wind chimes hung in courtyards for good luck.",
+    "TOOTHBRUSH": "Nylon-bristle toothbrushes debuted in 1938; before that, bristles were mostly boar hair.",
+    "WATERING CAN": "The sprinkled spout of a watering can is traditionally called a 'rose'.",
+    "POCKET WATCH": "The tiny fifth pocket on jeans was originally designed in 1873 to hold a pocket watch.",
+    "MUSIC BOX": "Swiss watchmakers invented the pinned-cylinder music box in the late 1700s.",
+    "FOUNTAIN PEN": "Lewis Waterman patented a reliable capillary-feed fountain pen in 1884 after a leaky pen ruined a deal.",
+    "CAMPING LANTERN": "The word 'lantern' comes from the Greek 'lampein', meaning 'to shine'.",
+    "PASTRY CHEF": "Croissants get their flaky layers by folding butter into dough repeatedly — up to 27 layers.",
+    "SCHOOL TEACHER": "The chalkboard was introduced to US classrooms around 1801 so everyone could see one lesson at once.",
+    "TAXI DRIVER": "London cabbies must memorize 25,000 streets and landmarks — a test called 'The Knowledge'.",
+    "PARK RANGER": "Yellowstone became the world's first national park in 1872.",
+    "ZOOKEEPER": "The Vienna Zoo (Tiergarten Schönbrunn), opened in 1752, is the oldest zoo still operating.",
+    "TOUR GUIDE": "The 17th-century 'Grand Tour' of Europe gave us the modern words 'tour' and 'tourist'.",
+    "MAIL CARRIER": "The famous postal motto ('Neither snow nor rain...') comes from the Greek historian Herodotus.",
+    "PIZZA DELIVERY DRIVER": "The first documented pizza delivery was in 1889 for Queen Margherita in Naples.",
+    "WEDDING PHOTOGRAPHER": "Queen Victoria's 1840 wedding popularized the white wedding dress across the Western world.",
+    "BOOKSTORE OWNER": "Bertrand Bookstore in Lisbon has been selling books since 1732 — the oldest still open.",
+    "ORCHESTRA CONDUCTOR": "Before batons became standard in the 1800s, conductors kept time with a violin bow or a heavy staff.",
+    "MOVIE DIRECTOR": "The Lumière brothers held the first paid public movie screening in Paris in December 1895.",
+    "BICYCLE MECHANIC": "The Wright brothers ran a bicycle shop in Dayton, Ohio, and used bike parts to build their first plane.",
+    "BAKER AT DAWN": "Traditional bakers start before sunrise so bread dough has hours to rise and bake fresh.",
+    "MUSEUM CURATOR": "The word 'curator' comes from the Latin 'curare', meaning 'to take care of'.",
+    "WEATHER FORECASTER": "Vice-Admiral Robert FitzRoy coined the term 'weather forecast' in 1861.",
+    "FARMERS MARKET": "Open-air produce markets have been the social heart of towns since ancient Mesopotamia.",
+    "TRAIN STATION": "Railways led to standardized time zones in the 1880s because every town used to keep its own noon.",
+    "HAUNTED HOUSE": "The first commercial haunted house attraction opened in England in 1915.",
+    "COUNTY FAIR": "The Ferris wheel was invented by George Ferris for the 1893 Chicago World's Fair.",
+    "ICE SKATING RINK": "The earliest ice skates were made from polished animal bones in Scandinavia 3,000 years ago.",
+    "SANDY BEACH": "Much of the white sand on tropical beaches is actually coral ground up by parrotfish.",
+    "AQUARIUM GIFT SHOP": "The first public aquarium opened at the London Zoo in 1853, dubbed the 'Fish House'.",
+    "CORNER BAKERY": "The smell of baking bread comes from the Maillard reaction between sugars and proteins in the crust.",
+    "MOUNTAIN CABIN": "Log cabins were brought to North America by Swedish and Finnish settlers in the 1630s.",
+    "WATERFRONT PIER": "Southend Pier in England is the longest pleasure pier in the world at over 2.1 kilometers.",
+    "SCIENCE MUSEUM": "Hands-on science museums began in Munich in 1903 with the Deutsches Museum.",
+    "ROOFTOP TERRACE": "Green rooftops can cool a building in summer and cut rainwater runoff by more than half.",
+    "GOLDEN RETRIEVER": "Golden retrievers were bred in Scotland in the 1860s for their gentle 'soft mouth' grip.",
+    "RED FOX": "Red foxes can sense Earth's magnetic field and use it to aim their pounces through deep snow.",
+    "ARCTIC HARE": "Arctic hares swap their brown summer coat for pure white fur each winter and can sprint at 60 km/h.",
+    "MONARCH BUTTERFLY": "Monarch butterflies migrate up to 4,800 kilometers across North America to overwinter in Mexico.",
+    "RIVER OTTER": "Otters sometimes hold hands while floating on their backs so they don't drift apart in their sleep.",
+    "SCHOOL TALENT SHOW": "Variety talent nights grew out of 19th-century vaudeville 'amateur nights'.",
+    "FAMILY REUNION": "The world's largest recorded family reunion gathered more than 4,500 relatives in France in 2012.",
+    "BAKE SALE": "Community bake sales became a fundraising staple in the US during the late 1800s.",
+    "MOVIE MARATHON": "The first multi-film marathon screenings began in 1970s revival cinemas.",
+    "GARAGE SALE": "The phrase 'garage sale' first appeared in American newspapers in the 1960s.",
+    "COUNTY PARADE": "The word 'parade' originally meant a formal display or gathering in 17th-century French.",
+    "LANTERN FESTIVAL": "China's Lantern Festival has marked the end of Lunar New Year celebrations for over 2,000 years.",
+    "CHARITY FUN RUN": "The first charity fun runs took off during the 1970s jogging boom.",
+    "OUTDOOR CONCERT": "Ancient Greek amphitheaters like Epidaurus have acoustics so crisp you can hear a whisper in the back row.",
+    "HARVEST MARKET": "Autumn harvest festivals are among the oldest human celebrations on every continent.",
+    "STARGAZING NIGHT": "Under truly dark skies, the naked eye can spot about 2,500 stars at once.",
+    "PANCAKE BREAKFAST": "Pancake Day (Shrove Tuesday) has been celebrated with pancake races in England since 1445.",
 }
 
 PUZZLES = {
@@ -314,6 +434,11 @@ class Lucky(Game):
         self.streak = {"by": None, "n": 0}
         self.spin_log = []
         self.deciding = None
+        self.call_seq = 0
+        self.last_call = None
+        self.pstats = {p.id: {"calls": 0, "hits": 0, "busts": 0, "locks_won": 0} for p in seated}
+        self.boldest_solve = None
+        self.highlights = []
         n = len(seated)
         self.teams = n // 2 if self.s.get("teams") and n in (4, 6) else 0
         self.final_stage = None
@@ -339,6 +464,11 @@ class Lucky(Game):
         st.setdefault("locked", set())
         st.setdefault("stakes", [1])   # a game saved before 📈 / 🔒 plays on without rising stakes
         st.setdefault("locks", {})
+        st.setdefault("call_seq", 0)
+        st.setdefault("last_call", None)
+        st.setdefault("pstats", {i: {"calls": 0, "hits": 0, "busts": 0, "locks_won": 0} for i in st.get("seats", [])})
+        st.setdefault("boldest_solve", None)
+        st.setdefault("highlights", [])
         self.__dict__.update(st)
 
     def pool(self, cats=None):
@@ -362,6 +492,11 @@ class Lucky(Game):
         self.seats.append(p.id)
         self.total[p.id] = 0
         self.bank[p.id] = 0
+        self.pstats[p.id] = {"calls": 0, "hits": 0, "busts": 0, "locks_won": 0}
+
+    def record_call(self, p, ch, n, gain=0, kind="letter"):
+        self.call_seq = getattr(self, "call_seq", 0) + 1
+        self.last_call = {"seq": self.call_seq, "by": p.id, "name": p.name, "ch": ch, "n": n, "gain": gain, "kind": kind}
 
     # -- rounds & turns
 
@@ -686,6 +821,8 @@ class Lucky(Game):
         elif w == "bust":
             lost = self.bank[p.id]
             self.bank[p.id] = 0
+            st = self.pstats.setdefault(p.id, {"calls": 0, "hits": 0, "busts": 0, "locks_won": 0})
+            st["busts"] += 1
             r.add_log(f"💀 BUST! {p.name} loses {lost:,} and their turn.", "power")
             self.next_player()
         elif w == "skip":
@@ -699,6 +836,7 @@ class Lucky(Game):
                 self.called.add(ch)
                 self.wild_letter = ch
                 self.bank[p.id] += 250 * n
+                self.record_call(p, ch, n, 250 * n, "wild")
                 r.add_log(f"🎁 WILD! The {ch}{'s' if n > 1 else ''} light up for {p.name} (+{250 * n:,}). Spin again or solve!", "power")
                 self.bots_lock()
             self.stage = "spin"
@@ -706,8 +844,10 @@ class Lucky(Game):
             hidden = self.hidden()
             if hidden:
                 ch = self.rng.choice(hidden)
+                n = self.answer.count(ch)
                 self.called.add(ch)
-                r.add_log(f"🔍 PEEK: the {ch}{'s' if self.answer.count(ch) > 1 else ''} turn over (no cash). {p.name} spins again or solves.", "power")
+                self.record_call(p, ch, n, 0, "peek")
+                r.add_log(f"🔍 PEEK: the {ch}{'s' if n > 1 else ''} turn over (no cash). {p.name} spins again or solves.", "power")
                 self.bots_lock()
             self.stage = "spin"
         elif w == "mystery":
@@ -761,21 +901,28 @@ class Lucky(Game):
             return self.next_player()
         self.called.add(ch)
         n = self.answer.count(ch)
+        pst = self.pstats.setdefault(p.id, {"calls": 0, "hits": 0, "busts": 0, "locks_won": 0})
+        pst["calls"] += 1
+        if n:
+            pst["hits"] += 1
         if n and self.hidden() and not any(c in CONSONANTS for c in self.hidden()) and not getattr(self, "vowels_only", False):
             self.vowels_only = True
             r.add_log("🔤 Only vowels are hidden now: buy one, land on ✨, or solve!", "power")   # #936
         if not n:
+            self.record_call(p, ch, 0, 0, "miss")
             r.add_log(f"❌ No {ch}. {p.name}'s turn ends.")
             return self.next_player()
         self.bots_lock()
         gain = self.value * n
         if self.wedge == "mystery":
+            self.record_call(p, ch, n, 0, "mystery")
             r.add_log(f"✅ {n} × {ch} — {p.name}: take {MYSTERY_SAFE:,}, or flip for +{MYSTERY_WIN:,} / −{MYSTERY_LOSE:,}?", "question")
             if self.spin_log and self.spin_log[-1]["by"] == p.id:
                 self.spin_log[-1].update(letter=ch, n=n)
             self.stage = "mystery"
             return self.letter_clock()
         if self.wedge == "bought":
+            self.record_call(p, ch, n, 0, "vowel")
             r.add_log(f"✅ {n} × {ch} for {p.name}.", "question")
             self.stage = "spin"
             t = r.settings["timer"]
@@ -796,6 +943,7 @@ class Lucky(Game):
                 if taken:
                     extra = f" and stole {taken:,} from {r.players[leader].name}! 🦊"
         self.bank[p.id] += gain
+        self.record_call(p, ch, n, gain, self.wedge if isinstance(self.wedge, str) else "letter")
         if self.spin_log and self.spin_log[-1]["by"] == p.id:
             self.spin_log[-1].update(gain=gain, letter=ch, n=n)
         r.add_log(f"✅ {n} × {ch} — {p.name} earns {gain:,}{extra}", "question")
@@ -875,6 +1023,7 @@ class Lucky(Game):
             if i == solver.id or not q or q.eliminated or k["guess"] != norm(self.answer):
                 continue
             self.total[i] += k["bonus"]
+            self.pstats.setdefault(i, {"calls": 0, "hits": 0, "busts": 0, "locks_won": 0})["locks_won"] += 1
             out.append({"id": i, "name": q.name, "won": k["bonus"]})
         if out:
             self.room.add_log("🔒 Locked in right: " + ", ".join(f"{o['name']} +{o['won']:,}" for o in out) + ".", "power")
@@ -903,6 +1052,9 @@ class Lucky(Game):
             won = max(self.bank[p.id], SOLVE_MIN)
         letters = [ch for ch in self.answer if ch.isalpha()]
         hidden = sum(1 for ch in letters if ch not in self.called)
+        pct_hidden = round(100 * hidden / len(letters)) if letters else 0
+        if letters and (not self.boldest_solve or pct_hidden > self.boldest_solve["pct"]):
+            self.boldest_solve = {"name": p.name, "pct": pct_hidden, "answer": self.answer}
         mind = letters and hidden * 2 >= len(letters)
         if mind:  # 🔮 half the phrase or more was still blank
             won += MIND_READER
@@ -1012,6 +1164,37 @@ class Lucky(Game):
                 ahead.add(self.answer)
         return [e for e in getattr(self.room, "lucky_archive", []) if e.get("answer") not in ahead]
 
+    def build_highlights(self, live):
+        out = []
+        pstats = getattr(self, "pstats", {})
+        by_id = {q.id: q.name for q in live}
+        # 🎯 Sharpshooter: best letter accuracy (min 2 calls)
+        shooters = [(pid, s["hits"] / s["calls"], s["hits"], s["calls"]) for pid, s in pstats.items() if pid in by_id and s.get("calls", 0) >= 2]
+        if shooters:
+            pid, acc, h, c = max(shooters, key=lambda x: (x[1], x[2]))
+            out.append({"icon": "🎯", "title": "Sharpshooter", "who": by_id[pid], "detail": f"{h}/{c} letters ({round(acc * 100)}%)"})
+        # 🍀 Biggest spin across all players
+        spins = [x for x in self.spin_log if x.get("gain", 0) > 0 and x["by"] in by_id]
+        if spins:
+            b = max(spins, key=lambda x: x["gain"])
+            det = f"+{b['gain']:,} on {b.get('label', '')}" + (f" ({b['n']}×{b['letter']})" if b.get("letter") else "")
+            out.append({"icon": "🍀", "title": "Biggest Spin", "who": by_id[b["by"]], "detail": det})
+        # 🔮 Boldest solve
+        bs = getattr(self, "boldest_solve", None)
+        if bs and bs["pct"] >= 35:
+            out.append({"icon": "🔮", "title": "Boldest Solve", "who": bs["name"], "detail": f"{bs['pct']}% hidden"})
+        # 🔒 Master predictor
+        lockers = [(pid, s["locks_won"]) for pid, s in pstats.items() if pid in by_id and s.get("locks_won", 0) > 0]
+        if lockers:
+            pid, n = max(lockers, key=lambda x: x[1])
+            out.append({"icon": "🔒", "title": "Master Predictor", "who": by_id[pid], "detail": f"{n} locked-in bonus{'es' if n > 1 else ''}"})
+        # 💀 Most unlucky
+        busters = [(pid, s["busts"]) for pid, s in pstats.items() if pid in by_id and s.get("busts", 0) > 0]
+        if busters:
+            pid, n = max(busters, key=lambda x: x[1])
+            out.append({"icon": "💀", "title": "Wheel Victim", "who": by_id[pid], "detail": f"{n} bust{'s' if n > 1 else ''}"})
+        return out
+
     def finish(self):
         r = self.room
         live = [r.players[i] for i in self.seats if i in r.players]
@@ -1021,6 +1204,7 @@ class Lucky(Game):
             if best:
                 b = max(best, key=lambda x: x["gain"])
                 self.deciding = dict(b, name=top_p.name)
+            self.highlights = self.build_highlights(live)
         if self.teams:
             tot = {}
             for q in live:
@@ -1136,6 +1320,8 @@ class Lucky(Game):
             "streak": getattr(self, "streak", None),
             "fact": (self.last_answer or {}).get("fact") if self.stage == "solved" or over else None,
             "deciding": self.deciding if over else None,
+            "highlights": getattr(self, "highlights", []) if over else [],
+            "lastCall": getattr(self, "last_call", None),
             "daily": self.daily_view(p),
             "custom": sum(1 for c in getattr(self.room, "lucky_custom", []) if not c.get("used")),
             "author": self.wrote_it(p),
