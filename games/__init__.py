@@ -145,9 +145,10 @@ from .shadowforge import ShadowForge
 from .rubiks import Rubiks
 from .croquet import Croquet
 from .torchworn import TorchwornDungeon
+from .bloom import Bloom
 
 # Order here is the order of the lobby's game picker.
-GAMES = {g.id: g for g in (Unmask, OddOne, NightWatch, QuickDraw, Relay, Trivia, Doodle, Bingo, Pond, Domino, Lucky, Switchyard, Spire, Prism, BrickBlitz, Marble, Riders, OrbSnakes, Whisker, PaintBlast, Sumo, Putt, Rally, Hockey, Sheepdog, Fuse, Snowball, Rapids, Midway, Planes, Orbit, Regatta, Tops, Couriers, Lander, Pusher, Tide, Billiards, Cannon, Stones, Archery, MeteorShot, Lanes, Wobble, Wordsmith, WordBomb, KeyClash, GridHunt, WordSearch, Garden, Safecracker, ShadowForge, FibFinder, Ladder, Chess, Checkers, ChineseCheckers, HiddenBanner, Backgammon, Go, Oware, Reversi, Hedgerow, Kindred, Realm, Drift, LastCard, Lantern, Holdem, Cribbage, Hearts, Speed, Rummy, Klondike, FreeCell, Cheat, President, Spoons, KnockOutWhist, Spades, OhHell, Euchre, Gops, Scopa, Gin, GermanWhist, FanTan, Palace, Ratscrew, Nertz, Whist, Briscola, Blitz, Ranter, BigTwo, GoFish, OldMaid, Cassino, Spite, War, NinetyNine, SixtySix, Pitch, Ecarte, FiveHundred, Canasta, Eleusis, Mao, Belote, Pinochle, Bezique, Bridge, Truc, Skat, Piquet, SeaBattle,
+GAMES = {g.id: g for g in (Unmask, OddOne, NightWatch, QuickDraw, Relay, Trivia, Doodle, Bingo, Pond, Domino, Lucky, Switchyard, Spire, Prism, BrickBlitz, Marble, Bloom, Riders, OrbSnakes, Whisker, PaintBlast, Sumo, Putt, Rally, Hockey, Sheepdog, Fuse, Snowball, Rapids, Midway, Planes, Orbit, Regatta, Tops, Couriers, Lander, Pusher, Tide, Billiards, Cannon, Stones, Archery, MeteorShot, Lanes, Wobble, Wordsmith, WordBomb, KeyClash, GridHunt, WordSearch, Garden, Safecracker, ShadowForge, FibFinder, Ladder, Chess, Checkers, ChineseCheckers, HiddenBanner, Backgammon, Go, Oware, Reversi, Hedgerow, Kindred, Realm, Drift, LastCard, Lantern, Holdem, Cribbage, Hearts, Speed, Rummy, Klondike, FreeCell, Cheat, President, Spoons, KnockOutWhist, Spades, OhHell, Euchre, Gops, Scopa, Gin, GermanWhist, FanTan, Palace, Ratscrew, Nertz, Whist, Briscola, Blitz, Ranter, BigTwo, GoFish, OldMaid, Cassino, Spite, War, NinetyNine, SixtySix, Pitch, Ecarte, FiveHundred, Canasta, Eleusis, Mao, Belote, Pinochle, Bezique, Bridge, Truc, Skat, Piquet, SeaBattle,
                            DropFour, Boxes, TicTacToe, Ultimate, Morris, Sudoku, Rubiks, Croquet, TorchwornDungeon, Minesweeper, Heist, MoonShot, Monopoly, Yacht, Farkle, Qork, ShipCrew, ShutBox, LiarsDice, Midnight, Mia, Squares, Brawl, Derby, TwentyOne, SkyDrop, StarGuard, Basketball, Pinball, RiftSplit)}
 # The lobby's groups: their order and headings. The browser gets these and the games from /games/list.js.
 CATEGORIES = [("party", "🎉 Party"), ("action", "⚡ Action"), ("strategy", "♟️ Strategy"), ("classic", "✏️ Quick classics"),
@@ -174,7 +175,7 @@ for _cat, _fams in FAMILIES.items():
 # Featured games are picked by how much work each game has had (rules + browser code).
 FEATURED = set("""
     sheepdog snake basketball brickblitz meteorshot fuse starguard paintblast skydrop spire planes marble sumo cannon whisker orbit
-    switchyard rapids tops stones regatta riftsplit lanes rally lander snowball prism riders pinball billiards midway putt archery
+    bloom switchyard rapids tops stones regatta riftsplit lanes rally lander snowball prism riders pinball billiards midway putt archery
     lantern cribbage rummy holdem
     seabattle monopoly sudoku rubiks croquet
     twentyone liars brawl
