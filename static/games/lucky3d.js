@@ -36,7 +36,7 @@ const Lucky3D = (() => {
         g.fillStyle = jg; g.fillRect(-C, -C, C * 2, C);
         for (let b = -7; b < 8; b++) { g.fillStyle = b % 2 ? '#ffffff55' : '#b4530928'; g.save(); g.translate(0, -C * 0.62); g.rotate(0.55); g.fillRect(-C, b * 64 * k, C * 2, 22 * k); g.restore(); }
         ink = '#1a1004';
-      } else if (w.value === 'freeplay') {
+      } else if (w.value === 'freespin' || w.value === 'freeplay') {
         const fg = g.createLinearGradient(0, -C, 0, -C * 0.24);
         fg.addColorStop(0, '#34d399'); fg.addColorStop(0.55, '#059669'); fg.addColorStop(1, '#064e3b');
         g.fillStyle = fg; g.fillRect(-C, -C, C * 2, C);
@@ -58,17 +58,17 @@ const Lucky3D = (() => {
       if (w.value === 'bankrupt' || w.value === 'bust') {
         g.strokeStyle = '#ef476f'; g.lineWidth = 14 * k; g.beginPath(); g.arc(0, 0, C * 0.968, arcA0, arcA1); g.stroke();
         g.strokeStyle = '#ffe8ad88'; g.lineWidth = 3 * k; g.beginPath(); g.arc(0, 0, C * 0.942, arcA0, arcA1); g.stroke();
-      } else if (w.value === 'vacation' || w.value === 'jackpot' || w.value === 'freeplay' || w.value === topCash) {
+      } else if (w.value === 'vacation' || w.value === 'jackpot' || w.value === 'freespin' || w.value === 'freeplay' || w.value === topCash) {
         g.strokeStyle = '#fff1c1cc'; g.lineWidth = 11 * k; g.beginPath(); g.arc(0, 0, C * 0.968, arcA0, arcA1); g.stroke();
       } else {
         g.strokeStyle = '#ffffff44'; g.lineWidth = 4 * k; g.beginPath(); g.arc(0, 0, C * 0.955, arcA0, arcA1); g.stroke();
       }
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
       if (typeof w.value === 'number') {
-        // stacked Wheel-of-Fortune numerals: huge, crisp, zero horizontal squishing
+        // stacked Wheel-of-Fortune numerals: huge, crisp, zero horizontal squishing (tuned for 24 slots)
         const digits = String(w.value);
-        const n = digits.length, px = (n <= 3 ? 132 : 108) * k, step = (n <= 3 ? 0.145 : 0.118) * C;
-        const startR = n <= 3 ? 0.85 : 0.865;
+        const n = digits.length, px = (n <= 3 ? 114 : 92) * k, step = (n <= 3 ? 0.14 : 0.114) * C;
+        const startR = n <= 3 ? 0.855 : 0.87;
         g.font = `800 ${px}px ${o.font}`;
         g.save();
         g.shadowColor = ink === '#fff' || ink === '#ffffff' ? 'rgba(0,0,0,0.62)' : 'rgba(255,255,255,0.4)';
@@ -80,14 +80,14 @@ const Lucky3D = (() => {
         }
         g.restore();
       } else {
-        // icon near the rim + bold radial lettering along the spoke (3x more breathing room!)
+        // icon near the rim + bold radial lettering along the spoke (tuned for 24 slots)
         const [icon, ...rest] = String(w.label).split(' '), label = rest.join(' ');
-        g.font = `${98 * k}px ${o.font}`; g.fillStyle = ink; g.fillText(icon, 0, -0.875 * C);
+        g.font = `${80 * k}px ${o.font}`; g.fillStyle = ink; g.fillText(icon, 0, -0.88 * C);
         g.save();
         g.translate(0, -0.57 * C); g.rotate(-Math.PI / 2);
-        let px = 78 * k;
+        let px = 66 * k;
         g.font = `800 ${px}px ${o.font}`;
-        const maxW = 0.44 * C, wide = g.measureText(label).width;
+        const maxW = 0.45 * C, wide = g.measureText(label).width;
         if (wide > maxW) { px = (px * maxW) / wide; g.font = `800 ${px}px ${o.font}`; }
         g.shadowColor = ink === '#1a1004' || ink === '#111' ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.7)';
         g.shadowBlur = 8 * k; g.shadowOffsetX = 2 * k;

@@ -98,7 +98,7 @@ UI.lucky = (() => {
       }
     },
   };
-  let N = 19, SLICE = (Math.PI * 2) / N, wedgeKey = '';
+  let N = 24, SLICE = (Math.PI * 2) / N, wedgeKey = '';
   const TAU = Math.PI * 2;
   // #2161.19 wheel themes, unlocked on this device by solving and winning; each lights the studio its own way
   const THEMES = {
@@ -111,10 +111,10 @@ UI.lucky = (() => {
   const themeOK = (k) => { const n = THEMES[k]?.need; return !n || (lkStats()[n[0]] || 0) >= n[1]; };
   let theme = (() => { try { const t = localStorage.getItem('lk.theme'); return THEMES[t] && themeOK(t) ? t : 'classic'; } catch { return 'classic'; } })();
   let COLORS = THEMES[theme].colors;
-  const SPECIAL = { bankrupt: '#120e1a', bust: '#120e1a', skip: '#475569', wild: '#7c3aed', steal: '#ea580c', jackpot: '#f59e0b', vacation: '#0ea5e9', vowel: '#0ea5e9', freeplay: '#059669', mystery: '#3730a3', buzz: '#e11d48' };
-  const GUIDE = { number: 'Call a consonant: that much for each one on the board. Later puzzles pay more.', bankrupt: 'BANKRUPT: lose this round\'s bank, unclaimed Vacation prizes, and your turn.', bust: 'BANKRUPT: lose this round\'s bank, unclaimed Vacation prizes, and your turn.', skip: 'Your turn ends.', wild: 'A free letter turns over and pays 250 each.',
-    steal: 'Call right: 300 a letter and take 500 from the leader.', jackpot: 'Call right to win the whole jackpot.', vacation: 'Call a consonant right to claim a dream Vacation prize (+1,550–2,500) — solve to keep it!', freeplay: 'Call any consonant (500 each) or a free vowel — misses keep your turn!',
-    mystery: 'Call right, then take 500 or flip for +1,500 / −500.', buzz: 'Everyone may solve for 6 s, one guess each.' };
+  const SPECIAL = { bankrupt: '#120e1a', bust: '#120e1a', skip: '#475569', wild: '#7c3aed', steal: '#ea580c', jackpot: '#f59e0b', vacation: '#0ea5e9', vowel: '#0ea5e9', freespin: '#059669', freeplay: '#059669', mystery: '#3730a3', buzz: '#e11d48' };
+  const GUIDE = { number: 'Call a consonant: that much for each one on the board. Top Dollar climbs each round (2,500 → 3,500 → 5,000)!', bankrupt: 'BANKRUPT: lose this round\'s bank, unclaimed Vacation prizes, and your turn.', bust: 'BANKRUPT: lose this round\'s bank, unclaimed Vacation prizes, and your turn.', skip: 'LOSE A TURN: your turn ends (unless you cash in a Free Spin token).', wild: 'A free letter turns over and pays 250 each.',
+    steal: 'Call right: 300 a letter and take 500 from the leader.', jackpot: 'Call right to win the whole jackpot.', vacation: 'Call a consonant right to claim a dream Vacation prize (+1,550–2,500) — solve to keep it!', freespin: 'Call a consonant right to earn a 🎟️ Free Spin token (+500/letter). Cash it in later to keep your turn after a miss, Lose a Turn, or Bankrupt!', freeplay: 'Call a consonant right to earn a 🎟️ Free Spin token (+500/letter).',
+    mystery: 'Call right, then take 500 or flip for +1,500 / −500 (two Mystery wedges in Round 2!).', buzz: 'Everyone may solve for 6 s, one guess each.' };
   const ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'], VOW = 'AEIOU', MIND_READER = 500;   // #1663 (the server's MIND_READER)
   const $ = (id) => document.getElementById(id);
   const colorOf = (w, i) => SPECIAL[w.value] || COLORS[i % COLORS.length];
@@ -215,7 +215,7 @@ UI.lucky = (() => {
   function tickClock(now) {
     const bar = $('lkClock'), L = S?.lucky;
     if (!bar || !L) return;
-    const due = S.phase === 'playing' && ['letter', 'vowel', 'freeplay', 'spin', 'mystery', 'buzz', 'risk', 'vote', 'wager', 'final'].includes(L.stage) && clockLeft != null;
+    const due = S.phase === 'playing' && ['letter', 'vowel', 'freeplay', 'spin', 'mystery', 'buzz', 'risk', 'use_freespin', 'vote', 'wager', 'final'].includes(L.stage) && clockLeft != null;
     bar.classList.toggle('off', !due);
     if (due) {
       const left = Math.max(0, clockLeft - (now - clockFrom) / 1000), span = Math.max(clockMax, 1);
@@ -223,7 +223,7 @@ UI.lucky = (() => {
       bar.classList.toggle('last', left < 5);
       const sec = Math.ceil(left);
       set($('lkSecs'), `${sec}s`);
-      if (sec > 0 && sec <= 5 && sec !== lastClockSec && ctx?.myTurn && ['letter', 'vowel', 'freeplay', 'spin', 'mystery', 'risk'].includes(L.stage)) {
+      if (sec > 0 && sec <= 5 && sec !== lastClockSec && ctx?.myTurn && ['letter', 'vowel', 'freeplay', 'spin', 'mystery', 'risk', 'use_freespin'].includes(L.stage)) {
         lastClockSec = sec; lkSfx.countdown();
       } else if (sec > 5) lastClockSec = 0;
     } else { set($('lkSecs'), ''); lastClockSec = 0; }
@@ -281,8 +281,8 @@ UI.lucky = (() => {
   let gfxBusy = false;
 
   // the wheel stops: every wedge has its own word, sound and light
-  const LAND = { bankrupt: ['wrong', '💀 BANKRUPT', 'bad'], bust: ['wrong', '💀 BANKRUPT', 'bad'], jackpot: ['fanfare', '⚡ JACKPOT', 'gold'], steal: ['whoosh', '🦊 STEAL', 'gold'], skip: ['thud', '⛔ SKIP', 'bad'], wild: ['power', '🎁 WILD', 'gold'],
-    vacation: ['fanfare', '🏝️ VACATION', 'gold'], vowel: ['tag', '✨ VOWEL', 'cool'], freeplay: ['power', '🎟️ FREE PLAY', 'gold'], mystery: ['power', '❓ MYSTERY', 'gold'], buzz: ['fanfare', '🔔 BUZZ: anyone can solve!', 'gold'] };
+  const LAND = { bankrupt: ['wrong', '💀 BANKRUPT', 'bad'], bust: ['wrong', '💀 BANKRUPT', 'bad'], jackpot: ['fanfare', '⚡ JACKPOT', 'gold'], steal: ['whoosh', '🦊 STEAL', 'gold'], skip: ['thud', '⛔ LOSE A TURN', 'bad'], wild: ['power', '🎁 WILD', 'gold'],
+    vacation: ['fanfare', '🏝️ VACATION', 'gold'], vowel: ['tag', '✨ VOWEL', 'cool'], freespin: ['power', '🎟️ FREE SPIN', 'gold'], freeplay: ['power', '🎟️ FREE SPIN', 'gold'], mystery: ['power', '❓ MYSTERY', 'gold'], buzz: ['fanfare', '🔔 BUZZ: anyone can solve!', 'gold'] };
   function land(spin) {
     const w = spin.wedge;
     if (!w) return;
@@ -295,7 +295,7 @@ UI.lucky = (() => {
     else if (w.value === 'jackpot') { lkSfx.fanfare(); gfx?.event('win'); coins(46, ['#ffd166', '#ffb703', '#fff3c4']); }
     else if (w.value === 'vacation') { lkSfx.vacation(); gfx?.event('win'); coins(34, ['#06d6a0', '#00b4d8', '#ffd166', '#ff9f1c']); }
     else if (w.value === 'wild') { lkSfx.sparkle(); gfx?.event('win'); coins(24, ['#b983ff', '#ffd166', '#ffffff']); }
-    else if (w.value === 'freeplay') { lkSfx.sparkle(); gfx?.event('win'); coins(24, ['#06d6a0', '#ffd166', '#ffffff']); }
+    else if (w.value === 'freespin' || w.value === 'freeplay') { lkSfx.sparkle(); gfx?.event('win'); coins(24, ['#06d6a0', '#ffd166', '#ffffff']); }
     else if (['vowel', 'mystery', 'buzz', 'steal'].includes(w.value)) { lkSfx.sparkle(); gfx?.event('cool'); }
     else ctx.sfx(cue[0]);
     Kit.stamp($('lkMark'), cue[1], cue[2], 1200);
@@ -335,6 +335,7 @@ UI.lucky = (() => {
           <button id="lkBuy" hidden></button>
           <button id="lkSolveBtn" hidden>✍️ Solve</button>
           <button id="lkRiskGo" class="primary" hidden></button><button id="lkRiskNo" hidden>Pass</button>
+          <button id="lkFsGo" class="primary" hidden>🎟️ Use Free Spin</button><button id="lkFsNo" hidden>Save token</button>
           <button id="lkTake" hidden></button><button id="lkFlip" class="primary" hidden></button>
           <button id="lkLock" hidden></button>
           <button id="lkCancel" hidden>✕ Not yet</button><button id="lkSubmit" class="primary" hidden disabled></button>
@@ -365,6 +366,7 @@ UI.lucky = (() => {
     const go = (id, fn) => { $(id).onclick = fn; };
     go('lkBuy', () => ctx.quiet(ctx.act('buy')));
     go('lkRiskGo', () => ctx.quiet(ctx.act('risk'))); go('lkRiskNo', () => ctx.quiet(ctx.act('pass')));
+    go('lkFsGo', () => ctx.quiet(ctx.act('use_freespin'))); go('lkFsNo', () => ctx.quiet(ctx.act('pass_freespin')));
     go('lkTake', () => ctx.quiet(ctx.act('take'))); go('lkFlip', () => ctx.quiet(ctx.act('flip')));
     go('lkSolveBtn', openSolve); go('lkLock', openSolve); go('lkCancel', closeSolve); go('lkSubmit', submit);
     go('lkPractice', practiceSpin);
@@ -668,6 +670,7 @@ UI.lucky = (() => {
             lkSfx.vacation(); gfx?.event('win'); coins(54, ['#06d6a0', '#00b4d8', '#ffd166', '#ff9f1c']);
           }
           const label = lc.kind === 'vacation' && lc.prize ? `${lc.prize.icon} ${lc.prize.name}! (+${num(lc.prize.value)} if solved)`
+            : lc.kind === 'freespin' ? `🎟️ Free Spin token! +${num(lc.gain)}`
             : lc.kind === 'wild' ? `🎁 ${lc.n}×${lc.ch} +${num(lc.gain)}`
             : lc.kind === 'freeplay' ? `🎟️ ${lc.n}×${lc.ch}${lc.gain > 0 ? ` +${num(lc.gain)}` : ' (free)'}`
             : lc.gain > 0 ? `${lc.n}×${lc.ch} +${num(lc.gain)}` : `${lc.n}×${lc.ch}`;
@@ -706,12 +709,16 @@ UI.lucky = (() => {
   }
 
   function strip(L) {
-    set($('lkCat'), L.stage === 'vote' ? `Puzzle ${L.round}/${L.rounds} · 🗳 vote` : L.final ? `🏁 Final · ${L.final.category}` : `Puzzle ${L.round}/${L.rounds} · ${L.category}`);
+    const rt = L.roundTheme;
+    set($('lkCat'), L.stage === 'vote' ? `Puzzle ${L.round}/${L.rounds} · 🗳 vote` : L.final ? `🏁 Bonus Round · ${L.final.category}` : `R${L.round}/${L.rounds} · ${L.category}`);
     const mask = maskOf(L), blanks = (mask.match(/_/g) || []).length, shown = (mask.match(/[A-Z]/g) || []).length;
     const tags = [];
+    if (!L.final && rt?.kind === 'mystery') tags.push(['❓ Mystery Round', 'hot', rt.desc]);
+    else if (!L.final && rt?.kind === 'prize' && L.roundPrize) tags.push([`${L.roundPrize.icon} Prize Puzzle +${num(L.roundPrize.value)}`, 'hot', `Solve this puzzle to win ${L.roundPrize.name} (+${num(L.roundPrize.value)})!`]);
+    else if (!L.final && rt?.kind === 'champ') tags.push(['🏆 Top 5,000', 'hot', rt.desc]);
     if (L.stakes && !L.final) tags.push([`📈 ×${L.stake}`, L.stake > 1 ? 'hot' : '', `Cash wedges pay ×${L.stake} in this puzzle (${L.stakes.map((x) => '×' + x).join(', ')})`]);
     if (!L.final) tags.push([`⚡ ${num(L.jackpot)}`, '', `The jackpot grows ${num(L.jackpotStep || 100)} with every spin that misses it, and goes back to ${num(L.jackpotBase || 1000)} once won`]);   // #932
-    if (!L.final && L.vacationSpot) tags.push([`${L.vacationSpot.icon} +${num(L.vacationSpot.value)}`, 'hot', `Vacation prize on the wheel: ${L.vacationSpot.name} — ${L.vacationSpot.note} (+${num(L.vacationSpot.value)} if you solve)`]);
+    if (!L.final && L.vacationSpot && rt?.kind !== 'prize') tags.push([`${L.vacationSpot.icon} +${num(L.vacationSpot.value)}`, 'hot', `Vacation prize on the wheel: ${L.vacationSpot.name} — ${L.vacationSpot.note} (+${num(L.vacationSpot.value)} if you solve)`]);
     if (blanks && blanks * 2 >= blanks + shown && !L.final && S.phase === 'playing') tags.push([`🔮 +${MIND_READER}`, '', `Mind reader: ${blanks} of ${blanks + shown} letters are hidden, so solving now pays ${MIND_READER} more`]);   // #1663
     if (L.streak?.n >= 2) tags.push([`🔥 ${ctx.player(L.streak.by)?.name ?? ''} ×${L.streak.n}`, 'hot', 'Solves in a row']);
     if (L.vowelsOnly && S.phase === 'playing' && L.stage !== 'solved' && !L.final) tags.push(['🔤 No more consonants', 'warn', 'Every consonant in the phrase is up: buy a vowel or solve']);   // #936
@@ -734,15 +741,15 @@ UI.lucky = (() => {
       : stage === 'vote' ? 'Vote for the next category.'
       : stage === 'speed' ? `Speed round: anyone can solve.${kind ? '' : guessed}`
       : stage === 'buzz' ? `🔔 Anyone can solve!${kind ? '' : guessed}`
+      : stage === 'use_freespin' ? (mine ? '🎟️ Use your Free Spin token to keep your turn?' : `🎟️ ${who} may use a Free Spin token…`)
       : stage === 'risk' ? (mine ? `You're behind: pay ${num(L.risk)} for one more spin?` : `${who} may pay ${num(L.risk)} for another spin…`)
       : stage === 'mystery' ? (mine ? '❓ Take the sure thing, or flip for it?' : `❓ ${who}: take it, or flip?`)
       : stage === 'wager' ? 'Place your wager.'
       : stage === 'final' ? (kind ? finalPrompt : 'Guess in: waiting for the others…')
       : stage === 'solved' ? (L.last?.by === 'nobody' ? 'Nobody got it. Next puzzle coming up…' : `🎉 ${L.last?.by ?? ''} +${num(L.last?.won)}`)
       : stage === 'wheel' ? `${mine ? 'Round it goes' : `${who} is spinning`}…`
-      : !mine ? (stage === 'letter' ? `${who} is calling a consonant…` : stage === 'vowel' ? `${who} is calling a vowel…` : stage === 'freeplay' ? `${who} has 🎟️ Free Play…` : `${who}'s turn.`)
-      : stage === 'freeplay' ? `🎟️ FREE PLAY: call any consonant (${num(L.value)} each) or a free vowel — misses keep your turn!`
-      : stage === 'letter' ? (L.wedge === 'mystery' ? 'Call a consonant to open the ❓ mystery.' : L.wedge === 'vacation' && L.vacationSpot ? `🏝️ Call a consonant for ${L.vacationSpot.icon} ${L.vacationSpot.name} (+${num(L.vacationSpot.value)} if solved) + ${num(L.value)} each!` : `Call a consonant: ${num(L.value)} each${L.wedge === 'jackpot' ? ` + ⚡ ${num(L.jackpot)}` : L.wedge === 'steal' ? ' + 🦊 steal' : ''}.`)
+      : !mine ? (stage === 'letter' ? `${who} is calling a consonant…` : stage === 'vowel' ? `${who} is calling a vowel…` : `${who}'s turn.`)
+      : stage === 'letter' ? (L.wedge === 'mystery' ? 'Call a consonant to open the ❓ mystery.' : L.wedge === 'freespin' ? `🎟️ Call a consonant right to claim a Free Spin token + ${num(L.value)} each!` : L.wedge === 'vacation' && L.vacationSpot ? `🏝️ Call a consonant for ${L.vacationSpot.icon} ${L.vacationSpot.name} (+${num(L.vacationSpot.value)} if solved) + ${num(L.value)} each!` : `Call a consonant: ${num(L.value)} each${L.wedge === 'jackpot' ? ` + ⚡ ${num(L.jackpot)}` : L.wedge === 'steal' ? ' + 🦊 steal' : ''}.`)
       : stage === 'vowel' ? (L.wedge === 'bought' ? 'Call the vowel you bought.' : `Call a vowel: ${num(L.value)} each.`)
       : L.allShown ? 'All letters are up — solve to bank your winnings!'
       : L.consLeft === false ? 'No more consonants: buy a vowel or solve!' : 'Your turn: spin or solve.';
@@ -755,6 +762,7 @@ UI.lucky = (() => {
     show($('lkSolveBtn'), !typing && !!kind && kind !== 'lock');
     $('lkSolveBtn').classList.toggle('primary', !!kind && (!spinNow || !!L.allShown));
     show($('lkRiskGo'), playing && mine && stage === 'risk'); show($('lkRiskNo'), playing && mine && stage === 'risk'); set($('lkRiskGo'), `🎲 Risk ${num(L.risk)}`);
+    show($('lkFsGo'), playing && mine && stage === 'use_freespin'); show($('lkFsNo'), playing && mine && stage === 'use_freespin');
     const [win, lose, safe] = L.mystery || [], myst = playing && mine && stage === 'mystery';
     show($('lkTake'), myst); show($('lkFlip'), myst); set($('lkTake'), `💵 Take ${num(safe)}`); set($('lkFlip'), `🪙 Flip: +${num(win)} / −${num(lose)}`);
     show($('lkLock'), !typing && kind === 'lock'); set($('lkLock'), `🔒 I know it: lock in for +${num(L.locks?.bonus)}`);
@@ -797,12 +805,14 @@ UI.lucky = (() => {
       d.classList.toggle('now', id === S.turn); d.classList.toggle('out', !!p.eliminated); d.classList.toggle('me', id === S.me?.id);
       const [nm, bk, tt] = d.children;
       const myPrizes = L.prizes?.[id] || [], prizeIcons = myPrizes.length ? ' ' + myPrizes.map((pr) => pr.icon).join('') : '';
-      set(nm, `${L.teams ? ['🅰', '🅱', '🅲'][L.teams[id]] + ' ' : best > 0 && total === best ? '👑 ' : ''}${p.name}${prizeIcons}${L.locks?.in?.includes(id) ? ' 🔒' : ''}`);
+      const fs = L.freeSpins?.[id] || 0, fsIcon = fs ? ` 🎟️${fs > 1 ? '×' + fs : ''}` : '';
+      set(nm, `${L.teams ? ['🅰', '🅱', '🅲'][L.teams[id]] + ' ' : best > 0 && total === best ? '👑 ' : ''}${p.name}${fsIcon}${prizeIcons}${L.locks?.in?.includes(id) ? ' 🔒' : ''}`);
       // #1673: a new round resets the banks: a plain reset, not a countdown that looks like a bust
       if (b0 != null && b0 !== bank && !(newRound && bank === 0)) Kit.tally(bk, b0, bank, 700); else if (b0 !== bank) set(bk, num(bank));
       if (t0 != null && t0 !== total) { tt.textContent = ''; const n = ctx.el('span'); tt.append('Σ ', n); Kit.tally(n, t0, total, 900); } else if (t0 == null) set(tt, `Σ ${num(total)}`);
       const prizeTip = myPrizes.length ? ` · Holding ${myPrizes.map((pr) => `${pr.icon} ${pr.name} (+${num(pr.value)})`).join(', ')}` : '';
-      d.title = `${p.name}: ${num(bank)} this puzzle, ${num(total)} in all${prizeTip}`;
+      const fsTip = fs ? ` · ${fs} Free Spin token${fs > 1 ? 's' : ''}` : '';
+      d.title = `${p.name}: ${num(bank)} this puzzle, ${num(total)} in all${fsTip}${prizeTip}`;
       // #1672: a Steal flashes the victim's loss and the thief's gain
       const flash = steal && t0 > total ? 'loss' : steal && b0 < bank ? 'gain' : '';
       if (flash) { d.classList.add(flash); setTimeout(() => d.classList.remove(flash), 1500); }

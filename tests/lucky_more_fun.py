@@ -52,21 +52,23 @@ def land(g, wedge):
 
 # the wheel
 r, g, (a, b) = game()
-check("the wheel has freeplay, mystery and buzz", all(w in g.wedges for w in ("freeplay", "mystery", "buzz")) and "peek" not in g.wedges)
-check("the view sends this game's wheel", len(g.view(a)["lucky"]["wedges"]) == len(g.wedges))
+check("the wheel has 24 slots with freespin, mystery and buzz", len(g.wedges) == 24 and all(w in g.wedges for w in ("freespin", "mystery", "buzz")) and "peek" not in g.wedges)
+check("the view sends this game's wheel", len(g.view(a)["lucky"]["wedges"]) == 24)
 r, g, _ = game(bust=False, buzz=False)
-check("low pressure: no bankrupt wedge", "bankrupt" not in g.wedges and "bust" not in g.wedges and "buzz" not in g.wedges)
+check("low pressure: 24 slots with no bankrupt or buzz wedge", len(g.wedges) == 24 and "bankrupt" not in g.wedges and "bust" not in g.wedges and "buzz" not in g.wedges)
 
-# #4 free play (replaces peek — classic Wheel of Fortune)
+# #4 free spin token (classic Wheel of Fortune)
 r, g, (a, b) = game()
-p = land(g, "freeplay")
+p = land(g, "freespin")
+hit_c = next(c for c in g.answer if c in L.CONSONANTS)
+g.act(p, {"type": "letter", "letter": hit_c})
+check("free spin awards a token + 500/letter on a right consonant", g.free_spins[p.id] == 1 and g.bank[p.id] == 500 * g.answer.count(hit_c))
 miss_ch = next(c for c in L.CONSONANTS if c not in g.answer)
+land(g, 500)
 g.act(p, {"type": "letter", "letter": miss_ch})
-check("free play miss keeps your turn", g.stage == "spin" and r.turn == p.id)
-p = land(g, "freeplay")
-vow = next(c for c in L.VOWELS if c in g.answer and c not in g.called)
-g.act(p, {"type": "letter", "letter": vow})
-check("free play allows a free vowel without losing Pure bonus", g.stage == "spin" and r.turn == p.id and p.id not in g.bought)
+check("missing a letter offers to cash in Free Spin token", g.stage == "use_freespin" and r.turn == p.id)
+g.act(p, {"type": "use_freespin"})
+check("using Free Spin keeps your turn and spends the token", g.stage == "spin" and r.turn == p.id and g.free_spins[p.id] == 0)
 
 # #11 mystery
 r, g, (a, b) = game(seed=2)

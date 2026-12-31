@@ -2,13 +2,13 @@
 
 Cash wedges pay more in later puzzles (📈). While you wait you may lock in the answer (🔒) for a bonus.
 
-Wedges: points, 💀 Bankrupt (lose your round bank, prizes and turn), ⛔ Skip, 🎁 Wild (a random
-letter is revealed for you), 🏝️ Vacation (call a consonant right to claim a dream getaway prize
-worth 1,500–2,500 if you solve!), 🦊 Steal (call right and take 500 from the leader), ⚡ Jackpot
-(call right and win the growing pot), 🎟️ Free Play (call any consonant for 500 each or a free
-vowel — misses keep your turn), ❓ Mystery (take 500 or flip), 🔔 Buzz. Vowels are bought for 250
-from your round bank. Solve on your turn to bank your round winnings (minimum 1000). Most points
-after the last round wins."""
+Wedges (24 slots, Wheel of Fortune style): cash values up to Top Dollar (2,500 → 3,500 → 5,000),
+2× 💀 Bankrupt (lose your round bank, prizes and turn), ⛔ Lose a Turn, 🎟️ Free Spin (call a
+consonant right to claim a Free Spin token — cash it in later to save your turn on a miss, Lose a
+Turn, or Bankrupt!), 🏝️ Vacation (claim a dream getaway prize worth 1,550–2,500 if you solve),
+🎁 Wild, 🦊 Steal, ⚡ Jackpot, ❓ Mystery (take 500 or flip; 2 wedges in Round 2 Mystery Round),
+and 🔔 Buzz. Round 3 is the Prize Puzzle round (solving wins a bonus Vacation getaway!). Vowels
+are bought for 250 from your round bank. Most points after the last round wins."""
 import random
 import re
 import time
@@ -20,9 +20,15 @@ from . import wordsmith
 VOWELS = "AEIOU"
 CONSONANTS = "BCDFGHJKLMNPQRSTVWXYZ"
 FREQ = "TNSRHLDCMFPGWYBVKXJQZ"  # common English consonants first
-WEDGES = [500, 250, 700, "bankrupt", 300, 600, "vacation", 400, 800, "skip", 350, 450, "wild", 900, "steal", "jackpot"]
-WEDGE_LABEL = {"bankrupt": "💀 BANKRUPT", "bust": "💀 BANKRUPT", "skip": "⛔ SKIP", "wild": "🎁 WILD", "steal": "🦊 STEAL",
-               "jackpot": "⚡ JACKPOT", "vacation": "🏝️ VACATION", "vowel": "✨ VOWEL"}
+# 24-slot Wheel of Fortune layout (Top Dollar sits right next to Bankrupt; opposite Bankrupt at index 18)
+WEDGES = [
+    500, 650, "bankrupt", 2500, 600, "vacation",
+    700, 550, "wild", 800, 500, "skip",
+    900, 600, "freespin", 750, "mystery", 500,
+    "bankrupt", 850, "steal", 650, "jackpot", "buzz",
+]
+WEDGE_LABEL = {"bankrupt": "💀 BANKRUPT", "bust": "💀 BANKRUPT", "skip": "⛔ LOSE TURN", "wild": "🎁 WILD", "steal": "🦊 STEAL",
+               "jackpot": "⚡ JACKPOT", "vacation": "🏝️ VACATION", "freespin": "🎟️ FREE SPIN", "freeplay": "🎟️ FREE SPIN", "vowel": "✨ VOWEL"}
 VACATIONS = [
     {"icon": "🌴", "name": "Maui Beach Resort", "value": 1600, "note": "Oceanfront suite & sunset luau"},
     {"icon": "🗼", "name": "Paris Getaway", "value": 1800, "note": "Boutique stay by the Seine"},
@@ -45,7 +51,7 @@ MIND_READER = 500  # 🔮 solving with at least half of the letters still hidden
 VOWEL_COST = 250   # with the Buy-a-vowel setting, paid from your round bank
 REVEAL_SECS = 4.5  # a solved puzzle stays up (and is celebrated) before the next round
 # #2161 more fun
-WEDGE_LABEL.update({"freeplay": "🎟️ FREE PLAY", "mystery": "❓ MYSTERY", "buzz": "🔔 BUZZ"})
+WEDGE_LABEL.update({"mystery": "❓ MYSTERY", "buzz": "🔔 BUZZ"})
 VOTE_SECS = 10.0       # the category vote
 SPEED_START, SPEED_DROP, SPEED_MIN, SPEED_TICK = 2500, 80, 300, 2.2   # ⚡ speed round: the prize shrinks every second
 BUZZ_SECS = 6.0        # 🔔 everyone may solve
@@ -374,13 +380,13 @@ class Lucky(Game):
     solo_bots = 2
     category = "words"
     howto = [
-        "Spin the wheel, then call a consonant. Each time it appears, you earn the wedge's value.",
-        "Right? Keep going: spin again, buy a vowel, or solve. Wrong or already called? Next player.",
+        "Spin the 24-slot Wheel of Fortune-style wheel, then call a consonant to earn the wedge's value per match.",
+        "Rounds mimic Wheel of Fortune: Round 1 Classic (2,500 Top Dollar), Round 2 Mystery Round (3,500 Top Dollar + TWO Mystery wedges), Round 3 Prize Puzzle (3,500 Top Dollar + bonus Vacation getaway for the solver), Round 4+ Championship (5,000 Top Dollar).",
         "Vowels are bought for 💰 250 from your round bank. Once all consonants in the puzzle are revealed, spinning locks — buy a vowel or solve!",
         "💀 BANKRUPT wipes your round bank and any unclaimed Vacation prizes, and ends your turn.",
+        "🎟️ FREE SPIN: call a consonant right to earn a Free Spin token (+500/letter). Cash it in later to keep your turn after a miss, Lose a Turn, or Bankrupt!",
         "🏝️ VACATION: call a consonant right to claim a dream getaway prize (+1,550 to +2,500) — solve the puzzle to keep it!",
-        "🎁 WILD reveals a free letter, 🎟️ FREE PLAY lets you call any consonant (500 each) or a free vowel without losing your turn on a miss.",
-        "🦊 STEAL takes 500 from the leader, ⚡ JACKPOT wins the pot.",
+        "🎁 WILD reveals a free letter, 🦊 STEAL takes 500 from the leader, ⚡ JACKPOT wins the pot.",
         f"❓ MYSTERY: call a letter right, then take {MYSTERY_SAFE} or flip for +{MYSTERY_WIN:,} / −{MYSTERY_LOSE}.",
         f"🔒 Know it while you wait? Lock in the answer, once a puzzle. If you're right when someone else solves it, you earn {LOCK_BASE} to {LOCK_BASE + LOCK_EARLY}: the earlier, the more.",
         "📈 The cash wedges pay more in later puzzles, up to double in the last one.",
@@ -398,7 +404,7 @@ class Lucky(Game):
     settings_schema = {
         "rounds": ("Rounds", [(2, "2 puzzles"), (3, "3 puzzles"), (5, "5 puzzles")], 3),
         "clock": ("Time to call a letter", [(0, "No limit"), (10, "10 s"), (15, "15 s"), (20, "20 s")], 15),
-        "buy": ("Buy a vowel", [(True, f"💰 On ({VOWEL_COST} from your round)"), (False, "Off: Free Play only")], True),
+        "buy": ("Buy a vowel", [(True, f"💰 On ({VOWEL_COST} from your round)"), (False, "Off")], True),
         "stakes": ("📈 Rising stakes", [(True, "On: cash wedges pay up to double by the last puzzle"), (False, "Off: the same every puzzle")], True),
         "level": ("Puzzles", [("mixed", "🎲 Mixed"), ("easy", "🙂 Easier"), ("hard", "🧠 Harder")], "mixed"),   # #937
         "pack": ("📦 Puzzle pack", [(k, v[0]) for k, v in PACKS.items()], "all"),
@@ -444,10 +450,7 @@ class Lucky(Game):
         self.last_answer = None
         self.starter = rng.randrange(len(seated))
         self.rot_n = len(seated)   # #1669: the round-starter rotation is fixed at the match's own seat count
-        # #2161: the wheel for this game (a 🎟️ free play, a ❓ mystery and a 🔔 buzz wedge; no 💀 in a low-pressure game)
-        self.wedges = [w if (w != "bankrupt" or self.s.get("bust", True)) else 250 for w in WEDGES] + ["freeplay", "mystery"]
-        if self.s.get("buzz", True):
-            self.wedges.append("buzz")
+        self.wedges = self.build_wheel(1)
         self.stakes = list(STAKES.get(self.s["rounds"], [1])) if self.s.get("stakes") else [1]
         self.locks = {}
         self.streak = {"by": None, "n": 0}
@@ -459,6 +462,8 @@ class Lucky(Game):
         self.boldest_solve = None
         self.highlights = []
         self.prizes = {p.id: [] for p in seated}
+        self.free_spins = {p.id: 0 for p in seated}
+        self.round_prize = None
         self.vacation_deck = list(VACATIONS)
         rng.shuffle(self.vacation_deck)
         self.vacation_spot = self.vacation_deck[0]
@@ -496,9 +501,38 @@ class Lucky(Game):
         st.setdefault("boldest_solve", None)
         st.setdefault("highlights", [])
         st.setdefault("prizes", {i: [] for i in st.get("seats", [])})
+        st.setdefault("free_spins", {i: 0 for i in st.get("seats", [])})
+        st.setdefault("round_prize", None)
         st.setdefault("vacation_deck", list(VACATIONS))
         st.setdefault("vacation_spot", VACATIONS[0])
         self.__dict__.update(st)
+
+    def round_theme(self, rnd=None):
+        """Authentic Wheel of Fortune round structure: Classic -> Mystery -> Prize Puzzle -> Championship."""
+        r = max(1, rnd if rnd is not None else getattr(self, "round", 1))
+        if r == 1:
+            return {"kind": "classic", "name": "🎡 Round 1 · Classic", "top": 2500, "desc": "Top Dollar is 2,500!"}
+        if r == 2:
+            return {"kind": "mystery", "name": "❓ Mystery Round", "top": 3500, "desc": "Top Dollar is 3,500 — TWO Mystery wedges on the wheel!"}
+        if r == 3:
+            return {"kind": "prize", "name": "🏝️ Prize Puzzle", "top": 3500, "desc": "Solve to also win the featured Vacation getaway!"}
+        return {"kind": "champ", "name": f"🏆 Round {r} · Championship", "top": 5000, "desc": "Top Dollar jumps to 5,000!"}
+
+    def build_wheel(self, rnd=None):
+        """Always 24 slots, adapting Top Dollar and Round 2's dual Mystery wedges like Wheel of Fortune."""
+        theme = self.round_theme(rnd)
+        w = []
+        for slot in WEDGES:
+            if slot == "bankrupt" and not self.s.get("bust", True):
+                w.append(500)
+            elif slot == "buzz" and not self.s.get("buzz", True):
+                w.append(700)
+            else:
+                w.append(slot)
+        w[3] = theme["top"]
+        if theme["kind"] == "mystery":
+            w[15] = "mystery"   # Round 2 Mystery Round: second Mystery wedge on the 24-slot wheel
+        return w
 
     def pool(self, cats=None):
         names = PACKS.get(self.s.get("pack", "all"), PACKS["all"])[1]
@@ -533,6 +567,7 @@ class Lucky(Game):
         self.total[p.id] = 0
         self.bank[p.id] = 0
         self.prizes[p.id] = []
+        self.free_spins[p.id] = 0
         self.pstats[p.id] = {"calls": 0, "hits": 0, "busts": 0, "locks_won": 0, "vacations": []}
 
     def record_call(self, p, ch, n, gain=0, kind="letter"):
@@ -594,7 +629,10 @@ class Lucky(Game):
         self.vowels_only = False    # #936
         self.bank = {i: 0 for i in self.seats}
         self.prizes = {i: [] for i in self.seats}
+        self.wedges = self.build_wheel(self.round)
         self.next_vacation()
+        theme = self.round_theme()
+        self.round_prize = dict(self.next_vacation()) if theme["kind"] == "prize" else None
         self.stage = "spin"
         self.value = 0
         self.wedge = None
@@ -608,7 +646,8 @@ class Lucky(Game):
             first = r.contenders()[0]
         if self.s.get("speed") and self.round == self.s["rounds"] and self.round > 1:
             return self.start_speed()
-        r.add_log(f"🎡 Round {self.round}/{self.s['rounds']} — category: {self.category}. {first.name} spins first.", "big")
+        extra = f" Solve to win {self.round_prize['icon']} {self.round_prize['name']} (+{self.round_prize['value']:,})!" if self.round_prize else f" {theme['desc']}"
+        r.add_log(f"{theme['name']} ({self.round}/{self.s['rounds']}) — {self.category}.{extra} {first.name} spins first.", "big")
         self.begin(first)
 
     # -- ⚡ the speed round (#2161.2 / .9): the letters turn over by themselves; anyone may buzz in and solve
@@ -743,14 +782,33 @@ class Lucky(Game):
         self.stage = "spin"
         self.room.begin_turn(p.id)
 
-    def next_player(self, risk=True):
-        """The turn passes on. #2161.10: a trailing player may first pay to spin once more."""
+    def next_player(self, risk=True, allow_freespin=True):
+        """The turn passes on. Classic Wheel of Fortune: a player holding a 🎟️ Free Spin token may cash it in
+        to keep their turn (even after Bankrupt, though Bankrupt still clears their round bank)."""
         r = self.room
         p = r.players.get(r.turn)
+        if allow_freespin and p and not p.eliminated and getattr(self, "free_spins", {}).get(p.id, 0) > 0 and self.hidden():
+            if p.bot:
+                if p.bot != "easy" or random.random() < 0.7:
+                    return self.use_freespin(p)
+            else:
+                self.stage = "use_freespin"
+                r.deadline = time.time() + RISK_SECS
+                r.add_log(f"🎟️ {p.name} has a Free Spin token — use it to keep your turn?", "power")
+                return
         if risk and p and not p.eliminated and self.offer_risk(p):
             return
         self.stage = "spin"
         r.advance()
+
+    def use_freespin(self, p):
+        if getattr(self, "free_spins", {}).get(p.id, 0) <= 0:
+            raise GameError("You don't have a Free Spin token.")
+        self.free_spins[p.id] -= 1
+        self.stage = "spin"
+        t = self.room.settings["timer"]
+        self.room.deadline = time.time() + t if t else None
+        self.room.add_log(f"🎟️ {p.name} uses a Free Spin token and keeps their turn!", "power")
 
     def offer_risk(self, p):
         live = [i for i in self.seats if i in self.room.players and not self.room.players[i].eliminated]
@@ -818,11 +876,17 @@ class Lucky(Game):
             if t not in ("take", "flip"):
                 raise GameError(f"Take {MYSTERY_SAFE} or flip.")
             return self.mystery(p, t == "flip")
+        if self.stage == "use_freespin":
+            if t == "use_freespin":
+                return self.use_freespin(p)
+            if t == "pass_freespin":
+                return self.next_player(risk=True, allow_freespin=False)
+            raise GameError("Use your Free Spin token or pass.")
         if self.stage == "risk":
             if t == "risk":
                 return self.take_risk(p)
             if t == "pass":
-                return self.next_player(risk=False)
+                return self.next_player(risk=False, allow_freespin=False)
             raise GameError("Risk it or pass.")
         if self.stage == "wheel":
             raise GameError("The wheel is still spinning!")
@@ -903,7 +967,7 @@ class Lucky(Game):
             r.add_log(f"💀 BANKRUPT! {p.name} loses {lost:,}{extra} and their turn.", "power")
             self.next_player()
         elif w == "skip":
-            r.add_log(f"⛔ {p.name} lands on SKIP.", "power")
+            r.add_log(f"⛔ {p.name} lands on LOSE A TURN.", "power")
             self.next_player()
         elif w == "wild":
             hidden = [c for c in self.hidden() if c in CONSONANTS] or self.hidden()
@@ -917,10 +981,10 @@ class Lucky(Game):
                 r.add_log(f"🎁 WILD! The {ch}{'s' if n > 1 else ''} light up for {p.name} (+{250 * n:,}). Spin again or solve!", "power")
                 self.bots_lock()
             self.stage = "spin"
-        elif w in ("freeplay", "peek"):
-            self.value, self.stage = self.worth(500), "freeplay"
+        elif w in ("freespin", "freeplay", "peek"):
+            self.value, self.stage = self.worth(500), "letter"
             self.letter_clock()
-            r.add_log(f"🎟️ FREE PLAY! {p.name} may call any consonant ({self.value:,} each) or a free vowel — misses keep the turn!", "power")
+            r.add_log(f"🎟️ FREE SPIN! Call a consonant right to earn a Free Spin token plus {self.value:,} per letter!", "power")
         elif w == "mystery":
             self.value, self.stage = 0, "letter"
             self.letter_clock()
@@ -1022,6 +1086,9 @@ class Lucky(Game):
             r.deadline = time.time() + t if t else None
             return
         extra = ""
+        if self.wedge in ("freespin", "freeplay"):
+            self.free_spins[p.id] = getattr(self, "free_spins", {}).get(p.id, 0) + 1
+            extra = " and earned a 🎟️ Free Spin token!"
         if self.wedge == "vacation":
             spot = dict(getattr(self, "vacation_spot", None) or VACATIONS[0])
             self.prizes.setdefault(p.id, []).append(spot)
@@ -1085,7 +1152,7 @@ class Lucky(Game):
 
     def can_lock(self, p):
         return (p.id in self.seats and not p.eliminated and p.id != self.room.turn and p.id not in self.locks
-                and self.room.phase == "playing" and self.stage in ("spin", "wheel", "letter", "vowel", "freeplay", "mystery", "risk") and not self.wrote_it(p))
+                and self.room.phase == "playing" and self.stage in ("spin", "wheel", "letter", "vowel", "freeplay", "mystery", "risk", "use_freespin") and not self.wrote_it(p))
 
     def lock_in(self, p, guess):
         """Nothing here may say whether the answer is right: not the reply, not the log, not the view."""
@@ -1164,6 +1231,9 @@ class Lucky(Game):
                  [["Round bank", bank]] + ([["Solve minimum top-up", SOLVE_MIN - bank]] if bank < SOLVE_MIN else []))
         parts += [["🔮 Mind reader", MIND_READER]] if mind else []
         won_prizes = list(getattr(self, "prizes", {}).get(p.id, []))
+        rp = getattr(self, "round_prize", None)
+        if rp:
+            won_prizes.append({"icon": rp["icon"], "name": f"Prize Puzzle: {rp['name']}", "value": rp["value"], "note": rp.get("note", "")})
         for pr in won_prizes:
             won += pr["value"]
             parts.append([f"{pr['icon']} {pr['name']}", pr["value"]])
@@ -1361,8 +1431,10 @@ class Lucky(Game):
             t = r.settings["timer"]
             r.deadline = time.time() + t if t else None
             return
+        if self.stage == "use_freespin":
+            return self.next_player(risk=True, allow_freespin=False)
         if self.stage == "risk":
-            return self.next_player(risk=False)
+            return self.next_player(risk=False, allow_freespin=False)
         if self.stage == "mystery":
             return self.mystery(self.room.players[self.room.turn], False)
         if self.stage == "solved":
@@ -1376,7 +1448,7 @@ class Lucky(Game):
             r.add_log(f"⏰ {p.name} ran out of time: the {VOWEL_COST} for the vowel goes back to their round bank.", "power")
         else:
             r.add_log(f"⏰ {p.name if p else 'The player'} ran out of time.", "power")
-        self.next_player(risk=False)
+        self.next_player(risk=False, allow_freespin=False)
 
     def on_leave(self, p):
         """#930: a player leaving mid-turn: whatever their wheel or letter was doing ends, and the next player
@@ -1445,6 +1517,7 @@ class Lucky(Game):
             "spin": spin, "round": self.round, "rounds": self.s["rounds"], "jackpot": self.jackpot,
             "bank": self.bank, "total": self.total, "seats": self.seats, "last": self.last_answer,
             "prizes": getattr(self, "prizes", {}), "vacationSpot": getattr(self, "vacation_spot", VACATIONS[0]),
+            "freeSpins": getattr(self, "free_spins", {}), "roundTheme": self.round_theme(), "roundPrize": getattr(self, "round_prize", None),
             "standings": self.standings() if self.stage == "solved" else None,
             "buy": VOWEL_COST if self.s.get("buy") else None, "clock": self.s.get("clock") or self.room.settings["timer"] or None,
             "archive": self.archive(), "gameNo": getattr(self.room, "game_no", 0),
