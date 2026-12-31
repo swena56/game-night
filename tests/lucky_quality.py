@@ -32,8 +32,9 @@ check("at least 210 unique puzzles", len(all_phrases) >= 210 and len(all_phrases
 check("all phrases are clean A-Z and single spaces", all(re.fullmatch(r"[A-Z]+( [A-Z]+)*", ph) for ph in all_phrases))
 check("all 11 categories have at least 13 puzzles", all(len(ps) >= 13 for ps in L.PUZZLES.values()))
 bad_facts = [k for k in L.FACTS if k not in set(all_phrases)]
+missing_facts = [ph for ph in all_phrases if ph not in L.FACTS]
 check("every trivia fact matches a real puzzle", not bad_facts, bad_facts)
-check("at least 95 curated trivia facts", len(L.FACTS) >= 95, len(L.FACTS))
+check("100% curated trivia coverage across all puzzles", not missing_facts, f"{len(L.FACTS)}/{len(all_phrases)}")
 
 # -- 2. Bot safety on custom 📝 Room puzzles (no KeyError in try_solve)
 r = server.Room("LQ1")
@@ -84,7 +85,38 @@ p = r.players[r.turn]
 g.act(p, {"type": "solve", "guess": "   !!!"})
 check("empty solve guess passes turn without polluting wrong set", "" not in g.wrong and r.turn != p.id)
 
-# -- 5. Multi-mode bot simulation: finishes cleanly & serializes views
+# -- 5. lastCall telemetry & end-of-match highlights
+r = server.Room("LQ4")
+ps = [r.add_player("Ann"), r.add_player("Bo")]
+r.switch_game("lucky")
+r.settings.update(rounds=2)
+r.start()
+g = r.game
+p = r.players[r.turn]
+g.act(p, {"type": "spin"})
+g.spin["wedge"] = g.wedges.index(500)
+g.on_timeout()
+ch = next(c for c in g.answer if c in L.CONSONANTS)
+g.act(p, {"type": "letter", "letter": ch})
+lc = g.view(p)["lucky"]["lastCall"]
+check("lastCall reports hit letter, count and gain", lc and lc["ch"] == ch and lc["n"] == g.answer.count(ch) and lc["gain"] == 500 * lc["n"], lc)
+# miss call
+miss_ch = next(c for c in L.CONSONANTS if c not in g.answer and c not in g.called)
+g.act(p, {"type": "spin"})
+g.spin["wedge"] = g.wedges.index(500)
+g.on_timeout()
+g.act(p, {"type": "letter", "letter": miss_ch})
+lc2 = g.view(p)["lucky"]["lastCall"]
+check("lastCall reports miss with n=0 and advancing seq", lc2 and lc2["ch"] == miss_ch and lc2["n"] == 0 and lc2["seq"] > lc["seq"], lc2)
+# solve & finish -> highlights populated
+g.act(r.players[r.turn], {"type": "solve", "guess": g.answer})
+g.on_timeout()
+g.act(r.players[r.turn], {"type": "solve", "guess": g.answer})
+hl = g.view(p)["lucky"]["highlights"]
+titles = {h["title"] for h in hl}
+check("match highlights generated at game over", r.phase == "over" and "Biggest Spin" in titles and "Sharpshooter" in titles, hl)
+
+# -- 6. Multi-mode bot simulation: finishes cleanly & serializes views
 for idx, opts in enumerate([
     {"rounds": 3, "stakes": True, "buy": True},
     {"rounds": 3, "vote": True, "speed": True, "final": True},

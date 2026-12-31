@@ -6,7 +6,7 @@ UI.lucky = (() => {
   let rest = 0, anim = null, drag = null, coast = null, seenSpin = 0, spinDir = 1;
   let prevBoard = '', boardKey = '', tiles = [], flipAt = {}, flipTimers = [], cheered = '', prevBank = null, prevTotal = null;
   let ptr = { a: 0, v: 0 }, lastFrame = 0, lastDraw = 0, landed = 0, lastPeg = null, dirty = true;
-  let lastRound = null, turnWasMine = null, heard = null, podKey = '', seenStats = '', prevStage = '', prevCalled = [], lastClockSec = 0;
+  let lastRound = null, turnWasMine = null, heard = null, podKey = '', seenStats = '', prevStage = '', prevCalled = [], lastClockSec = 0, seenCall = 0;
   let sv = null;           // solving on the board: { key, fill: { tile: letter }, cur, open }
   let charge = null;       // the Spin button held down: when it started
   const clearFlips = () => { flipTimers.forEach(clearTimeout); flipTimers = []; };
@@ -36,11 +36,47 @@ UI.lucky = (() => {
     miss() {
       if (typeof Snd !== 'undefined') {
         Snd.play((t, K) => {
-          const d = K.at({ room: 'room', send: 0.2, vol: 0.5 });
+          const d = K.at({ room: 'room', send: 0.2, vol: 0.46 });
           K.mode(d, t, 196, 0.2, 0.09, { f1: 175, type: 'triangle' });
           K.mode(d, t + 0.09, 155, 0.22, 0.14, { f1: 140, type: 'triangle' });
         });
       } else ctx?.sfx?.('bad');
+    },
+    bust() {
+      if (typeof Snd !== 'undefined') {
+        Snd.play((t, K) => {
+          const d = K.at({ room: 'hall', send: 0.35, vol: 0.52 });
+          K.sweep(d, t, { f0: 210, f1: 148, dur: 0.22, vol: 0.18, type: 'triangle' });
+          K.sweep(d, t + 0.2, { f0: 146, f1: 92, dur: 0.38, vol: 0.2, type: 'triangle' });
+        });
+      } else ctx?.sfx?.('wrong');
+    },
+    fanfare() {
+      if (typeof Snd !== 'undefined') {
+        Snd.play((t, K) => {
+          const d = K.at({ room: 'hall', send: 0.55, vol: 0.52 });
+          [523.25, 659.25, 783.99, 987.77, 1174.66].forEach((f, i) => {
+            K.mode(d, t + i * 0.065, f, 0.16, 0.42, { detune: 0.008 });
+            K.mode(d, t + i * 0.065, f * 2, 0.05, 0.2, { detune: 0.008 });
+          });
+        });
+      } else ctx?.sfx?.('fanfare');
+    },
+    sparkle() {
+      if (typeof Snd !== 'undefined') {
+        Snd.play((t, K) => {
+          const d = K.at({ room: 'hall', send: 0.42, vol: 0.44 });
+          [659.25, 880, 1174.66].forEach((f, i) => K.mode(d, t + i * 0.05, f, 0.14, 0.24));
+        });
+      } else ctx?.sfx?.('power');
+    },
+    tap() {
+      if (typeof Snd !== 'undefined') {
+        Snd.play((t, K) => {
+          const d = K.at({ room: 'room', send: 0.1, vol: 0.3 });
+          K.mode(d, t, 760, 0.12, 0.014, { type: 'triangle' });
+        });
+      } else ctx?.sfx?.('tick');
     },
     countdown() {
       if (typeof Snd !== 'undefined') {
@@ -90,7 +126,7 @@ UI.lucky = (() => {
     const need = (((dir * (-centre - from)) % TAU) + TAU) % TAU;
     return from + dir * (spin.turns * TAU + need);
   }
-  const ease = (t) => 1 - (1 - t) ** 3;
+  const ease = (t) => 1 - Math.pow(1 - t, 3.6);
 
   function currentAngle(now) {
     if (drag) return rest;
@@ -111,19 +147,23 @@ UI.lucky = (() => {
 
   // ---------- SVG fallback wheel
   function buildSvg(wedges) {
-    const r = 100, parts = [];
+    const r = 96, cx = 100, cy = 100, parts = [], pegs = [];
     wedges.forEach((w, i) => {
       const a0 = -Math.PI / 2 + i * SLICE, a1 = a0 + SLICE;
-      const p = (a) => `${r + r * Math.cos(a)},${r + r * Math.sin(a)}`;
-      parts.push(`<path d="M${r},${r} L${p(a0)} A${r},${r} 0 0,1 ${p(a1)} Z" fill="${colorOf(w, i)}" stroke="#fff8"/>`);
+      const p = (a) => `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`;
+      parts.push(`<path d="M${cx},${cy} L${p(a0)} A${r},${r} 0 0,1 ${p(a1)} Z" fill="${colorOf(w, i)}" stroke="#ffe3a088" stroke-width="0.9"/>`);
+      pegs.push(`<circle cx="${(cx + (r - 2.5) * Math.cos(a0)).toFixed(1)}" cy="${(cy + (r - 2.5) * Math.sin(a0)).toFixed(1)}" r="1.7" fill="#fff4c2" stroke="#8a5a00" stroke-width="0.5"/>`);
       const mid = ((a0 + SLICE / 2) * 180) / Math.PI;
       // #925: a long label gets smaller type (and a tighter run) so it stays inside its slice
       const label = String(w.label), fs = Math.max(5.5, Math.min(9, 58 / Math.max(1, [...label].length)));
-      parts.push(`<text x="${r * 1.9}" y="${r}" transform="rotate(${mid} ${r} ${r})" text-anchor="end" dominant-baseline="middle"
-        font-size="${fs.toFixed(1)}" font-weight="700" fill="${inkOf(colorOf(w, i))}"${[...label].length > 6 ? ' textLength="62" lengthAdjust="spacingAndGlyphs"' : ''}>${label}</text>`);
+      parts.push(`<text x="${cx + r * 0.88}" y="${cy}" transform="rotate(${mid} ${cx} ${cy})" text-anchor="end" dominant-baseline="middle"
+        font-size="${fs.toFixed(1)}" font-weight="800" fill="${inkOf(colorOf(w, i))}"${[...label].length > 6 ? ' textLength="60" lengthAdjust="spacingAndGlyphs"' : ''}>${label}</text>`);
     });
-    return `<svg viewBox="0 0 200 200" class="lk-wheel"><g id="lkSvgWheel">${parts.join('')}</g>
-      <circle cx="100" cy="100" r="14" fill="#ffd166"/></svg><div class="lk-pointer" id="lkSvgPtr">▼</div>`;
+    return `<svg viewBox="0 0 200 200" class="lk-wheel"><defs>
+      <radialGradient id="lkSvgSheen"><stop offset="0%" stop-color="#000" stop-opacity=".42"/><stop offset="48%" stop-color="#000" stop-opacity=".12"/><stop offset="86%" stop-color="#fff" stop-opacity=".14"/><stop offset="100%" stop-color="#000" stop-opacity=".22"/></radialGradient>
+      <radialGradient id="lkSvgHub"><stop offset="0%" stop-color="#fff4c2"/><stop offset="65%" stop-color="#ffd166"/><stop offset="100%" stop-color="#b87d14"/></radialGradient>
+    </defs><g id="lkSvgWheel"><circle cx="100" cy="100" r="99" fill="#1c1433" stroke="#ffd166" stroke-width="2"/>${parts.join('')}<circle cx="100" cy="100" r="${r}" fill="url(#lkSvgSheen)" pointer-events="none"/>${pegs.join('')}</g>
+      <circle cx="100" cy="100" r="16" fill="url(#lkSvgHub)" stroke="#ffe8ad" stroke-width="1.5"/><circle cx="100" cy="100" r="7" fill="#1c1433" stroke="#ffd166" stroke-width="1"/></svg><div class="lk-pointer" id="lkSvgPtr">▼</div>`;
   }
   const drawSvg = () => { $('lkSvg').innerHTML = buildSvg(S.lucky.wedges); };
 
@@ -187,7 +227,9 @@ UI.lucky = (() => {
     tickClock(now);
     const dt = Math.min(0.05, lastFrame ? (now - lastFrame) / 1000 : 0.016); lastFrame = now;
     if (charge != null) {   // the Spin button held down: the power swings up and down until it's let go
-      const t = ((now - charge) / 900) % 2; $('lkSpin').style.setProperty('--pow', t < 1 ? t : 2 - t);
+      const t = ((now - charge) / 900) % 2, p = t < 1 ? t : 2 - t, b = $('lkSpin');
+      b.style.setProperty('--pow', p);
+      set(b.querySelector('small'), p < 0.34 ? 'Gentle' : p < 0.72 ? 'Firm' : 'Full power!');
     }
     const was = anim, endAt = anim ? anim.start + anim.dur : 0, a = currentAngle(now);
     const left = anim ? (endAt - now) / anim.dur : 0, moving = !!(anim || drag || coast);
@@ -238,30 +280,31 @@ UI.lucky = (() => {
       ctx.sfx('place'); Kit.stamp($('lkMark'), num(w.value), 'gold', 900);
       return;
     }
-    ctx.sfx(cue[0]); Kit.stamp($('lkMark'), cue[1], cue[2], 1200);
-    if (w.value === 'bust') gfx?.event('bust');
-    else if (w.value === 'jackpot') { gfx?.event('win'); coins(46, ['#ffd166', '#ffb703', '#fff3c4']); }
-    else if (w.value === 'wild') { gfx?.event('win'); coins(24, ['#b983ff', '#ffd166', '#ffffff']); }
-    else if (['vowel', 'peek', 'mystery', 'buzz', 'steal'].includes(w.value)) gfx?.event('cool');
+    if (w.value === 'bust') { lkSfx.bust(); gfx?.event('bust'); }
+    else if (w.value === 'jackpot') { lkSfx.fanfare(); gfx?.event('win'); coins(46, ['#ffd166', '#ffb703', '#fff3c4']); }
+    else if (w.value === 'wild') { lkSfx.sparkle(); gfx?.event('win'); coins(24, ['#b983ff', '#ffd166', '#ffffff']); }
+    else if (['vowel', 'peek', 'mystery', 'buzz', 'steal'].includes(w.value)) { lkSfx.sparkle(); gfx?.event('cool'); }
+    else ctx.sfx(cue[0]);
+    Kit.stamp($('lkMark'), cue[1], cue[2], 1200);
   }
   // the game plays its own sounds (ownSounds), so the turn's outcome gets one clear cue here; the wedge's came with land()
   function outcomeSound() {
     const log = S.log || [], last = log.at(-1)?.id ?? 0, fresh = heard == null ? [] : log.filter((e) => e.id > heard);
     heard = last;
     const has = (re) => fresh.some((e) => re.test(e.text));
-    if (has(/🔮 Mind reader/)) ctx.sfx('win');   // (its callout is the server's moment)
-    else if (has(/^🎉/)) ctx.sfx('fanfare');
+    if (has(/🔮 Mind reader/)) lkSfx.fanfare();   // (its callout is the server's moment)
+    else if (has(/^🎉/)) lkSfx.fanfare();
     else if (has(/^❌/)) lkSfx.miss();
     else if (has(/^(🙅|🔁|⏰)/)) ctx.sfx('bad');
     else if (has(/^✅/)) ctx.sfx('good');
     else if (has(/^🔒/)) ctx.sfx('tag');
-    if (has(/jackpot of/)) { gfx?.event('win'); coins(70, ['#ffd166', '#ffb703', '#fff3c4']); }
+    if (has(/jackpot of/)) { lkSfx.fanfare(); gfx?.event('win'); coins(70, ['#ffd166', '#ffb703', '#fff3c4']); }
   }
 
   // ---------- mount
   function mount(main, side) {
     rest = 0; anim = drag = coast = null; seenSpin = 0; spinDir = 1; prevBoard = ''; boardKey = ''; tiles = []; flipAt = {}; cheered = ''; prevBank = prevTotal = null;
-    lastRound = turnWasMine = heard = null; podKey = seenStats = prevStage = ''; prevCalled = []; lastClockSec = 0; sv = null; charge = null; wedgeKey = ''; landed = 0; lastDraw = 0; lastPeg = null; dirty = true; gfxBusy = false; clockStage = '';
+    lastRound = turnWasMine = heard = null; podKey = seenStats = prevStage = ''; prevCalled = []; lastClockSec = 0; seenCall = 0; sv = null; charge = null; wedgeKey = ''; landed = 0; lastDraw = 0; lastPeg = null; dirty = true; gfxBusy = false; clockStage = '';
     fx = null; fxLive = false;
     main.innerHTML = `<div class="lucky">
       <div id="lkStage" class="lk-stage"><div id="lkSvg"></div><canvas id="lkFx" class="lk-fx"></canvas><i id="lkMark" class="lk-mark"></i>
@@ -346,7 +389,7 @@ UI.lucky = (() => {
   function spinButton() {
     const b = $('lkSpin');
     let held = null;
-    const stop = () => { charge = null; b.classList.remove('charging'); };
+    const stop = () => { charge = null; b.classList.remove('charging'); set(b.querySelector('small'), 'hold for power'); };
     b.onpointerdown = (e) => { if (b.disabled || e.button) return; held = null; charge = performance.now(); b.classList.add('charging'); };
     b.onpointerup = () => { if (charge == null) return; const t = performance.now() - charge; held = t < 220 ? 0.5 : +b.style.getPropertyValue('--pow') || 0; stop(); };
     b.onpointercancel = b.onpointerleave = stop;
@@ -480,7 +523,7 @@ UI.lucky = (() => {
     sv.fill[sv.cur] = ch;
     const at = sv.slots.indexOf(sv.cur), next = [...sv.slots.slice(at + 1), ...sv.slots.slice(0, at)].find((k) => !sv.fill[k]);
     sv.cur = next ?? sv.slots[Math.min(at + 1, sv.slots.length - 1)];
-    ctx.sfx('tick'); draw();
+    lkSfx.tap(); draw();
   }
   function erase() {
     if (!sv?.open) return;
@@ -531,7 +574,11 @@ UI.lucky = (() => {
       else if (e.key === 'Backspace') erase();
       else if (e.key === 'Enter' && (!btn || btn.closest('#lkKeys, #lkBtns')) && btn?.id !== 'lkCancel') submit();
       else if (e.key === 'Escape') closeSolve();
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const at = sv.slots.indexOf(sv.cur) + (e.key === 'ArrowLeft' ? -1 : 1); if (sv.slots[at] != null) { sv.cur = sv.slots[at]; paintBoard(); } }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Tab') {
+        const dir = e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey) ? -1 : 1;
+        const at = (sv.slots.indexOf(sv.cur) + dir + sv.slots.length) % sv.slots.length;
+        if (sv.slots[at] != null) { sv.cur = sv.slots[at]; paintBoard(); }
+      }
       else return;
       e.preventDefault(); return;
     }
@@ -583,10 +630,25 @@ UI.lucky = (() => {
     const ck = `${L.stage}:${S.turn}:${L.round}:${L.called.length}`;
     if (ck !== clockStage || (clockLeft ?? 0) > clockMax) { clockStage = ck; clockMax = L.stage === 'letter' || L.stage === 'vowel' ? Math.max(L.clock || 0, clockLeft || 0) : clockLeft || 1; }
     const turned = draw();
-    // money won this turn floats up off the board
-    if (prevBank && S.turn && !newRound) {
+    // synchronized letter-call feedback over the board
+    const lc = L.lastCall;
+    if (lc && lc.seq !== seenCall) {
+      const firstView = seenCall === 0;
+      seenCall = lc.seq;
+      if (!firstView && !newRound) {
+        if (lc.n > 0) {
+          const wall = $('lkBoard')?.parentElement;
+          if (wall) { wall.classList.remove('hit-glow'); void wall.offsetWidth; wall.classList.add('hit-glow'); flipTimers.push(setTimeout(() => wall.classList.remove('hit-glow'), 950)); }
+          const label = lc.kind === 'wild' ? `🎁 ${lc.n}×${lc.ch} +${num(lc.gain)}`
+            : lc.kind === 'peek' ? `🔍 ${lc.n}×${lc.ch}`
+            : lc.gain > 0 ? `${lc.n}×${lc.ch} +${num(lc.gain)}` : `${lc.n}×${lc.ch}`;
+          flipTimers.push(setTimeout(() => Kit.flyText($('lkBoard'), label, 'gold'), Math.min(turned, 5) * 280));
+        } else {
+          Kit.flyText($('lkBoard'), `No ${lc.ch}`, 'bad');
+        }
+      }
+    } else if (prevBank && S.turn && !newRound && !lc) {
       const gain = (L.bank[S.turn] ?? 0) - (prevBank[S.turn] ?? 0);
-      // #1658: tracked like the flips, so a new puzzle or leaving the game drops a pending popup
       if (gain > 0) flipTimers.push(setTimeout(() => Kit.flyText($('lkBoard'), `+${num(gain)}`, 'gold'), Math.min(turned, 6) * 320));
     }
     // #1674: when the turn comes round to you, a soft chime and a pulse on the spin button
@@ -744,12 +806,22 @@ UI.lucky = (() => {
     const go = ctx.el('button', 'primary', 'Lock it in'); go.onclick = () => ctx.quiet(ctx.act('wager', { amount: +inp.value }));
     box.append(inp, out, go);
   }
-  // #2161.14 the fact, #2161.20 report, #2161.18 the deciding spin
+  // #2161.14 the fact, #2161.20 report, #2161.18 the deciding spin, and end-of-match highlights
   function endCard(L) {
-    const box = $('lkEnd'), show = (L.stage === 'solved' || S.phase !== 'playing') && (L.last || L.deciding);
-    const key = show ? `${L.round}:${S.phase}:${L.last?.answer}` : '';
+    const box = $('lkEnd'), show = (L.stage === 'solved' || S.phase !== 'playing') && (L.last || L.deciding || L.highlights?.length);
+    const key = show ? `${L.round}:${S.phase}:${L.last?.answer}:${L.highlights?.length || 0}` : '';
     if (box.dataset.k === key) return; box.dataset.k = key; box.innerHTML = '';
     if (!show) return;
+    if (S.phase !== 'playing' && L.highlights?.length) {
+      const wrap = ctx.el('div', 'lk-awards');
+      wrap.append(ctx.el('div', 'lk-arc-h', '🏆 Match highlights'));
+      for (const h of L.highlights) {
+        const row = ctx.el('div', 'lk-award');
+        row.append(ctx.el('span', 'lk-aw-i', h.icon), ctx.el('b', '', `${h.title}: ${h.who}`), ctx.el('small', '', h.detail));
+        wrap.append(row);
+      }
+      box.append(wrap);
+    }
     if (L.fact && L.last?.answer) box.append(ctx.el('p', 'lk-fact', `💡 ${L.fact}`));
     if (L.last?.answer) {
       const rep = ctx.el('button', 'btn small', '🚩 Report this phrase');

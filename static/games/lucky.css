@@ -30,12 +30,13 @@
 .lk-tag.hot { background: #ffb70326; border-color: #ffb70380; color: var(--lk-gold); }
 .lk-tag.warn { background: #00b4d826; border-color: #00b4d880; color: #9be7f7; }
 /* the phrase wall: a gold studio frame round lit glass */
-.lk-wall { position: relative; height: var(--lk-wall); border-radius: var(--radius); padding: 4px; background: linear-gradient(160deg, #ffe8ad, #c48b24 30%, #6b430c 55%, #f0c25c); box-shadow: 0 4px 18px #0008, 0 0 0 1px #ffe8ad33; }
+.lk-wall { position: relative; height: var(--lk-wall); border-radius: var(--radius); padding: 4px; background: linear-gradient(160deg, #ffe8ad, #c48b24 30%, #6b430c 55%, #f0c25c); box-shadow: 0 4px 18px #0008, 0 0 0 1px #ffe8ad33; transition: box-shadow .28s ease; }
+.lk-wall.hit-glow { box-shadow: 0 4px 26px #ffd16688, 0 0 0 2px #ffe8adcc; }
 .lk-wall:has(.lk-board.won) { box-shadow: 0 4px 24px #ffd16666, 0 0 0 2px #ffe8ad99; }
 .lk-board { height: 100%; border-radius: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--tw, 30px) * .1);
   background: radial-gradient(ellipse at 50% 0, #4a3696, #19103c 76%); box-shadow: inset 0 0 20px #000b, inset 0 1px 0 #ffffff22; overflow: hidden; }
 .lk-line { display: flex; gap: calc(var(--tw, 30px) * .55); }
-.lk-word { display: flex; gap: calc(var(--tw, 30px) * .08); }
+.lk-word { display: flex; gap: calc(var(--tw, 30px) * .08); perspective: 650px; }
 .lk-tile { width: var(--tw, 30px); height: calc(var(--tw, 30px) * 1.22); display: grid; place-items: center; border-radius: calc(var(--tw, 30px) * .14); color: #1a1030;
   font: 800 calc(var(--tw, 30px) * .84)/1 var(--font-display); background: linear-gradient(180deg, #9d86f0, #6a4fd0 60%, #5a3fbf); box-shadow: inset 0 1px 0 #fff5, inset 0 -2px 0 #0003, 0 2px 4px #0006; }
 .lk-tile i { font-style: normal; transform: translateY(.06em); }
@@ -137,6 +138,11 @@ body.land[data-land="side"] #lkSpin small { display: none; }
 .lk-arc b { min-width: 0; overflow-wrap: anywhere; font-size: 13px; letter-spacing: .03em; }
 .lk-arc-by { font-size: 12px; font-weight: 700; white-space: nowrap; }
 /* the side panel's extras */
+.lk-awards { display: grid; gap: 4px; margin-bottom: 8px; }
+.lk-award { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 6px; padding: 4px 6px; border-radius: 8px; background: var(--tint-2); border: 1px solid var(--line); }
+.lk-aw-i { grid-row: span 2; display: grid; place-items: center; font-size: 16px; }
+.lk-award b { font-size: 12px; }
+.lk-award small { font-size: 11px; color: var(--muted); }
 .lk-fact { font-size: 13px; margin: 6px 0; }
 .lk-end .btn { margin: 4px 4px 0 0; }
 .lk-more { margin-top: 8px; }
