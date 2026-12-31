@@ -69,7 +69,7 @@ try:
         room.bump()
     for handle in (first, second):
         driver.switch_to.window(handle)
-        wait("return document.getElementById('sgHud')?.textContent.includes('Enraged boss 50%')")
+        wait("return document.getElementById('sgStatus')?.textContent.includes('Enraged boss 50%')")
     with room.cond:
         game.boss["hp"] = 1
         game.pbul = [[0.5, 0.28, 1, 0.0, 1]]

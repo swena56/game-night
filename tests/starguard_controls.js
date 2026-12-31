@@ -9,7 +9,8 @@ const el = (id) => ({ id, style: {}, hidden: false, disabled: false, children: [
   append(...items) { this.children.push(...items); }, setPointerCapture() {},
   getBoundingClientRect() { return { left: 0, width: 500 }; }, clientWidth: 500,
 });
-const ids = Object.fromEntries(['sgStage', 'sgCanvas', 'sgHud', 'sgCrew', 'sgBomb', 'sgHint', 'sgPower', 'sgStatus', 'sgIncoming'].map(id => [id, el(id)]));
+const ids = Object.fromEntries(['sgStage', 'sgCanvas', 'sgHud', 'sgCrew', 'sgBomb', 'sgHint', 'sgPower', 'sgStatus', 'sgIncoming', 'sgSummary', 'sgLives', 'sgNote',
+  ...['shield', 'rapid', 'spread', 'combo'].flatMap(k => [`sgChip_${k}`, `sgChipText_${k}`, `sgChipBar_${k}`])].map(id => [id, el(id)]));
 const gradient = () => ({ addColorStop() {} });
 let flashes = 0, motion = true, drawnText = [], drawnShipX = null;
 const drawing = new Proxy({ createLinearGradient: gradient, createRadialGradient: gradient,
@@ -18,9 +19,9 @@ const drawing = new Proxy({ createLinearGradient: gradient, createRadialGradient
   fillRect() { if (typeof this.fillStyle === 'string' && this.fillStyle.startsWith('rgba(239,71,111,')) flashes++; } }, { get: (o, k) => o[k] || (() => {}) });
 ids.sgCanvas.getContext = () => drawing;
 let bursts = 0, effectText = [], effectPoints = [];
-const fx = { clear() {}, step() {}, begin() {}, end() {}, draw() {}, burst() { bursts++; }, ring() {}, spark() {}, text(x, y, text) { effectText.push(text); effectPoints.push([x, text]); }, shake() {}, flash() {} };
+const fx = { clear() {}, step() {}, begin() {}, end() {}, draw() {}, burst() { bursts++; }, ring() {}, spark() {}, smoke() {}, text(x, y, text) { effectText.push(text); effectPoints.push([x, text]); }, shake() {}, flash() {} };
 const sandbox = { UI: {}, Fx2D: { create: () => fx, fit: (c, w, h) => { c.width = w; c.height = h; } },
-  document: { getElementById: id => ids[id], body: { classList: { contains: () => false } } },
+  document: { getElementById: id => ids[id], createElement: () => ({ getContext: () => drawing }), body: { classList: { contains: () => false } } },
   window: { innerHeight: 900 }, performance: { now: () => now },
   requestAnimationFrame: fn => { frame = fn; return 1; }, cancelAnimationFrame() {},
   addEventListener: (name, fn) => { listeners[name] = fn; }, removeEventListener: name => { delete listeners[name]; },
@@ -36,13 +37,19 @@ ui.mount({}, {}); ui.render({ phase: 'playing', starguard: h }, ctx); ui.fast(h)
 now += 16; frame(now);
 assert.equal(ids.sgBomb.disabled, false, 'bomb available during combat');
 assert.equal(ids.sgStatus.textContent, '5 shared lives · 1 bomb');
+assert.equal(ids.sgHud.textContent, 'Wave 1/5');
+assert.equal(ids.sgLives.textContent, '❤️'.repeat(5), 'shared lives are shown as hearts');
+assert.match(ids.sgNote.textContent, /Drag to steer/);
+assert.equal(ids.sgChip_rapid.hidden, true, 'no chip without the power-up');
 ui.fast({ ...h, pu: [[0.5, 0.7, 'shield']] }); now += 16; frame(now);
 assert.equal(ids.sgIncoming.textContent, 'Incoming: Shield');
 assert(drawnText.includes('Shield'), 'falling power-up has a text label');
 assert(drawnText.includes('BREACH LINE'), 'the loss boundary is labeled on the playfield');
 const powered = { ...h, sh: [[0.5, 1, 0, 1, 1, 1, 0, 1, 0, 3.2, 2.1]] };
 ui.fast(powered); now += 16; frame(now);
-assert.match(ids.sgPower.textContent, /Shield.*Rapid 4s.*Spread 3s/, 'active powers and time are visible');
+assert.match(ids.sgPower.textContent, /Shield.*Rapid 4s.*Spread 3s/, 'active powers and time are available as text');
+assert.deepEqual([ids.sgChip_shield.hidden, ids.sgChip_rapid.hidden, ids.sgChipBar_rapid.style.width], [false, false, '36%'], 'a chip per power-up, its bar as long as the time left');
+assert.equal(ids.sgNote.textContent, '', 'the hint makes room for the chips');
 const blocked = { ...powered, sh: [[0.5, 1, 0.8, 0, 1, 1, 0, 1, 0, 3.1, 2]] };
 ui.fast(blocked); now += 16; frame(now); now += 16; frame(now);
 assert.equal(effectText.filter(t => t === 'BLOCKED').length, 1, 'a shield save is shown once');
@@ -74,14 +81,16 @@ const withShots = count => ({ ...h, al: [[0.5, 0.2, 1, 0, 2]], sh: [[0.5, 1, 0, 
 ui.fast(withShots(5)); now += 16; frame(now);
 ui.fast(withShots(6)); now += 16; frame(now); now += 16; frame(now);
 assert.equal(sounds.filter(s => s === 'sglaser').length, 1, 'a volley produces one sound even across animation frames');
-ui.fast({ ...h, wv: 2, al: [] }); now += 16; frame(now);
-assert.equal(bursts, 1, 'wave transitions do not create false explosions');
+ui.fast({ ...h, wv: 2, al: [[0.5, 0.2, 1, 0, 2]] }); now += 16; frame(now);
+assert.equal(bursts, 2, 'the last alien of a wave bursts, although the next wave reuses its number');
+ui.fast({ ...h, wv: 1, al: [] }); now += 16; frame(now);
+assert.equal(bursts, 2, 'a rematch does not create false explosions');
 drawnText = [];
 ui.fast({ ...h, wv: 5, bo: [0.5, 0.28, 37, 100, 1] }); now += 16; frame(now);
 assert(drawnText.includes('ENRAGED BOSS · 37%'), 'boss bar identifies its health and phase');
-assert.match(ids.sgHud.textContent, /Enraged boss 37%/, 'boss status is also available as text');
+assert.match(ids.sgStatus.textContent, /Enraged boss 37%/, 'boss status is also available as text');
 ui.fast({ ...h, wv: 5, bo: [0.5, 0.28, 25, 100, 1] }); now += 16; frame(now);
-assert.match(ids.sgHud.textContent, /Enraged boss 25%/, 'boss status updates as health changes');
+assert.match(ids.sgStatus.textContent, /Enraged boss 25%/, 'boss status updates as health changes');
 motion = false;
 ui.fast({ ...h, lv: 4 }); now += 16; frame(now);
 assert.equal(flashes, 0, 'reduced motion suppresses the damage flash');
@@ -116,8 +125,8 @@ assert.equal(actions.length, actionsBeforeSpace, 'focused bomb keeps native Spac
 ui.render({ phase: 'playing', paused: true, starguard: h }, ctx);
 ui.fast({ ...h, lv: 1 }); // A late fast event must not replace the paused authoritative view.
 now += 50; frame(now);
-assert.match(ids.sgPower.textContent, /paused/i);
-assert.match(ids.sgHud.textContent, /5 lives/, 'paused HUD uses the full state');
+assert.match(ids.sgNote.textContent, /paused/i);
+assert.match(ids.sgStatus.textContent, /5 shared lives/, 'paused HUD uses the full state');
 assert.equal(ids.sgBomb.disabled, true);
 const pausedInputs = sent.length, pausedActions = actions.length;
 ids.sgCanvas.events.pointerdown(event({ clientX: 100 })); listeners.keydown(key(' ')); listeners.keydown(key('D'));
@@ -126,7 +135,7 @@ assert.equal(sent.length, pausedInputs, 'paused steering does not send input');
 assert.equal(actions.length, pausedActions, 'paused bomb does not send an action');
 ui.render({ phase: 'over', starguard: { ...h, lv: 0 } }, ctx);
 ui.fast({ ...h, lv: 5 }); now += 50; frame(now);
-assert.match(ids.sgHud.textContent, /0 lives/, 'final HUD ignores stale fast events');
+assert.match(ids.sgStatus.textContent, /0 shared lives/, 'final HUD ignores stale fast events');
 ui.unmount(); assert(!listeners.blur, 'unmount removes listeners');
 const beforeReconnect = effectPoints.length;
 ui.mount({}, {});
