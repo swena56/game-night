@@ -6,62 +6,113 @@ const Lucky3D = (() => {
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-  // ---------- the painted face: words sit upright at the top of the wheel, where the pointer is
+  // ---------- the painted face: iconic broadcast Wheel-of-Fortune craft (stacked cash numerals + crisp radial labels)
   function paintFace(g, size, wedges, o) {
     const C = size / 2, k = size / 2048, slice = TAU / wedges.length;
     const topCash = Math.max(0, ...wedges.map((x) => (typeof x.value === 'number' ? x.value : 0)));
     g.clearRect(0, 0, size, size);
     wedges.forEach((w, i) => {
-      const mid = -Math.PI / 2 + (i + 0.5) * slice, a0 = mid - slice / 2, a1 = mid + slice / 2, col = o.colorOf(w, i), ink = o.inkOf(col);
+      const mid = -Math.PI / 2 + (i + 0.5) * slice, a0 = mid - slice / 2, a1 = mid + slice / 2, col = o.colorOf(w, i);
+      let ink = o.inkOf(col);
       g.save();
       g.beginPath(); g.moveTo(C, C); g.arc(C, C, C, a0, a1); g.closePath(); g.clip();
+      // base fill
       g.fillStyle = col; g.fillRect(0, 0, size, size);
-      // lacquer: deeper toward the hub, a lighter band near the rim
-      const sh = g.createRadialGradient(C, C, 0, C, C, C);
-      sh.addColorStop(0, '#000b'); sh.addColorStop(0.4, '#0005'); sh.addColorStop(0.76, '#fff1'); sh.addColorStop(0.91, '#fff4'); sh.addColorStop(1, '#0004');
-      g.fillStyle = sh; g.fillRect(0, 0, size, size);
       g.translate(C, C); g.rotate(mid + Math.PI / 2);   // now -y points out through the middle of this wedge
-      if (w.value === 'jackpot') {   // foil: slanted bands of light
-        for (let b = -8; b < 9; b++) { g.fillStyle = b % 2 ? '#fff7' : '#c77d0048'; g.save(); g.translate(0, -C * 0.6); g.rotate(0.6); g.fillRect(-C, b * 70 * k, C * 2, 28 * k); g.restore(); }
-      } else if (typeof w.value === 'number' && (w.value === topCash || w.value >= 1000)) {   // Top Dollar / rising-stakes high cash: silver-gold glitter sheen
-        for (let b = -7; b < 8; b += 2) { g.fillStyle = w.value === topCash ? '#fff5' : '#fff2'; g.save(); g.translate(0, -C * 0.65); g.rotate(0.55); g.fillRect(-C, b * 80 * k, C * 2, 26 * k); g.restore(); }
-        if (w.value === topCash) { g.strokeStyle = '#fff9'; g.lineWidth = 10 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke(); }
-      } else if (w.value === 'vacation') {   // tropical ocean-to-sunset getaway wedge
-        const vg = g.createLinearGradient(0, -C, 0, -C * 0.25);
-        vg.addColorStop(0, '#ff9f1c'); vg.addColorStop(0.45, '#06d6a0'); vg.addColorStop(1, '#0077b6');
+      // curated luxury gradients for special & top-dollar wedges
+      if (w.value === 'bankrupt' || w.value === 'bust') {
+        const bg = g.createLinearGradient(0, -C, 0, -C * 0.2);
+        bg.addColorStop(0, '#1e192b'); bg.addColorStop(0.55, '#0e0b16'); bg.addColorStop(1, '#050408');
+        g.fillStyle = bg; g.fillRect(-C, -C, C * 2, C);
+        ink = '#f8f5ff';
+      } else if (w.value === 'vacation') {
+        const vg = g.createLinearGradient(0, -C, 0, -C * 0.24);
+        vg.addColorStop(0, '#f59e0b'); vg.addColorStop(0.38, '#14b8a6'); vg.addColorStop(0.85, '#0284c7'); vg.addColorStop(1, '#0c4a6e');
         g.fillStyle = vg; g.fillRect(-C, -C, C * 2, C);
-        g.strokeStyle = '#ffe8ad'; g.lineWidth = 14 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
-      } else if (w.value === 'bankrupt' || w.value === 'bust') {
-        g.strokeStyle = '#ef476f'; g.lineWidth = 16 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
-        g.strokeStyle = '#ff8fa3'; g.lineWidth = 4 * k; g.beginPath(); g.arc(0, 0, C * 0.935, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
-      } else if (w.value === 'freeplay' || w.value === 'mystery' || w.value === 'wild' || w.value === 'buzz' || w.value === 'vowel') {
-        g.strokeStyle = w.value === 'freeplay' ? '#ffe8adcc' : '#ffffff88'; g.lineWidth = 10 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
+        ink = '#ffffff';
+      } else if (w.value === 'jackpot') {
+        const jg = g.createLinearGradient(0, -C, 0, -C * 0.24);
+        jg.addColorStop(0, '#fff3b0'); jg.addColorStop(0.45, '#f59e0b'); jg.addColorStop(1, '#92400e');
+        g.fillStyle = jg; g.fillRect(-C, -C, C * 2, C);
+        for (let b = -7; b < 8; b++) { g.fillStyle = b % 2 ? '#ffffff55' : '#b4530928'; g.save(); g.translate(0, -C * 0.62); g.rotate(0.55); g.fillRect(-C, b * 64 * k, C * 2, 22 * k); g.restore(); }
+        ink = '#1a1004';
+      } else if (w.value === 'freeplay') {
+        const fg = g.createLinearGradient(0, -C, 0, -C * 0.24);
+        fg.addColorStop(0, '#34d399'); fg.addColorStop(0.55, '#059669'); fg.addColorStop(1, '#064e3b');
+        g.fillStyle = fg; g.fillRect(-C, -C, C * 2, C);
+        ink = '#ffffff';
+      } else if (w.value === 'mystery') {
+        const mg = g.createLinearGradient(0, -C, 0, -C * 0.24);
+        mg.addColorStop(0, '#6366f1'); mg.addColorStop(0.55, '#3730a3'); mg.addColorStop(1, '#1e1b4b');
+        g.fillStyle = mg; g.fillRect(-C, -C, C * 2, C);
+        ink = '#ffffff';
+      } else if (typeof w.value === 'number' && (w.value === topCash || w.value >= 1000)) {
+        for (let b = -7; b < 8; b += 2) { g.fillStyle = w.value === topCash ? '#ffffff44' : '#ffffff22'; g.save(); g.translate(0, -C * 0.64); g.rotate(0.52); g.fillRect(-C, b * 74 * k, C * 2, 24 * k); g.restore(); }
+      }
+      // satin studio lacquer shading: luminous outer rim, deep velvet toward hub
+      const sh = g.createRadialGradient(0, 0, C * 0.16, 0, 0, C);
+      sh.addColorStop(0, '#00000099'); sh.addColorStop(0.36, '#00000038'); sh.addColorStop(0.76, '#ffffff14'); sh.addColorStop(0.92, '#ffffff28'); sh.addColorStop(1, '#00000030');
+      g.fillStyle = sh; g.fillRect(-C, -C, C * 2, C);
+      // outer trim arc: crisp metallic pinstripe on every wedge, bold accent on special wedges
+      const arcA0 = -Math.PI / 2 - slice / 2, arcA1 = -Math.PI / 2 + slice / 2;
+      if (w.value === 'bankrupt' || w.value === 'bust') {
+        g.strokeStyle = '#ef476f'; g.lineWidth = 14 * k; g.beginPath(); g.arc(0, 0, C * 0.968, arcA0, arcA1); g.stroke();
+        g.strokeStyle = '#ffe8ad88'; g.lineWidth = 3 * k; g.beginPath(); g.arc(0, 0, C * 0.942, arcA0, arcA1); g.stroke();
+      } else if (w.value === 'vacation' || w.value === 'jackpot' || w.value === 'freeplay' || w.value === topCash) {
+        g.strokeStyle = '#fff1c1cc'; g.lineWidth = 11 * k; g.beginPath(); g.arc(0, 0, C * 0.968, arcA0, arcA1); g.stroke();
+      } else {
+        g.strokeStyle = '#ffffff44'; g.lineWidth = 4 * k; g.beginPath(); g.arc(0, 0, C * 0.955, arcA0, arcA1); g.stroke();
       }
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-      const word = (text, r, px, room) => {
-        g.font = `800 ${px * k}px ${o.font}`;
-        const wide = g.measureText(text).width, max = room * k;
-        if (wide > max) g.font = `800 ${(px * k * max) / wide}px ${o.font}`;
+      if (typeof w.value === 'number') {
+        // stacked Wheel-of-Fortune numerals: huge, crisp, zero horizontal squishing
+        const digits = String(w.value);
+        const n = digits.length, px = (n <= 3 ? 132 : 108) * k, step = (n <= 3 ? 0.145 : 0.118) * C;
+        const startR = n <= 3 ? 0.85 : 0.865;
+        g.font = `800 ${px}px ${o.font}`;
         g.save();
-        g.shadowColor = ink === '#fff' ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.35)';
-        g.shadowBlur = 8 * k; g.shadowOffsetY = 3 * k;
-        g.lineWidth = px * 0.13 * k; g.strokeStyle = ink === '#fff' ? '#0008' : '#fff7';
-        g.strokeText(text, 0, -r * C); g.fillStyle = ink; g.fillText(text, 0, -r * C);
+        g.shadowColor = ink === '#fff' || ink === '#ffffff' ? 'rgba(0,0,0,0.62)' : 'rgba(255,255,255,0.4)';
+        g.shadowBlur = 10 * k; g.shadowOffsetY = 4 * k;
+        g.lineWidth = px * 0.12; g.strokeStyle = ink === '#fff' || ink === '#ffffff' ? '#00000099' : '#ffffff88';
+        for (let d = 0; d < n; d++) {
+          const y = -(startR - d * step) * C;
+          g.strokeText(digits[d], 0, y); g.fillStyle = ink; g.fillText(digits[d], 0, y);
+        }
         g.restore();
-      };
-      if (typeof w.value === 'number') word(String(w.value), 0.865, 142, 262);
-      else {
-        const [icon, ...rest] = String(w.label).split(' ');
-        g.font = `${116 * k}px ${o.font}`; g.fillStyle = ink; g.fillText(icon, 0, -0.88 * C);
-        word(rest.join(' '), 0.765, 78, 226);
+      } else {
+        // icon near the rim + bold radial lettering along the spoke (3x more breathing room!)
+        const [icon, ...rest] = String(w.label).split(' '), label = rest.join(' ');
+        g.font = `${98 * k}px ${o.font}`; g.fillStyle = ink; g.fillText(icon, 0, -0.875 * C);
+        g.save();
+        g.translate(0, -0.57 * C); g.rotate(-Math.PI / 2);
+        let px = 78 * k;
+        g.font = `800 ${px}px ${o.font}`;
+        const maxW = 0.44 * C, wide = g.measureText(label).width;
+        if (wide > maxW) { px = (px * maxW) / wide; g.font = `800 ${px}px ${o.font}`; }
+        g.shadowColor = ink === '#1a1004' || ink === '#111' ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.7)';
+        g.shadowBlur = 8 * k; g.shadowOffsetX = 2 * k;
+        g.lineWidth = px * 0.14; g.strokeStyle = ink === '#1a1004' || ink === '#111' ? '#ffffff88' : '#000000aa';
+        g.strokeText(label, 0, 0); g.fillStyle = ink; g.fillText(label, 0, 0);
+        g.restore();
       }
       g.restore();
-      // embossed divider: dark bevel shadow beside the gold line
-      g.strokeStyle = '#0005'; g.lineWidth = 11 * k; g.beginPath(); g.moveTo(C, C); g.lineTo(C + Math.cos(a0) * C, C + Math.sin(a0) * C); g.stroke();
-      g.strokeStyle = o.line; g.lineWidth = 6.5 * k; g.beginPath(); g.moveTo(C, C); g.lineTo(C + Math.cos(a0) * C, C + Math.sin(a0) * C); g.stroke();
+      // sleek beveled brushed-gold divider between wedges
+      g.strokeStyle = '#00000066'; g.lineWidth = 10 * k; g.beginPath(); g.moveTo(C, C); g.lineTo(C + Math.cos(a0) * C, C + Math.sin(a0) * C); g.stroke();
+      g.strokeStyle = o.line; g.lineWidth = 5.5 * k; g.beginPath(); g.moveTo(C, C); g.lineTo(C + Math.cos(a0) * C, C + Math.sin(a0) * C); g.stroke();
     });
-    // decorative inner studio ring around the hub
-    g.strokeStyle = o.line; g.lineWidth = 9 * k; g.beginPath(); g.arc(C, C, C * 0.25, 0, TAU); g.stroke();
+    // ornate center medallion backing + starburst ring around the hub
+    const med = g.createRadialGradient(C, C, 0, C, C, C * 0.27);
+    med.addColorStop(0, '#2a1d54'); med.addColorStop(0.75, '#130c29'); med.addColorStop(1, '#0b0718');
+    g.fillStyle = med; g.beginPath(); g.arc(C, C, C * 0.265, 0, TAU); g.fill();
+    g.strokeStyle = o.line; g.lineWidth = 10 * k; g.beginPath(); g.arc(C, C, C * 0.265, 0, TAU); g.stroke();
+    g.strokeStyle = '#ffffff44'; g.lineWidth = 3 * k; g.beginPath(); g.arc(C, C, C * 0.242, 0, TAU); g.stroke();
+    // subtle 12-point golden compass burst behind the 3D hub
+    g.save(); g.translate(C, C); g.fillStyle = o.line + '55';
+    for (let s = 0; s < 12; s++) {
+      g.rotate(TAU / 12);
+      g.beginPath(); g.moveTo(0, -C * 0.235); g.lineTo(10 * k, -C * 0.14); g.lineTo(-10 * k, -C * 0.14); g.closePath(); g.fill();
+    }
+    g.restore();
   }
 
   const glowTex = (T, stops) => {
@@ -140,7 +191,7 @@ const Lucky3D = (() => {
       lamp.rotation.z = -x * 0.055;
     });
     // the stand: two legs and a foot, behind the wheel
-    const wood = std(0x2a2148, 0.35, 0.4), gold = std(0xffc94d, 0.85, 0.26);
+    const wood = std(0x1f1738, 0.38, 0.36), gold = std(0xf5c85c, 0.88, 0.22);
     for (const s of [-1, 1]) { const leg = add(scene, new T.BoxGeometry(0.7, 7.4, 0.5), wood, s * 1.75, -3.1, -0.75); leg.rotation.z = s * 0.42; }
     add(scene, new T.BoxGeometry(9.2, 0.5, 2.6), wood, 0, FLOOR + 0.25, -0.5);
     add(scene, new T.BoxGeometry(9.24, 0.09, 2.64), gold, 0, FLOOR + 0.52, -0.5);
@@ -180,7 +231,7 @@ const Lucky3D = (() => {
       const geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.Float32BufferAttribute(spots, 3));
       geo.setAttribute('color', new T.Float32BufferAttribute(new Float32Array(BULBS * 3), 3));
-      glows = new T.Points(geo, new T.PointsMaterial({ size: 1.15, map: glowTex(T, [[0, '#ffffffcc'], [0.25, '#ffffff55'], [1, '#ffffff00']]), vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      glows = new T.Points(geo, new T.PointsMaterial({ size: 1.02, map: glowTex(T, [[0, '#fff7dcbb'], [0.3, '#ffe3a044'], [1, '#ffe3a000']]), vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false }));
       wheel.add(glows);
     }
     const hub = add(wheel, new T.CylinderGeometry(0.95, 1.12, 0.42, 48), gold, 0, 0, 0.5); hub.rotation.x = Math.PI / 2;
@@ -216,10 +267,11 @@ const Lucky3D = (() => {
     const floor = add(scene, new T.PlaneGeometry(64, 26), std(0x0d0820, 0.5, 0.3, { transparent: !low, opacity: low ? 1 : 0.7 }), 0, FLOOR, 4); floor.rotation.x = -Math.PI / 2;
     const floorRingMat = new T.MeshBasicMaterial({ color: look.bulbs[0], transparent: true, opacity: 0.42, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false });
     const floorRing = add(scene, new T.RingGeometry(4.4, 4.95, 64), floorRingMat, 0, FLOOR + 0.03, -0.35); floorRing.rotation.x = -Math.PI / 2;
-    // the flapper hangs from a mounted gold bracket with a reactive indicator jewel
-    const mount = add(scene, new T.CylinderGeometry(0.46, 0.54, 0.46, 24), gold, 0, R + 1.14, 0.76); mount.rotation.x = Math.PI / 2;
-    const ledMat = new T.MeshBasicMaterial({ color: 0xffd166, toneMapped: false });
-    add(scene, new T.SphereGeometry(0.2, 14, 12), ledMat, 0, R + 1.14, 1.12);
+    // the flapper hangs from a sculpted gold crown bracket with a refined indicator jewel
+    const mount = add(scene, new T.CylinderGeometry(0.36, 0.48, 0.42, 24), gold, 0, R + 1.15, 0.74); mount.rotation.x = Math.PI / 2;
+    add(scene, new T.TorusGeometry(0.38, 0.06, 12, 28), gold, 0, R + 1.15, 0.96);
+    const ledMat = new T.MeshBasicMaterial({ color: 0xffe8ad, toneMapped: false });
+    add(scene, new T.SphereGeometry(0.14, 14, 12), ledMat, 0, R + 1.15, 1.04);
     const pointer = new T.Group(); pointer.position.set(0, R + 1.12, 0.95); scene.add(pointer);
     const sh = new T.Shape(); sh.moveTo(-0.42, 0.12); sh.quadraticCurveTo(0, 0.42, 0.42, 0.12); sh.quadraticCurveTo(0.34, -0.7, 0, -1.42); sh.quadraticCurveTo(-0.34, -0.7, -0.42, 0.12);
     add(pointer, new T.ExtrudeGeometry(sh, { depth: 0.16, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2 }), std(0xff3b5f, 0.15, 0.3, { emissive: 0x5a0818 }));

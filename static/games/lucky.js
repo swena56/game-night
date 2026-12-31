@@ -102,7 +102,7 @@ UI.lucky = (() => {
   const TAU = Math.PI * 2;
   // #2161.19 wheel themes, unlocked on this device by solving and winning; each lights the studio its own way
   const THEMES = {
-    classic: { name: '🎡 Classic', colors: ['#e63946', '#f4a261', '#2a9d8f', '#264653', '#e9c46a', '#8338ec', '#3a86ff', '#06d6a0'], need: null, bulbs: ['#ffd166', '#ff5da2'], back: ['#5a3fb0', '#24154f'], line: '#ffe3a0' },
+    classic: { name: '🎡 Classic', colors: ['#d62839', '#f97316', '#10b981', '#2563eb', '#eab308', '#8b5cf6', '#ec4899', '#0891b2'], need: null, bulbs: ['#ffe3a0', '#ff85b3'], back: ['#4a3296', '#1b0f3e'], line: '#f7d788' },
     neon: { name: '🌈 Neon', colors: ['#ff2a6d', '#05d9e8', '#d1f7ff', '#7700ff', '#01ff89', '#ff9f1c', '#ff00e4', '#3d5afe'], need: ['solves', 3], bulbs: ['#05d9e8', '#ff2a6d'], back: ['#0a5f8a', '#1c0b45'], line: '#d1f7ff' },
     candy: { name: '🍬 Candy', colors: ['#ffafcc', '#bde0fe', '#cdb4db', '#ffc8dd', '#a2d2ff', '#f9dcc4', '#caffbf', '#fdffb6'], need: ['solves', 8], bulbs: ['#ffffff', '#ff8fc0'], back: ['#a34d86', '#3f2465'], line: '#ffffff' },
     gold: { name: '🏆 Gold', colors: ['#b8860b', '#3b2a12', '#daa520', '#5a3e1b', '#ffd700', '#8b5a2b', '#f0c040', '#2c1e0e'], need: ['wins', 2], bulbs: ['#ffd700', '#fff2b8'], back: ['#7a5310', '#241604'], line: '#fff0b0' },
@@ -111,7 +111,7 @@ UI.lucky = (() => {
   const themeOK = (k) => { const n = THEMES[k]?.need; return !n || (lkStats()[n[0]] || 0) >= n[1]; };
   let theme = (() => { try { const t = localStorage.getItem('lk.theme'); return THEMES[t] && themeOK(t) ? t : 'classic'; } catch { return 'classic'; } })();
   let COLORS = THEMES[theme].colors;
-  const SPECIAL = { bankrupt: '#111111', bust: '#111111', skip: '#6c757d', wild: '#9b5de5', steal: '#f77f00', jackpot: '#ffd60a', vacation: '#00b4d8', vowel: '#00b4d8', freeplay: '#06d6a0', mystery: '#560bad', buzz: '#ef476f' };
+  const SPECIAL = { bankrupt: '#120e1a', bust: '#120e1a', skip: '#475569', wild: '#7c3aed', steal: '#ea580c', jackpot: '#f59e0b', vacation: '#0ea5e9', vowel: '#0ea5e9', freeplay: '#059669', mystery: '#3730a3', buzz: '#e11d48' };
   const GUIDE = { number: 'Call a consonant: that much for each one on the board. Later puzzles pay more.', bankrupt: 'BANKRUPT: lose this round\'s bank, unclaimed Vacation prizes, and your turn.', bust: 'BANKRUPT: lose this round\'s bank, unclaimed Vacation prizes, and your turn.', skip: 'Your turn ends.', wild: 'A free letter turns over and pays 250 each.',
     steal: 'Call right: 300 a letter and take 500 from the leader.', jackpot: 'Call right to win the whole jackpot.', vacation: 'Call a consonant right to claim a dream Vacation prize (+1,550–2,500) — solve to keep it!', freeplay: 'Call any consonant (500 each) or a free vowel — misses keep your turn!',
     mystery: 'Call right, then take 500 or flip for +1,500 / −500.', buzz: 'Everyone may solve for 6 s, one guess each.' };
