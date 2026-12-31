@@ -172,7 +172,7 @@ g.act(p, {"type": "letter", "letter": vc})
 check("vacation claims dream getaway prize and rotates destination", g.prizes[p.id] == [spot] and g.vacation_spot != spot, spot["name"])
 # Bankrupt wipes bank AND held vacation prizes
 g.act(p, {"type": "spin"})
-g.spin["wedge"] = g.wedges.index("bust")
+g.spin["wedge"] = g.wedges.index("bankrupt")
 g.on_timeout()
 check("BANKRUPT wipes round bank and held vacation prizes", g.bank[p.id] == 0 and g.prizes[p.id] == [] and "BANKRUPT" in r.log[-1]["text"])
 # Reveal ONLY the puzzle's consonants (leaving other English consonants uncalled) -> spinning must be refused!

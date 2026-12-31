@@ -31,7 +31,7 @@ const Lucky3D = (() => {
         vg.addColorStop(0, '#ff9f1c'); vg.addColorStop(0.45, '#06d6a0'); vg.addColorStop(1, '#0077b6');
         g.fillStyle = vg; g.fillRect(-C, -C, C * 2, C);
         g.strokeStyle = '#ffe8ad'; g.lineWidth = 14 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
-      } else if (w.value === 'bust') {
+      } else if (w.value === 'bankrupt' || w.value === 'bust') {
         g.strokeStyle = '#ef476f'; g.lineWidth = 16 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
         g.strokeStyle = '#ff8fa3'; g.lineWidth = 4 * k; g.beginPath(); g.arc(0, 0, C * 0.935, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
       } else if (w.value === 'freeplay' || w.value === 'mystery' || w.value === 'wild' || w.value === 'buzz' || w.value === 'vowel') {

@@ -153,7 +153,7 @@ runpy.run_path(${JSON.stringify(path.join(root, 'server.py'))}, run_name="__main
     const at = await L(cur, () => { const k = S.lucky.wedges.length, t = Math.PI * 2, x = ((-UI.lucky._test.angle() % t) + t) % t; return S.lucky.wedges[Math.floor((x / t) * k)].value; });
     assert.equal(at, 750); ok('the stakes rise, and a backwards flick lands right too');
     await tap(cur, 'Q'); await cur.waitForFunction(() => S.turn !== S.me.id);
-    want('bust'); [cur, other] = await turnOf(); await cur.keyboard.press('Space'); await stage(cur, 'wheel');
+    want('bankrupt'); [cur, other] = await turnOf(); await cur.keyboard.press('Space'); await stage(cur, 'wheel');
     await cur.waitForFunction(() => S.lucky.stage !== 'wheel', null, { timeout: 9000 }); await sleep(350); await shot(host, 'bust'); ok('Space spins');
 
     // -- the GPU context goes away: 3D comes back, or the flat wheel takes over

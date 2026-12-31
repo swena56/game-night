@@ -55,7 +55,7 @@ r, g, (a, b) = game()
 check("the wheel has freeplay, mystery and buzz", all(w in g.wedges for w in ("freeplay", "mystery", "buzz")) and "peek" not in g.wedges)
 check("the view sends this game's wheel", len(g.view(a)["lucky"]["wedges"]) == len(g.wedges))
 r, g, _ = game(bust=False, buzz=False)
-check("low pressure: no bust wedge", "bust" not in g.wedges and "buzz" not in g.wedges)
+check("low pressure: no bankrupt wedge", "bankrupt" not in g.wedges and "bust" not in g.wedges and "buzz" not in g.wedges)
 
 # #4 free play (replaces peek — classic Wheel of Fortune)
 r, g, (a, b) = game()

@@ -20,8 +20,8 @@ from . import wordsmith
 VOWELS = "AEIOU"
 CONSONANTS = "BCDFGHJKLMNPQRSTVWXYZ"
 FREQ = "TNSRHLDCMFPGWYBVKXJQZ"  # common English consonants first
-WEDGES = [500, 250, 700, "bust", 300, 600, "vacation", 400, 800, "skip", 350, 450, "wild", 900, "steal", "jackpot"]
-WEDGE_LABEL = {"bust": "💀 BANKRUPT", "skip": "⛔ SKIP", "wild": "🎁 WILD", "steal": "🦊 STEAL",
+WEDGES = [500, 250, 700, "bankrupt", 300, 600, "vacation", 400, 800, "skip", 350, 450, "wild", 900, "steal", "jackpot"]
+WEDGE_LABEL = {"bankrupt": "💀 BANKRUPT", "bust": "💀 BANKRUPT", "skip": "⛔ SKIP", "wild": "🎁 WILD", "steal": "🦊 STEAL",
                "jackpot": "⚡ JACKPOT", "vacation": "🏝️ VACATION", "vowel": "✨ VOWEL"}
 VACATIONS = [
     {"icon": "🌴", "name": "Maui Beach Resort", "value": 1600, "note": "Oceanfront suite & sunset luau"},
@@ -445,7 +445,7 @@ class Lucky(Game):
         self.starter = rng.randrange(len(seated))
         self.rot_n = len(seated)   # #1669: the round-starter rotation is fixed at the match's own seat count
         # #2161: the wheel for this game (a 🎟️ free play, a ❓ mystery and a 🔔 buzz wedge; no 💀 in a low-pressure game)
-        self.wedges = [w if (w != "bust" or self.s.get("bust", True)) else 250 for w in WEDGES] + ["freeplay", "mystery"]
+        self.wedges = [w if (w != "bankrupt" or self.s.get("bust", True)) else 250 for w in WEDGES] + ["freeplay", "mystery"]
         if self.s.get("buzz", True):
             self.wedges.append("buzz")
         self.stakes = list(STAKES.get(self.s["rounds"], [1])) if self.s.get("stakes") else [1]
@@ -892,7 +892,7 @@ class Lucky(Game):
             self.value, self.stage = w, "letter"
             self.letter_clock()
             r.add_log(f"🎡 {p.name} spun {w:,}.")
-        elif w == "bust":
+        elif w in ("bankrupt", "bust"):
             lost = self.bank[p.id]
             lost_prizes = self.prizes.get(p.id, [])
             self.bank[p.id] = 0

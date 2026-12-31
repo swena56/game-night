@@ -111,8 +111,8 @@ UI.lucky = (() => {
   const themeOK = (k) => { const n = THEMES[k]?.need; return !n || (lkStats()[n[0]] || 0) >= n[1]; };
   let theme = (() => { try { const t = localStorage.getItem('lk.theme'); return THEMES[t] && themeOK(t) ? t : 'classic'; } catch { return 'classic'; } })();
   let COLORS = THEMES[theme].colors;
-  const SPECIAL = { bust: '#111111', skip: '#6c757d', wild: '#9b5de5', steal: '#f77f00', jackpot: '#ffd60a', vacation: '#00b4d8', vowel: '#00b4d8', freeplay: '#06d6a0', mystery: '#560bad', buzz: '#ef476f' };
-  const GUIDE = { number: 'Call a consonant: that much for each one on the board. Later puzzles pay more.', bust: 'BANKRUPT: lose this round\'s bank, unclaimed Vacation prizes, and your turn.', skip: 'Your turn ends.', wild: 'A free letter turns over and pays 250 each.',
+  const SPECIAL = { bankrupt: '#111111', bust: '#111111', skip: '#6c757d', wild: '#9b5de5', steal: '#f77f00', jackpot: '#ffd60a', vacation: '#00b4d8', vowel: '#00b4d8', freeplay: '#06d6a0', mystery: '#560bad', buzz: '#ef476f' };
+  const GUIDE = { number: 'Call a consonant: that much for each one on the board. Later puzzles pay more.', bankrupt: 'BANKRUPT: lose this round\'s bank, unclaimed Vacation prizes, and your turn.', bust: 'BANKRUPT: lose this round\'s bank, unclaimed Vacation prizes, and your turn.', skip: 'Your turn ends.', wild: 'A free letter turns over and pays 250 each.',
     steal: 'Call right: 300 a letter and take 500 from the leader.', jackpot: 'Call right to win the whole jackpot.', vacation: 'Call a consonant right to claim a dream Vacation prize (+1,550–2,500) — solve to keep it!', freeplay: 'Call any consonant (500 each) or a free vowel — misses keep your turn!',
     mystery: 'Call right, then take 500 or flip for +1,500 / −500.', buzz: 'Everyone may solve for 6 s, one guess each.' };
   const ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'], VOW = 'AEIOU', MIND_READER = 500;   // #1663 (the server's MIND_READER)
@@ -281,7 +281,7 @@ UI.lucky = (() => {
   let gfxBusy = false;
 
   // the wheel stops: every wedge has its own word, sound and light
-  const LAND = { bust: ['wrong', '💀 BANKRUPT', 'bad'], jackpot: ['fanfare', '⚡ JACKPOT', 'gold'], steal: ['whoosh', '🦊 STEAL', 'gold'], skip: ['thud', '⛔ SKIP', 'bad'], wild: ['power', '🎁 WILD', 'gold'],
+  const LAND = { bankrupt: ['wrong', '💀 BANKRUPT', 'bad'], bust: ['wrong', '💀 BANKRUPT', 'bad'], jackpot: ['fanfare', '⚡ JACKPOT', 'gold'], steal: ['whoosh', '🦊 STEAL', 'gold'], skip: ['thud', '⛔ SKIP', 'bad'], wild: ['power', '🎁 WILD', 'gold'],
     vacation: ['fanfare', '🏝️ VACATION', 'gold'], vowel: ['tag', '✨ VOWEL', 'cool'], freeplay: ['power', '🎟️ FREE PLAY', 'gold'], mystery: ['power', '❓ MYSTERY', 'gold'], buzz: ['fanfare', '🔔 BUZZ: anyone can solve!', 'gold'] };
   function land(spin) {
     const w = spin.wedge;
@@ -291,7 +291,7 @@ UI.lucky = (() => {
       ctx.sfx('place'); Kit.stamp($('lkMark'), num(w.value), 'gold', 900);
       return;
     }
-    if (w.value === 'bust') { lkSfx.bust(); gfx?.event('bust'); }
+    if (w.value === 'bankrupt' || w.value === 'bust') { lkSfx.bust(); gfx?.event('bust'); }
     else if (w.value === 'jackpot') { lkSfx.fanfare(); gfx?.event('win'); coins(46, ['#ffd166', '#ffb703', '#fff3c4']); }
     else if (w.value === 'vacation') { lkSfx.vacation(); gfx?.event('win'); coins(34, ['#06d6a0', '#00b4d8', '#ffd166', '#ff9f1c']); }
     else if (w.value === 'wild') { lkSfx.sparkle(); gfx?.event('win'); coins(24, ['#b983ff', '#ffd166', '#ffffff']); }
@@ -624,7 +624,7 @@ UI.lucky = (() => {
     S = s; ctx = c;
     const L = S.lucky;
     setN(L.wedges);
-    const wk = L.wedges.map((w) => w.value).join();
+    const wk = L.wedges.map((w) => `${w.value}:${w.label}`).join();
     if (wk !== wedgeKey) {   // the first look at the wheel, and again whenever the stakes rise
       const first = !wedgeKey; wedgeKey = wk;
       if (!gfx) drawSvg();
@@ -886,7 +886,7 @@ UI.lucky = (() => {
   // #2161.6 the wheel guide and a practice spin, #2161.19 themes
   let guideKey = '';
   function guide(L) {
-    const key = L.wedges.map((w) => w.value).join(',') + theme + JSON.stringify(lkStats());
+    const key = L.wedges.map((w) => `${w.value}:${w.label}`).join(',') + theme + JSON.stringify(lkStats());
     if (key === guideKey) return; guideKey = key;
     const box = $('lkGuide'); box.innerHTML = '';
     const seen = new Set();
