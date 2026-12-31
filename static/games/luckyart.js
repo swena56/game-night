@@ -67,7 +67,7 @@ const LuckyArt = (() => {
   };
   // the special wedges keep their colours on every wheel: that's how you spot them
   const SPECIAL = {
-    bust: { color: '#15101e', ink: '#ffffff', mark: '#ff4560', word: ['BUST'] },
+    bust: { color: '#15101e', ink: '#ffffff', mark: '#ff4560', word: ['BANKRUPT'] },
     skip: { color: '#566179', ink: '#ffffff', mark: '#ffffff', word: ['SKIP'] },
     wild: { color: '#b32ad6', ink: '#ffffff', mark: '#fff6c9', word: ['WILD'], blend: ['#ff3d8b', '#8b3dff', '#1fa8ff'] },
     steal: { color: '#e2570b', ink: '#ffffff', mark: '#ffe3c2', word: ['STEAL'] },
@@ -77,7 +77,7 @@ const LuckyArt = (() => {
     mystery: { color: '#2d0b66', ink: '#f1e2ff', mark: '#ffcf4a', word: ['MYSTERY'] },
     buzz: { color: '#df1f63', ink: '#ffffff', mark: '#ffe08a', word: ['BUZZ'] },
     free: { color: '#12834a', ink: '#ffffff', mark: '#ffe08a', word: ['FREE', 'SPIN'] },
-    trip: { color: '#0c93a6', ink: '#ffffff', mark: '#ffffff', word: ['TRIP'], blend: ['#ff8a5c', '#e2577a', '#0c93a6'] },
+    trip: { color: '#0c93a6', ink: '#ffffff', mark: '#ffffff', word: ['VACATION'], blend: ['#ff8a5c', '#e2577a', '#0c93a6'] },
     boost: { color: '#0b5c38', ink: '#fff3b8', mark: '#ffcf4a', word: ['BOOST'] },
   };
   const channel = (hex, i) => parseInt(hex.slice(i, i + 2), 16);
@@ -103,7 +103,7 @@ const LuckyArt = (() => {
     const wide = Math.max(...wedges.filter(cash).map((w) => g.measureText(String(w.value)).width), 1);
     const px = Math.min(190 * k, (100 * room) / wide);
     wedges.forEach((w, i) => {
-      const mid = -Math.PI / 2 + (i + 0.5) * slice, a0 = mid - slice / 2, sp = SPECIAL[w.value], col = colorOf(w, i, theme), foil = w.value === stand && n < 19;
+      const mid = -Math.PI / 2 + (i + 0.5) * slice, a0 = mid - slice / 2, sp = SPECIAL[w.value], col = colorOf(w, i, theme), foil = w.value === stand;
       const ink = sp?.ink || (theme.ink ? theme.ink[i % theme.ink.length] : foil && theme !== WHEELS.candy ? '#fff0b8' : inkOf(col));
       g.save(); g.translate(C, C); g.rotate(mid + Math.PI / 2);   // -y now points out through the middle of this wedge
       g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, C, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.closePath(); g.clip();
@@ -146,7 +146,23 @@ const LuckyArt = (() => {
         return p;
       };
       const line = -C * 0.795;   // where every word stands
-      if (cash(w)) {
+      if (n > 20) {   // a narrow wedge: the number is stacked, and a word reads from the rim in
+        const white = light(ink) > 0.4, shade = white ? '#05020f' : '#ffffff';
+        const put = (text, x, y, p) => { g.lineWidth = p * 0.12; g.strokeStyle = shade; g.globalAlpha = 0.45; g.strokeText(text, x, y); g.globalAlpha = 1; g.fillStyle = ink; g.fillText(text, x, y); };
+        g.textBaseline = 'middle';
+        if (cash(w)) {
+          const digits = String(w.value), p = (digits.length > 3 ? 122 : 138) * k;
+          g.font = `700 ${p}px ${font}`;
+          for (let d = 0; d < digits.length; d++) put(digits[d], 0, -C * 0.885 + d * p * 0.86, p);
+        } else {
+          const bust = w.value === 'bust', text = (sp?.word || [wordOf(w)]).join(' '), s = 118 * k, len = C * 0.45, gap = bust ? 0.91 : 0.8;
+          if (!bust) { g.save(); g.translate(-s / 2, -C * 0.945); g.scale(s / 100, s / 100); g.fillStyle = sp?.mark || ink; g.fill(pathOf(GLYPHS[w.value] ? w.value : 'cash'), 'evenodd'); g.restore(); }
+          g.save(); g.translate(0, -C * gap); g.rotate(Math.PI / 2); g.textAlign = 'left';
+          let p = 116 * k; g.font = `700 ${p}px ${font}`;
+          const wide = g.measureText(text).width; if (wide > len) { p *= len / wide; g.font = `700 ${p}px ${font}`; }
+          put(text, 0, 0, p); g.restore();
+        }
+      } else if (cash(w)) {
         word(String(w.value), line, px, room);
         // a gem under the number, a bigger one the more it pays
         const v = (w.value - Math.min(...values)) / Math.max(1, top - Math.min(...values)), s = (30 + 34 * v) * k;

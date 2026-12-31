@@ -481,6 +481,8 @@ UI.lucky = (() => {
     // a press on a focused button belongs to that button
     if (e.code === 'Space' && !btn) { if (canBuzz(L)) buzz(); else if (canSpin()) { spinDir = 1; flick = 0; spin(0.5); } else return; e.preventDefault(); return; }
     if (e.key === 'Enter' && !btn) { if (picking(L) && picked(L)) $('lkChoose').click(); else if (canBuzz(L)) buzz(); else if (solveKind(L)) openSolve(); else return; e.preventDefault(); return; }
+    // S and B on your own turn, while no letter is being called
+    if ((ch === 'S' || ch === 'B') && !btn && ctx.myTurn && L.stage === 'spin') { const b = $(ch === 'S' ? 'lkSolveBtn' : 'lkBuy'); if (!b.hidden && !b.disabled) b.click(); e.preventDefault(); return; }
     if (letter && (L.pick?.can || calling(L) || picking(L) || (ctx.myTurn && L.stage === 'spin'))) { e.preventDefault(); press(ch); }
   }
 
@@ -694,7 +696,7 @@ UI.lucky = (() => {
     } else if (mine) {
       name = 'Your turn';
       say = st === 'letter' ? 'Call a consonant.' : st === 'vowel' ? 'Call a vowel.' : st === 'mystery' ? 'Take the money, or open it?' : st === 'risk' ? `Pay ${num(L.risk)} for one more spin?`
-        : st === 'rapid' ? (L.chance ? 'Solve it now, or pass.' : 'Call any letter.') : L.consLeft === false ? 'No consonants left: buy a vowel or solve.' : L.hits === 2 ? `One more right letter earns +${num(L.nums?.hot ?? 250)}.` : bank ? 'Spin again, buy a vowel or solve.' : 'Spin the wheel, or solve.';
+        : st === 'rapid' ? (L.chance ? 'Solve it now, or pass.' : 'Call any letter.') : L.consLeft === false ? (L.buy ? 'No consonants left: buy a vowel or solve.' : 'No consonants left: solve it, or pass.') : L.hits === 2 ? `One more right letter earns +${num(L.nums?.hot ?? 250)}.` : bank ? 'Spin again, buy a vowel or solve.' : 'Spin the wheel, or solve.';
     } else {
       name = who;
       say = L.attempt === S.turn ? 'is solving…' : st === 'letter' ? 'calls a consonant…' : st === 'vowel' ? 'calls a vowel…' : st === 'mystery' ? 'has to choose…' : st === 'risk' ? 'may pay to spin again…' : st === 'rapid' ? (L.chance ? 'may solve now…' : 'calls a letter…') : 'is up.';
@@ -707,7 +709,7 @@ UI.lucky = (() => {
     set(buy.querySelector('span'), vowels ? `Vowel −${num(L.buy)}` : 'No vowels left'); buy.title = !vowels ? 'Every vowel has been called.' : bank < (L.buy ?? 0) ? `A vowel costs ${num(L.buy)} from this round's money.` : `Buy a vowel for ${num(L.buy)} from this round's money`;
     const solveB = $('lkSolveBtn'); show(solveB, !typing && !!kind && kind !== 'lock'); set($('lkWorth'), kind === 'solve' && mine && L.worth ? `wins ${num(L.worth)}` : ''); solveB.classList.toggle('gold', !!kind && !spinNow);
     set(solveB.querySelector('span'), kind === 'along' ? 'Play along' : 'Solve');
-    const risk = on && mine && st === 'risk', pass = risk || (on && mine && !typing && ((st === 'rapid' && L.chance) || (st === 'spin' && L.consLeft === false && !vowels)));
+    const risk = on && mine && st === 'risk', pass = risk || (on && mine && !typing && ((st === 'rapid' && L.chance) || (st === 'spin' && L.consLeft === false && (!vowels || bank < (L.buy || Infinity)))));
     show($('lkRiskGo'), risk); set($('lkRiskGo').lastElementChild, `Pay ${num(L.risk)}, spin again`); show($('lkRiskNo'), pass);
     const [win, lose, safe] = L.mystery || [], open = on && mine && st === 'mystery';
     show($('lkTake'), open); show($('lkFlip'), open); set($('lkTake').querySelector('span:not(.lk-icon)'), `Take ${num(safe)}`); set($('lkFlip').lastElementChild, `+${num(win)}, or ${lose == null ? 'lose your bank' : `−${num(lose)}`}`);
@@ -738,7 +740,7 @@ UI.lucky = (() => {
   // what the wedge is worth, in a few words
   function deal(L, w) {
     const each = `${num(L.value)} for each one on the board`;
-    return L.wedge === 'bought' ? 'Choose the vowel you bought.' : ({ jackpot: `${each}, plus the jackpot of ${num(L.jackpot)}!`, steal: `${each}, and up to 500 from the leader`, mystery: `Get it right, then take ${num(L.mystery[2])} or open it`, trip: `${each}, and the trip card`,
+    return L.wedge === 'bought' ? 'Choose the vowel you bought.' : ({ jackpot: `${each}, plus the jackpot of ${num(L.jackpot)}!`, steal: `${each}, and up to 500 from the leader`, mystery: `Get it right, then take ${num(L.mystery[2])} or open it`, trip: `${each}, and a vacation card`,
       boost: `${each}, and 750 more in the pot`, vowel: `${num(L.value)} for each one`, buzz: 'Anyone may solve now' })[w?.value] || each;
   }
 
@@ -793,7 +795,7 @@ UI.lucky = (() => {
     const L = S.lucky, c = L.cast?.[id], out = [`${nameOf(id)}: ${num(L.bank[id])} this round (only a solve keeps it), ${num(L.total[id])} won so far.`];
     if (c) out.push(`${c[0]}, ${c[1]} computer player.`);
     if (L.tickets?.includes(id)) out.push('Holds a Free Spin: it saves one lost turn.');
-    if (L.trips?.[id]) out.push(`Holds the trip card (${L.trips[id][1]}): solving wins it.`);
+    if (L.trips?.[id]) out.push(`Holds a vacation card (${L.trips[id][1]}, ${num(L.trips[id][3])}): solving wins it.`);
     if (L.locks?.in?.includes(id)) out.push('Has locked in an answer for this puzzle.');
     return out.join(' ');
   }
@@ -850,7 +852,7 @@ UI.lucky = (() => {
       at += motion() ? GAP[e.k] ?? 120 : 0;
     }
   }
-  const HOW = { jackpot: 'JACKPOT!', steal: 'STOLEN!', trip: 'A TRIP CARD!', pot: 'THE POT GROWS!' };
+  const HOW = { jackpot: 'JACKPOT!', steal: 'STOLEN!', trip: 'A VACATION!', pot: 'THE POT GROWS!' };
   function play(e, L) {
     const me = S.me?.id, p = e.p, board = $('lkBoard'), wheel = $('lkMark'), quick = !!L.fast?.includes(me) || L.pace === 'quick';
     LuckyHost.event(e, { L, S, me, quick, name: nameOf, bubble, player: ctx.player });
@@ -863,7 +865,7 @@ UI.lucky = (() => {
       case 'nobody': LuckySound.cue('nobody'); LuckySound.crowd('aww'); break;
       case 'open': LuckySound.cue('open'); cue('EVERYONE CAN SOLVE', 'red', 1300); break;
       case 'spin': if (p !== me) LuckySound.cue('spin'); break;
-      case 'bust': LuckySound.crowd('aww'); react(p, 'shock', 2200); cue('BUST', 'bad', 1500, e.n ? `−${num(e.n)}${e.trip ? ' and the trip card' : ''}` : 'Nothing in the bank to lose'); if (e.n) sparks(pod(p), 16, ['#ff4d6d', '#8a1530', '#3a0d1c'], 60); if (p === me) ctx.buzz?.(120); break;
+      case 'bust': LuckySound.crowd('aww'); react(p, 'shock', 2200); cue('BANKRUPT', 'bad', 1500, e.n ? `−${num(e.n)}${e.trip ? ' and the vacation card' : ''}` : 'Nothing in the bank to lose'); if (e.n) sparks(pod(p), 16, ['#ff4d6d', '#8a1530', '#3a0d1c'], 60); if (p === me) ctx.buzz?.(120); break;
       case 'skip': react(p, 'sad'); cue('SKIP', 'dim', 900, `${nameOf(p)} loses the turn`); break;
       case 'ticket': LuckySound.cue('ticket'); react(p, 'happy'); if (e.n) pay(p, `+${num(e.n)}`, wheel); cue('FREE SPIN', 'good', 1200, e.n ? `A second ticket: +${num(e.n)}` : 'It saves one lost turn'); break;
       case 'saved': LuckySound.cue('ticket'); react(p, 'happy'); cue('SAVED!', 'good', 1200, 'The Free Spin ticket keeps the turn'); break;

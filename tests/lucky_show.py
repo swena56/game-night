@@ -94,8 +94,9 @@ for wedge in ("peek", "wild", 500):
     if wedge == 500:
         call(g, a, "T")
     else:
+        g.wedges[0] = wedge   # (peek is only on wheels saved before the 24-wedge one)
         g.do_spin(a)
-        g.spin["wedge"] = g.wedges.index(wedge)
+        g.spin["wedge"] = 0
         g.on_timeout()
     assert g.stage == "solved" and g.last_answer["by"] == a.name
 

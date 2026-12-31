@@ -195,6 +195,10 @@ const PARTS = {
     assert.equal(await L(p, () => LuckyMore.look().wheel), 'neon'); await p.click('[data-tab="sound"]'); await p.fill('.lk-vol input >> nth=0', '20'); assert.equal(await L(p, () => JSON.parse(localStorage.getItem('lk.mix')).music), 0.2);
     await p.click('.lk-switch >> nth=0'); assert.equal(await L(p, () => LuckyHost.opts.on), false); await p.click('.lk-switch >> nth=0');
     await p.click('[data-tab="trophies"]'); assert(await p.locator('.lk-badges div').count() >= 15); await p.keyboard.press('Escape'); assert(await L(p, () => document.querySelector('#lkSheet').hidden)); ok('the sheet: rules, looks, volumes, host, trophies');
+    // the keyboard on your own turn, and what a vacation looks like once it's won
+    await x.cmd(SPIN); await see('lkBuy', 'lkSolveBtn'); await L(p, () => document.activeElement?.blur()); await p.keyboard.press('s'); await p.waitForFunction(() => UI.lucky._test.solving()?.open); await p.keyboard.press('Escape');
+    await p.waitForFunction(() => !UI.lucky._test.solving()?.open); await p.keyboard.press('b'); await stage(p, 'vowel'); ok('S solves and B buys a vowel');
+    await L(p, () => { const d = JSON.parse(JSON.stringify(gameInfo('lucky').trips)); if (d.maui[1] !== 'Maui Beach Resort' || d.maui[2] !== 1600) throw new Error('trips'); });
     // the wedges that ask for a choice
     await x.cmd(STAGES.mystery); await see('lkTake', 'lkFlip'); const bank = await L(p, () => S.lucky.bank[S.me.id]); await p.click('#lkTake'); await stage(p, 'spin'); assert.equal(await L(p, () => S.lucky.bank[S.me.id]), bank + 750); ok('a mystery: take the sure thing');
     await x.cmd(SPIN + 'g.tickets = {}; g.total = {i: 5000 for i in g.total}; g.total[p[0].id] = 300; land("bust")'); await p.waitForFunction(() => S.turn !== S.me.id || S.lucky.stage === 'risk');

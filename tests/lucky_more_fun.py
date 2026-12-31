@@ -52,13 +52,14 @@ def land(g, wedge):
 
 # the wheel
 r, g, (a, b) = game()
-check("the wheel has peek, mystery and buzz", all(w in g.wedges for w in ("peek", "mystery", "buzz")))
+check("24 wedges with a free spin, a mystery and a buzz, and no vowel or peek", len(g.wedges) == 24 and all(w in g.wedges for w in ("free", "mystery", "buzz")) and not {"vowel", "peek"} & set(g.wedges))
 check("the view sends this game's wheel", len(g.view(a)["lucky"]["wedges"]) == len(g.wedges))
 r, g, _ = game(bust=False, buzz=False)
-check("low pressure: no bust wedge", "bust" not in g.wedges and "buzz" not in g.wedges)
+check("low pressure: 24 wedges, none of them Bankrupt", len(g.wedges) == 24 and "bust" not in g.wedges and "buzz" not in g.wedges)
 
-# #4 peek
+# #4 peek (only in rooms saved before the 24-wedge wheel)
 r, g, (a, b) = game()
+g.wedges[0] = "peek"
 p = land(g, "peek")
 check("peek turns over a letter with no cash", len(g.called) == 1 and g.bank[p.id] == 0 and g.stage == "spin" and r.turn == p.id)
 
@@ -161,7 +162,7 @@ check("after the last puzzle comes the wager", g.stage == "wager")
 check("a wager can't beat your winnings", err(g, a, {"type": "wager", "amount": g.total[a.id] + 50}) is not None)
 g.act(a, {"type": "wager", "amount": g.total[a.id]})
 g.act(b, {"type": "wager", "amount": 0})
-check("then the final puzzle with RSTLNE", g.stage == "final" and all(c in "RSTLNE _" for c in g.final_mask() if c != "_" and c != " "))
+check("then the final puzzle with RSTLNE", g.stage == "final" and all(c in "RSTLNE" for c in g.final_mask() if c.isalpha()))
 ta = g.total[a.id]
 g.act(a, {"type": "final", "guess": g.final_answer})
 g.act(b, {"type": "final", "guess": "WRONG"})

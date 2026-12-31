@@ -7,10 +7,11 @@ The rules decide everything here and at once; the screens play it back in their 
 events (ev) that say what happened, for the lights, the sounds and the host: neither they nor the view ever hold anything
 hidden. The computer players (lucky_bots.py) get the same public picture and nothing more.
 
-Wedges: cash, 💀 Bust (lose your round bank and turn), ⛔ Skip, 🎁 Wild (a free letter), 🦊 Steal (call right and take 500
-from the leader), ⚡ Jackpot (call right and win the growing pot), ✨ Vowel (a vowel without paying for one), 🔍 Peek,
+Wedges: cash, 💀 Bankrupt ("bust" in the code: lose your round bank, vacation card and turn), ⛔ Skip, 🎁 Wild (a free letter), 🦊 Steal (call right and take 500
+from the leader), ⚡ Jackpot (call right and win the growing pot),
 ❓ Mystery (take the sure money or open it), 🔔 Buzz (anyone may solve), 🎟️ Free Spin (a ticket that saves your turn once),
-🏝️ Trip (a card that pays if you solve), 💰 Boost (the Jackpot Round's pot). Solve on your turn to bank your round
+🏝️ Vacation ("trip": a card that pays if you solve), 💰 Boost (the Jackpot Round's pot). Vowels are bought, never spun. Once every
+consonant in the phrase is up the wheel is locked: buy a vowel or solve. Solve on your turn to bank your round
 winnings (at least 1000). Most points after the last round wins."""
 import base64
 import random
@@ -22,14 +23,16 @@ from .base import Game, GameError
 from .lucky_bots import CONSONANTS, FREQ, VOWELS, norm
 from .lucky_puzzles import FACTS, HINTS, PACKS, PUZZLES
 from .lucky_rounds import (BONUS_PICKS, FREE_AGAIN, GRAND, KINDS, NIGHTS, POT_BOOST, POT_START, POT_STEP, PRIZES, ROUND_SAFE, ROUND_WIN,
-                           STAKES_MIN, TOSS_PRIZE, TRIP_EACH, TRIP_VALUE, TRIPS, WHEELS, running_order)
+                           STAKES_MIN, TOSS_PRIZE, TRIP_EACH, TRIP_FROM, TRIP_TO, TRIPS, WHEELS, running_order)
 
 bots.learn(ph for phs in PUZZLES.values() for ph in phs)
 
 # the Classic format's wheel (the show's own are in lucky_rounds.py)
-WEDGES = [500, 250, 700, "bust", 300, 600, "vowel", 400, 800, "skip", 350, 450, "wild", 900, "steal", "jackpot"]
-WEDGE_LABEL = {"bust": "💀 BUST", "skip": "⛔ SKIP", "wild": "🎁 WILD", "steal": "🦊 STEAL", "jackpot": "⚡ JACKPOT", "vowel": "✨ VOWEL",
-               "peek": "🔍 PEEK", "mystery": "❓ MYSTERY", "buzz": "🔔 BUZZ", "free": "🎟️ FREE SPIN", "trip": "🏝️ TRIP", "boost": "💰 BOOST"}
+WEDGES = [500, 600, "bust", 2500, 700, "trip", 800, 500, "wild", 900, 600, "skip",
+          900, 700, "free", 800, "mystery", 500, "bust", 800, "steal", 600, "jackpot", "buzz"]
+TOP_AT, TOP_DOLLARS, TOP_RISING = 3, (2500, 3500, 3500, 5000), 2000   # its Top Dollar puzzle by puzzle; one figure when the stakes rise
+WEDGE_LABEL = {"bust": "BANKRUPT", "skip": "⛔ SKIP", "wild": "🎁 WILD", "steal": "🦊 STEAL", "jackpot": "⚡ JACKPOT", "vowel": "✨ VOWEL",
+               "peek": "🔍 PEEK", "mystery": "❓ MYSTERY", "buzz": "🔔 BUZZ", "free": "🎟️ FREE SPIN", "trip": "🏝️ VACATION", "boost": "💰 BOOST"}
 SPIN_SECS = 4.0        # a medium spin; how hard the wheel is flicked makes it 3.2 to 4.8 s
 SPIN_MIN, SPIN_VARY = 3.2, 1.6
 STEAL = 500
@@ -123,10 +126,10 @@ class Lucky(Game):
         "Spin the wheel, then call a consonant. Each time it appears, you earn the wedge's value.",
         "Right? Keep going: spin again, buy a vowel or solve. Wrong or already called? The next player is up.",
         "Solve on your turn to bank your round winnings (at least 1,000). Only the solver keeps them. Most money at the end wins.",
-        f"Vowels cost {VOWEL_COST} from your round bank. 💀 BUST wipes the bank and ends your turn; ⛔ SKIP just ends it.",
+        f"Vowels cost {VOWEL_COST} from your round bank. They are never on the wheel: when no consonants are left, buy one or solve. 💀 BANKRUPT wipes the bank and ends your turn; ⛔ SKIP just ends it.",
         "🎬 The Game Show runs a different kind of round each time, on its own wheel: the round's card says what's special.",
         "🔔 Toss-Up: letters turn over by themselves. Buzz in, then fill in the answer: one try each.",
-        "🎟️ FREE SPIN is a ticket: it saves your turn once. 🏝️ TRIP: call right to pick up the card, then solve to win it.",
+        "🎟️ FREE SPIN is a ticket: it saves your turn once. 🏝️ VACATION: call right to pick up the card, then solve to win it.",
         f"🎁 WILD turns over a free letter, 🦊 STEAL takes {STEAL} from the leader, ⚡ JACKPOT wins the pot.",
         f"❓ MYSTERY: call right, then take {MYSTERY_SAFE} or open it for +{MYSTERY_WIN:,} or −{MYSTERY_LOSE} (more in a Mystery Round).",
         f"While you wait: predict the next right letter for {PICK_POINTS}, or 🔒 lock in the answer once a puzzle for {LOCK_BASE} to {LOCK_BASE + LOCK_EARLY}.",
@@ -142,9 +145,9 @@ class Lucky(Game):
               "buzzer": ("🔔", "Quick on the buzzer", "Win a Toss-Up"),
               "jackpot": ("💰", "Jackpot!", "Win a pot of 2,000 or more"),
               "nerves": ("❓", "Nerves of steel", "Open a mystery with 1,000 or more in your round bank, and win it"),
-              "holiday": ("🏝️", "Bon voyage", "Win a trip"),
+              "holiday": ("🏝️", "Bon voyage", "Win a vacation"),
               "multi": ("✨", "Four at once", "Turn over four or more letters with one call"),
-              "bounce": ("💪", "Bounce back", "Go bust, then solve that very puzzle"),
+              "bounce": ("💪", "Bounce back", "Go bankrupt, then solve that very puzzle"),
               "big_round": ("💎", "Big money", "Bank 5,000 or more from one puzzle"),
               "on_a_roll": ("🔥", "On a roll", "Solve three puzzles in a row in one show"),
               "sweep": ("🧹", "Clean sweep", "Solve every puzzle of a show of three or more"),
@@ -163,7 +166,7 @@ class Lucky(Game):
     @classmethod
     def info(cls):
         """What never changes goes to each screen once: the kinds of round, the prizes and the trips."""
-        return {**super().info(), "kinds": {k: list(v) for k, v in KINDS.items()}, "prizes": {k: list(v) for k, v in PRIZES.items()}, "trips": dict(TRIPS)}
+        return {**super().info(), "kinds": {k: list(v) for k, v in KINDS.items()}, "prizes": {k: list(v) for k, v in PRIZES.items()}, "trips": {k: list(v) for k, v in TRIPS.items()}}
     settings_schema = {
         "mode": ("Format", [("show", "🎬 Game Show"), ("classic", "🎡 Classic")], "show"),
         "rounds": ("Length", [(1, "1 puzzle: a quick one"), (2, "2 puzzles"), (3, "3 puzzles"), (5, "5 puzzles"), (7, "7 puzzles: the long show")], 3),
@@ -174,7 +177,7 @@ class Lucky(Game):
         "pace": ("⏱ Pace", [("quick", "⚡ Quick: short spins, short pauses"), ("show", "🎬 Show"), ("cinema", "🎥 Cinematic: long spins, big reveals")], "show"),
         "daily": ("📅 Show", [(False, "🎲 A new show"), (True, "📅 Today's show (UTC, the same puzzles and wheel for everyone)")], False),
         "clock": ("Time to call a letter", [(0, "No limit"), (10, "10 s"), (15, "15 s"), (20, "20 s")], 15),
-        "buy": ("Buy a vowel", [(False, "Off: ✨ wedge only"), (True, f"💰 On ({VOWEL_COST} from your round)")], True),
+        "buy": ("Buy a vowel", [(True, f"💰 On ({VOWEL_COST} from your round)"), (False, "Off: consonants only, then solve")], True),
         "stakes": ("📈 Rising stakes", [(True, "On: cash wedges pay up to double by the last puzzle"), (False, "Off: the same every puzzle")], True),
         "final": ("🏆 Finale", [(False, "Grand Finale: one private guess each (Game Show)"), (True, "🏁 Final Wager: bet your winnings on one last puzzle"),
                                ("none", "None: the last puzzle ends it")], False),
@@ -182,7 +185,7 @@ class Lucky(Game):
         "vote": ("🗳 Category vote", [(False, "Off"), (True, "On: vote on each puzzle's category")], False),
         "speed": ("🏎️ Race ending", [(False, "Off"), (True, "On: the last puzzle fills itself in, anyone can solve")], False),
         "teams": ("👥 Teams", [(False, "Off"), (True, "On: partners across the table (4 or 6 players)")], False),
-        "bust": ("💀 Bust wedge", [(True, "On"), (False, "Off: a low-pressure wheel")], True),
+        "bust": ("💀 Bankrupt wedges", [(True, "On"), (False, "Off: a low-pressure wheel")], True),
         "buzz": ("🔔 Buzz wedge", [(True, "On: everyone may solve for 6 s"), (False, "Off")], True),
     }
 
@@ -395,10 +398,14 @@ class Lucky(Game):
     def wheel(self, kind):
         """The wheel for a kind of round, with the house rules on it (#2161: no 💀 in a low-pressure game)."""
         if self.big or kind == "bonus":
-            wheel = [w for w in WHEELS.get(kind, WHEELS["classic"]) if w != "buzz" or self.s.get("buzz", True)]
+            wheel, plain = list(WHEELS.get(kind, WHEELS["classic"])), 1000 if kind == "stakes" else 500
         else:
-            wheel = WEDGES + ["peek", "mystery"] + (["buzz"] if self.s.get("buzz", True) else [])
-        return [w if w != "bust" or self.s.get("bust", True) else 250 for w in wheel]
+            wheel, plain, n = list(WEDGES), 500, max(1, self.round)
+            wheel[TOP_AT] = TOP_RISING if self.s.get("stakes") else TOP_DOLLARS[min(n, len(TOP_DOLLARS)) - 1]
+            if n == 2:
+                wheel[15] = "mystery"   # the second puzzle has two of them
+        off = {w for w in ("bust", "buzz") if not self.s.get(w, True)}   # cash takes their place: the wheel keeps its size
+        return [plain if w in off else w for w in wheel]
 
     def mystery_terms(self, p):
         """(what opening it wins, what it can lose, the sure thing)"""
@@ -418,7 +425,8 @@ class Lucky(Game):
             icon, name, value = PRIZES[self.prize]
             out.append([f"{icon} {name[0].upper() + name[1:]}", value])
         if pid in self.trips:
-            out.append([f"🏝️ {TRIPS[self.trips[pid]][0].upper() + TRIPS[self.trips[pid]][1:]}", TRIP_VALUE])
+            icon, name, value, _ = TRIPS[self.trips[pid]]
+            out.append([f"{icon} {name}", value])
         return out
 
     def team_of(self, pid):
@@ -1109,7 +1117,8 @@ class Lucky(Game):
         return sorted(self.letters() - self.called)
 
     def consonants_left(self):
-        return any(c not in self.called for c in CONSONANTS)
+        """Is a consonant of this phrase still down? Without one the wheel is locked. (Everybody can know: see only_vowels.)"""
+        return any(c in CONSONANTS for c in self.hidden())
 
     def only_vowels(self):
         """Everyone is told when nothing but vowels is still down (#936)."""
@@ -1205,7 +1214,7 @@ class Lucky(Game):
             if self.stage not in ("spin", "bonus_spin"):
                 raise GameError("Call a letter first." if self.stage == "letter" else "Not now.")
             if self.stage == "spin" and not self.consonants_left():   # #671: nothing left to call after a spin
-                raise GameError("Every consonant has been called: buy a vowel or solve the puzzle.")
+                raise GameError("No more consonants in this puzzle: buy a vowel or solve it.")
             return self.do_spin(p, self.power_of(a.get("power")))
         if t == "letter":
             return self.call_letter(p, str(a.get("letter") or "").upper())
@@ -1314,7 +1323,7 @@ class Lucky(Game):
             self.bust_in.add(p.id)
             self.count(p.id, "busts")
             self.ev("bust", p=p.id, n=lost, trip=bool(trip))
-            r.add_log(f"💀 BUST! {p.name} loses {lost:,} and their turn.", "power")
+            r.add_log(f"💀 BANKRUPT! {p.name} loses {lost:,}{' and the vacation card' if trip else ''}, and their turn.", "power")
             self.lose_turn(p, "bust")
         elif w == "skip":
             self.ev("skip", p=p.id)
@@ -1378,7 +1387,7 @@ class Lucky(Game):
         elif w == "trip":
             self.value, self.stage = TRIP_EACH, "letter"
             self.letter_clock()
-            r.add_log(f"🏝️ TRIP! Call a letter right and {p.name} picks up the card: worth {TRIP_VALUE:,} with a solve.", "power")
+            r.add_log(f"🏝️ VACATION! Call a letter right and {p.name} picks up a card worth {TRIP_FROM:,} to {TRIP_TO:,} with a solve.", "power")
         elif w == "boost":
             self.value, self.stage = 300, "letter"
             self.letter_clock()
@@ -1401,7 +1410,7 @@ class Lucky(Game):
         if self.stage == "rapid":
             raise GameError("Vowels are free in a Speed Round: just call one.")
         if not self.s.get("buy"):
-            raise GameError("Vowels come from the ✨ wedge in this game.")
+            raise GameError("Buying vowels is switched off in this game.")
         if self.stage != "spin":
             raise GameError("Buy a vowel at the start of your turn or after a right letter.")
         if all(v in self.called for v in VOWELS):
@@ -1438,7 +1447,7 @@ class Lucky(Game):
         self.count(p.id, "calls")
         if n and self.only_vowels() and not self.vowels_only:
             self.vowels_only = True
-            r.add_log("🔤 Only vowels are hidden now" + (": call one!" if rapid else ": buy one, land on ✨, or solve!"), "power")   # #936
+            r.add_log("🔤 Only vowels are hidden now" + (": call one!" if rapid else ": buy one, or solve!" if self.s.get("buy") else ": solve it!"), "power")   # #936
         if not n:
             self.count(p.id, "misses")
             self.ev("miss", p=p.id, ch=ch)
@@ -1494,7 +1503,8 @@ class Lucky(Game):
         elif self.wedge == "trip" and p.id not in self.trips:
             free = [t for t in sorted(TRIPS) if t not in self.trips.values()]
             self.trips[p.id] = self.rng.choice(free)
-            extra = f" and picks up the card: {TRIPS[self.trips[p.id]]}! 🏝️"
+            icon, name, value, _ = TRIPS[self.trips[p.id]]
+            extra = f" and picks up a vacation card: {icon} {name}, worth {value:,} with a solve!"
             more = {"trip": self.trips[p.id]}
         elif self.wedge == "boost":
             self.pot += POT_BOOST
@@ -1986,7 +1996,7 @@ class Lucky(Game):
             "spin": spin, "round": self.round, "rounds": self.s["rounds"], "jackpot": self.jackpot,
             "pot": self.pot, "rate": self.rate, "chance": self.chance,
             "prize": [self.prize, *PRIZES[self.prize]] if self.prize else None,
-            "tickets": sorted(self.tickets), "trips": {i: [t, TRIPS[t]] for i, t in self.trips.items()},
+            "tickets": sorted(self.tickets), "trips": {i: [t, TRIPS[t][1], TRIPS[t][0], *TRIPS[t][2:]] for i, t in self.trips.items() if t in TRIPS},
             "bank": self.bank, "total": self.total, "seats": self.seats, "last": self.last_answer,
             "standings": (self.standings(eligible={row["id"] for row in self.grand_results})
                           if self.grand_results else self.standings() if stage == "solved" else None),

@@ -6,7 +6,7 @@ const LuckyMore = (() => {
   const A = LuckyArt, num = (n) => Number(n || 0).toLocaleString(), $ = (id) => document.getElementById(id);
   const plain = (name) => String(name || '').replace(/^🤖\s*/, ''), plural = (n, one, many = one + 's') => `${num(n)} ${n === 1 ? one : many}`;
   const btn = (text, cls, fn, title) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; if (title) b.title = title; return b; };
-  // facts the server sends once with the game's description: rounds {key: [name, rule]}, prizes {id: [picture, name, value]}, trips {id: name}
+  // facts the server sends once with the game's description: rounds {key: [name, rule]}, prizes {id: [picture, name, value]}, trips {id: [picture, name, value, a line about it]}
   const info = () => { try { return gameInfo('lucky') || {}; } catch { return {}; } };
   const kind = (k) => info().kinds?.[k] || [k, ''];
   let side = null, sheet = null, api = null, tab = 'guide', from = null, S = null, ctx = null, fresh = [];
@@ -55,7 +55,7 @@ const LuckyMore = (() => {
     add('shows', 1); add('wins', win ? 1 : 0); add('winnings', won);
     for (const k of ['solves', 'toss', 'right', 'calls', 'spins', 'busts', 'minds', 'locks', 'vowels']) add(k, st?.[k]);
     if (L.bonus?.p === me && L.bonus.won) add('bonus', 1);
-    for (const id of st?.prizes || []) { const box = info().trips?.[id] ? d.trips : d.prizes; box[id] = (box[id] || 0) + 1; add('prizes', 1); }
+    for (const id of st?.prizes || []) { const trip = id.startsWith('trip:'), box = trip ? d.trips : d.prizes, id_ = id.replace('trip:', ''); box[id_] = (box[id_] || 0) + 1; add('prizes', 1); }
     fresh = [];
     const best = (k, n, text) => { if (n > (d.best[k] || 0)) { if (d.best[k]) fresh.push(['trophy', `New best ${text}: ${num(n)}`]); d.best[k] = n; } };
     best('show', won, 'show'); best('puzzle', st?.best_round || 0, 'puzzle'); best('call', st?.best_call || 0, 'single letter');
@@ -88,10 +88,10 @@ const LuckyMore = (() => {
   function wedgeText(v, L) {
     const [win, lose, safe] = L.mystery || [];
     return { number: L.stakes > 1 || L.stake > 1 ? `Call a consonant: this much for each one on the board. Cash pays ×${L.stake} in this puzzle.` : 'Call a consonant: this much for each one on the board.',
-      bust: 'Your round bank is gone, and so is your turn.', skip: 'Your turn ends. The bank stays yours.', wild: 'A letter turns over by itself, and pays 250 each. You keep the wheel.',
+      bust: 'Your round bank is gone, with any vacation card, and so is your turn.', skip: 'Your turn ends. The bank stays yours.', wild: 'A letter turns over by itself, and pays 250 each. You keep the wheel.',
       steal: 'Call right: 300 a letter, and 500 out of the leader\'s bank.', jackpot: `Call right and the jackpot is yours: ${num(L.jackpot)} now. It grows until somebody wins it.`, vowel: 'Call a vowel for nothing. It pays 100 each.', peek: 'A letter turns over. No cash, but you keep the wheel.',
       mystery: `Call right, then take ${num(safe)} or open it: ${num(win)} more, or ${lose == null ? 'your whole round bank is gone' : `${num(lose)} less`}.`, buzz: 'Everybody may solve for six seconds. One guess each.', free: 'A ticket that saves your turn once, after a Skip, a wrong letter or a wrong answer.',
-      trip: 'Call right for 500 a letter and the trip card. Solve this puzzle and the trip is yours.', boost: 'Call right for 500 a letter, and 750 goes into the pot.' }[v] || '';
+      trip: 'Call right for 500 a letter and a vacation card worth 1,550 to 2,500. Solve this puzzle and it is yours.', boost: 'Call right for 500 a letter, and 750 goes into the pot.' }[v] || '';
   }
   function guide(box) {
     const L = S?.lucky; if (!L) return;
@@ -116,7 +116,7 @@ const LuckyMore = (() => {
     const N = L.nums || {}, ul = el('dl', 'lk-pays');
     for (const [a, b] of [['Solving', `your round bank, and at least ${num(L.solveMin)}`], N.mind && ['Mind reader: half the letters still hidden', `+${num(N.mind)}`], N.hot && ['On fire: three right letters in one turn', `+${num(N.hot)}`], N.pure && ['No vowel bought in the whole puzzle', `+${num(N.pure)}`],
       N.streak && ['Every puzzle after your first in a row', `+${num(N.streak)}`], L.pick?.points && ['Predicting the next right letter while you wait', `+${num(L.pick.points)}, up to ${num(L.pick.cap)}`], L.mode === 'show' && ['Locking in the answer while you wait', '+250 to +750'], L.buy && ['A vowel', `−${num(L.buy)} from your round bank`]].filter(Boolean)) ul.append(el('dt', '', a), el('dd', '', b));
-    box.append(ul, h('Keys'), el('p', 'lk-small', 'Letters call or fill in. Space spins (hold it for more power) and buzzes. Enter solves and sends the answer. Esc puts it away. Arrow keys move along the board.'));
+    box.append(ul, h('Keys'), el('p', 'lk-small', 'Letters call or fill in. Space spins and buzzes. On your turn B buys a vowel and S solves. Enter solves too, and sends the answer. Esc puts it away. Arrow keys move along the board.'));
   }
 
   // looks: what you wear at the table, and how the studio looks on this screen
@@ -179,7 +179,7 @@ const LuckyMore = (() => {
     const shelf = [...Object.entries(d.prizes), ...Object.entries(d.trips)], P = info().prizes || {}, T = info().trips || {};
     box.append(h('Prize shelf'));
     if (!shelf.length) box.append(el('p', 'lk-small', 'Empty for now. Solve a Prize Puzzle and what you win stays here.'));
-    else { const g = el('div', 'lk-shelf'); for (const [id, k] of shelf) { const p = P[id] || T[id], x = el('span', '', Array.isArray(p) ? p[0] : '🏝️'); x.title = Array.isArray(p) ? p[1] : p || id; x.append(el('small', '', (Array.isArray(p) ? p[1] : p || id).replace(/^(a|an|the) /, '') + (k > 1 ? ` ×${k}` : ''))); g.append(x); } box.append(g); }
+    else { const g = el('div', 'lk-shelf'); for (const [id, k] of shelf) { const p = P[id] || T[id.replace('trip:', '')], x = el('span', '', Array.isArray(p) ? p[0] : '🏝️'); x.title = Array.isArray(p) ? p[1] : p || id; x.append(el('small', '', (Array.isArray(p) ? p[1] : p || id).replace(/^(a|an|the) /, '') + (k > 1 ? ` ×${k}` : ''))); g.append(x); } box.append(g); }
     const best = (S?.history || []).filter((r) => r.game === 'lucky').flatMap((r) => r.players.filter((p) => p.score != null).map((p) => [p.name, p.score])).sort((a, b) => b[1] - a[1]).slice(0, 5);
     if (best.length) { box.append(h('Best shows in this room')); const ol = el('ol', 'lk-tops'); for (const [name, score] of best) { const li = el('li'); li.append(el('span', '', name), el('b', '', num(score))); ol.append(li); } box.append(ol); }
   }
@@ -287,7 +287,7 @@ const LuckyMore = (() => {
     }
     const B = L.bonus, phrase = R.played?.find((p) => p.kind === 'bonus')?.answer || L.board; if (B?.won != null && B.p) box.append(el('small', '', 'BONUS ROUND'), el('p', 'lk-lead', B.won ? `${who(B.p)} won ${num(B.prize)} with “${phrase}”.` : `“${phrase}” got away from ${who(B.p)}, with ${num(B.prize)} on the line.`));
     if (ids.length) {
-      const t = el('table', 'lk-report'), head = el('tr'); for (const x of ['', 'Letters', 'Best call', 'Best puzzle', 'Solved', 'Busts']) head.append(el('th', '', x)); t.append(head);
+      const t = el('table', 'lk-report'), head = el('tr'); for (const x of ['', 'Letters', 'Best call', 'Best puzzle', 'Solved', 'Bankrupts']) head.append(el('th', '', x)); t.append(head);
       for (const id of ids) { const x = T[id], tr = el('tr', id === s?.me?.id ? 'me' : ''), n = el('th', '', who(id)); n.style.setProperty('--pc', col(id)); tr.append(n); for (const v of [`${x.right || 0}/${x.calls || 0}`, num(x.best_call), num(x.best_round), x.solves || 0, x.busts || 0]) tr.append(el('td', '', String(v))); t.append(tr); }
       box.append(el('small', '', 'THE SHOW IN NUMBERS'), t);
       // a word for everybody who earned one
@@ -295,7 +295,7 @@ const LuckyMore = (() => {
       const say = (x, text) => { if (x) notes.push(`${text(x[1])}: ${who(x[0])}`); };
       if (R.back) notes.push(`Comeback of the night: ${who(s?.winner)}, from last place`);
       say(top((x) => (x.calls >= 4 ? x.right / x.calls : 0), 0.7), (v) => `Sharpest ear, ${Math.round(v * 100)}% right`); say(top((x) => x.toss || 0, 1), (v) => `Fastest on the buzzer, ${v}`); say(top((x) => x.minds || 0, 1), () => 'Mind reader'); say(top((x) => x.locks || 0, 1), (v) => `Had it locked in, ${v}`);
-      say(top((x) => x.busts || 0, 2), (v) => `Unluckiest at the wheel, ${v} busts`);
+      say(top((x) => x.busts || 0, 2), (v) => `Unluckiest at the wheel, ${v} Bankrupts`);
       const H = L.highlights || {}, sum = (o) => Object.entries(o || {}).filter(([, v]) => v).sort((a, b) => b[1] - a[1])[0]; say(sum(H.picks), (v) => `Best predictions, +${num(v)}`); say(sum(H.hot), (v) => `Hottest hand, +${num(v)}`);
       if (notes.length) { const ul = el('ul', 'lk-notes'); for (const n of notes.slice(0, 5)) ul.append(el('li', '', n)); box.append(ul); }
     }

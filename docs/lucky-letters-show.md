@@ -34,16 +34,16 @@ never in the way. The Classic format and "Classic rounds only" are the game as i
 | Round | What's special | A solve pays about |
 | --- | --- | --- |
 | 🔔 Toss-Up | Letters turn over by themselves; buzz in | 1,000 and the first spin |
-| 🎡 Classic | The show's own 16-wedge wheel, with 🎟️ Free Spin tickets | 1,950 |
-| ❓ Mystery | Four mystery wedges: take 750, or open for 2,500 against your round bank | 3,000 |
-| ⚡ Speed | One spin sets the value; one letter a turn; vowels free | 3,000 |
-| 🎁 Prize Puzzle | A named prize on the table, 🏝️ Trip cards | 5,000 |
-| 💰 Jackpot | A pot that grows with every spin; the solver takes it | 5,500 |
-| 🔥 High Stakes | Cash up to 2,500, at least 2,000 for a solve, three Busts | 4,000 |
+| 🎡 Classic | 24 wedges with a Top Dollar of 2,500, 🎟️ Free Spin tickets and a 🏝️ Vacation card | 2,900 |
+| ❓ Mystery | Four mystery wedges: take 750, or open for 2,500 against your round bank | 3,850 |
+| ⚡ Speed | One spin sets the value; one letter a turn; vowels free | 2,800 |
+| 🎁 Prize Puzzle | A named prize on the table, three 🏝️ Vacation wedges | 5,000 |
+| 💰 Jackpot | A pot that grows with every spin; the solver takes it | 4,700 |
+| 🔥 High Stakes | Cash up to 3,500, at least 2,000 for a solve, three Bankrupts | 5,700 |
 | 🏆 Grand Finale | One private guess each, 10,000 falling by 1,000 a letter | |
 | 🌟 Bonus Round | Spin for 2,500 to 10,000, add 2 consonants and a vowel, 30 seconds | |
 
-(The middle solve in 500 shows of three normal computer players. A show takes them 4.3 minutes; they win 37% of Bonus Rounds;
+(The middle solve in 150 shows of three normal computer players. A show takes them 4.4 minutes; they win 39% of Bonus Rounds;
 16% of shows are won by whoever was last before the last puzzle. `tests/lucky_balance.py` measures this again.)
 
 ## Fairness
@@ -85,7 +85,7 @@ never in the way. The Classic format and "Classic rounds only" are the game as i
 
 | Run | Checks |
 | --- | --- |
-| `python3 tests/lucky_{show,studio,rounds,bots,puzzles,ideas,more_fun,consonants,archive}.py` | Rules, scoring, privacy, bots, phrases. Bots takes about 30 seconds, the others a few. |
+| `python3 tests/lucky_{show,studio,quality,rounds,bots,puzzles,ideas,more_fun,consonants,archive}.py` | Rules, scoring, privacy, bots, phrases. Bots takes about 30 seconds, the others a few. |
 | `python3 tests/lucky_balance.py` | 300 whole shows between equal bots: length, pay, luck of the start, comebacks. |
 | `node tests/lucky_studio_browser.js` | The real thing in Chromium, in five parts, two at a time: `play show sizes robust classic`. `SHOTS=/dir` saves pictures. |
 | `BASE=… node tests/ui.js lucky` | The app's own play-through on a simulated phone. |

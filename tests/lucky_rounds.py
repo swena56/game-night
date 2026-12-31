@@ -102,12 +102,12 @@ r, g, ps = game(lineup="mix", rounds=7)
 check("surprise me: no kind twice running", all(a != b for a, b in zip(g.kinds, g.kinds[1:])) and "tossup" not in g.kinds, g.kinds)
 for kind, wheel in R.WHEELS.items():
     special = [isinstance(w, str) for w in wheel]
-    beside = [i for i in range(16) if special[i] and special[i - 1]]
-    if len(wheel) != 16 or beside or any(w not in L.WEDGE_LABEL for w in wheel if isinstance(w, str)):
+    beside = [i for i in range(len(wheel)) if special[i] and special[i - 1]]
+    if len(wheel) != (16 if kind in ("speed", "bonus") else 24) or "vowel" in wheel or "peek" in wheel or beside or any(w not in L.WEDGE_LABEL for w in wheel if isinstance(w, str)):
         fails.append(f"wheel {kind} {beside}")
-check("every show wheel: 16 wedges, no two special ones side by side", not [f for f in fails if f.startswith("wheel")])
+check("every show wheel: 24 wedges (16 where it is all cash), no vowel to spin for, no two special ones side by side", not [f for f in fails if f.startswith("wheel")])
 r, g, ps = game(bust=False, buzz=False, lineup="stakes")
-check("house rules reach the show's wheels", "bust" not in g.wedges and "buzz" not in g.wedges and len(g.wedges) == 15, g.wedges)
+check("house rules reach the show's wheels", "bust" not in g.wedges and "buzz" not in g.wedges and len(g.wedges) == 24, g.wedges)
 
 # -- 🔔 the Toss-Up
 r, g, ps = game(seed=3)
@@ -186,11 +186,11 @@ g.act(p, {"type": "letter", "letter": (ch := right(g))})
 n = g.answer.count(ch)
 check("a right letter on Trip: 500 each and the card", g.bank[p.id] == R.TRIP_EACH * n and g.trips[p.id] in R.TRIPS)
 v = g.view(ps[0])["lucky"]
-check("the view names the prize and the trip", v["prize"][:2] == ["guitar", "🎸"] and v["trips"][p.id][1] in R.TRIPS.values())
+check("the view names the prize and the trip", v["prize"][:2] == ["guitar", "🎸"] and v["trips"][p.id][1] == R.TRIPS[g.trips[p.id]][1])
 g.called = g.letters() - {right(g)}
 bank = g.bank[p.id]
 g.act(p, {"type": "solve", "guess": g.answer})
-check("a solve pays the bank, the prize and the trip", g.last_answer["won"] == max(bank, 1000) + R.PRIZES["guitar"][2] + R.TRIP_VALUE == sum(x[1] for x in g.last_answer["parts"]), g.last_answer["parts"])
+check("a solve pays the bank, the prize and the trip", g.last_answer["won"] == max(bank, 1000) + R.PRIZES["guitar"][2] + R.TRIPS[g.trips[p.id]][2] == sum(x[1] for x in g.last_answer["parts"]), g.last_answer["parts"])
 check("…and both go on the shelf", g.stats[p.id]["prizes"][0] == "guitar" and g.stats[p.id]["prizes"][1].startswith("trip:"))
 check("…with the badge", "lucky:holiday" in p.badges)
 r, g, ps = one_round("prize")
@@ -258,7 +258,7 @@ r, g, ps = game(rounds=3, seed=2)
 g.opener = None
 g.round = 2
 g.new_round()
-check("High Stakes: three Busts, the money's in the wheel (not multiplied again)", g.kind == "stakes" and g.wedges.count("bust") == 3 and g.stake() == 1 and max(w for w in g.wedges if isinstance(w, int)) == 2500)
+check("High Stakes: three Bankrupts, the money's in the wheel (not multiplied again)", g.kind == "stakes" and g.wedges.count("bust") == 3 and g.stake() == 1 and max(w for w in g.wedges if isinstance(w, int)) == 3500)
 g.round = 1
 g.new_round()
 check("rising stakes reach the round before it", g.stake() == 1.5)
