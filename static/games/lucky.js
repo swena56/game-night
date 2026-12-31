@@ -6,10 +6,51 @@ UI.lucky = (() => {
   let rest = 0, anim = null, drag = null, coast = null, seenSpin = 0, spinDir = 1;
   let prevBoard = '', boardKey = '', tiles = [], flipAt = {}, flipTimers = [], cheered = '', prevBank = null, prevTotal = null;
   let ptr = { a: 0, v: 0 }, lastFrame = 0, lastDraw = 0, landed = 0, lastPeg = null, dirty = true;
-  let lastRound = null, turnWasMine = null, heard = null, podKey = '', seenStats = '', prevStage = '';
+  let lastRound = null, turnWasMine = null, heard = null, podKey = '', seenStats = '', prevStage = '', prevCalled = [], lastClockSec = 0;
   let sv = null;           // solving on the board: { key, fill: { tile: letter }, cur, open }
   let charge = null;       // the Spin button held down: when it started
   const clearFlips = () => { flipTimers.forEach(clearTimeout); flipTimers = []; };
+  // broadcast-style synthesized audio (uses Snd when available, falls back to ctx.sfx)
+  const CHIME_NOTES = [523.25, 659.25, 783.99, 987.77, 1046.5, 1174.66, 1318.51];
+  const lkSfx = {
+    peg(speed) {
+      if (typeof Snd !== 'undefined') {
+        const s = Math.max(0, Math.min(1, speed));
+        Snd.play((t, K) => {
+          const d = K.at({ room: 'room', send: 0.15, vol: 0.42 });
+          K.burst(d, t, { type: 'bandpass', f: 1150 + s * 650, q: 3.2, vol: 0.24, tau: 0.008 });
+          K.mode(d, t, 540 + s * 220, 0.14, 0.018, { type: 'triangle' });
+        });
+      } else ctx?.sfx?.('tick');
+    },
+    chime(step) {
+      if (typeof Snd !== 'undefined') {
+        const f = CHIME_NOTES[Math.min(step, CHIME_NOTES.length - 1)];
+        Snd.play((t, K) => {
+          const d = K.at({ room: 'hall', send: 0.45, vol: 0.55 });
+          K.mode(d, t, f, 0.22, 0.22, { detune: 0.008 });
+          K.mode(d, t, f * 2, 0.07, 0.11, { detune: 0.008 });
+        });
+      } else ctx?.sfx?.('flip');
+    },
+    miss() {
+      if (typeof Snd !== 'undefined') {
+        Snd.play((t, K) => {
+          const d = K.at({ room: 'room', send: 0.2, vol: 0.5 });
+          K.mode(d, t, 196, 0.2, 0.09, { f1: 175, type: 'triangle' });
+          K.mode(d, t + 0.09, 155, 0.22, 0.14, { f1: 140, type: 'triangle' });
+        });
+      } else ctx?.sfx?.('bad');
+    },
+    countdown() {
+      if (typeof Snd !== 'undefined') {
+        Snd.play((t, K) => {
+          const d = K.at({ room: 'room', send: 0.12, vol: 0.26 });
+          K.mode(d, t, 880, 0.12, 0.028);
+        });
+      }
+    },
+  };
   let N = 19, SLICE = (Math.PI * 2) / N, wedgeKey = '';
   const TAU = Math.PI * 2;
   // #2161.19 wheel themes, unlocked on this device by solving and winning; each lights the studio its own way
@@ -129,8 +170,12 @@ UI.lucky = (() => {
       const left = Math.max(0, clockLeft - (now - clockFrom) / 1000), span = Math.max(clockMax, 1);
       bar.firstElementChild.style.transform = `scaleX(${Math.min(1, left / span)})`;
       bar.classList.toggle('last', left < 5);
-      set($('lkSecs'), `${Math.ceil(left)}s`);
-    } else set($('lkSecs'), '');
+      const sec = Math.ceil(left);
+      set($('lkSecs'), `${sec}s`);
+      if (sec > 0 && sec <= 5 && sec !== lastClockSec && ctx?.myTurn && ['letter', 'vowel', 'spin', 'mystery', 'risk'].includes(L.stage)) {
+        lastClockSec = sec; lkSfx.countdown();
+      } else if (sec > 5) lastClockSec = 0;
+    } else { set($('lkSecs'), ''); lastClockSec = 0; }
     // ⚡ the speed prize runs down between the server's ticks too
     if (L.speed && S.phase === 'playing') set($('lkPrize'), `⚡ ${num(Math.max(L.speed.min ?? 0, Math.floor((L.speed.value - ((now - clockFrom) / 1000) * (L.speed.drop ?? 0)) / 10) * 10))}`);
   }
@@ -148,7 +193,11 @@ UI.lucky = (() => {
     const left = anim ? (endAt - now) / anim.dur : 0, moving = !!(anim || drag || coast);
     // a ratchet click each time a peg passes the pointer, and the wedge's own sound where it stops
     const peg = Math.floor(a / SLICE), passed = moving && lastPeg != null && peg !== lastPeg, dir = peg > lastPeg ? 1 : -1;
-    if (passed) { ctx?.sfx?.('tick'); ptr.v += dir * 7 * Math.min(1, anim ? (Math.abs(anim.to - anim.from) / anim.dur) * 60 : 0.6); }
+    if (passed) {
+      const spd = anim ? Math.min(1, left * 1.4) : 0.65;
+      lkSfx.peg(spd);
+      ptr.v += dir * 7 * Math.min(1, anim ? (Math.abs(anim.to - anim.from) / anim.dur) * 60 : 0.6);
+    }
     lastPeg = peg;
     // #923: a spin that ended while the tab was hidden lands quietly (no stale bust or jackpot cue later)
     if (was && !anim) { dirty = true; if (now - endAt < 800) { landed = now; land(was); } }
@@ -171,6 +220,7 @@ UI.lucky = (() => {
     const elapsed = Math.min(0.1, lastDraw ? (now - lastDraw) / 1000 : 0.016); lastDraw = now; dirty = false;
     gfxBusy = gfx.frame(now, elapsed, {
       angle: a, tilt: ptr.a, spinning: moving, near: anim || now - landed < 1300 ? near : 0, motion: !calm, still: !busy,
+      pegHit: passed, stake: L.stake || 1,
       hue: wi != null && L.wedges[wi] ? colorOf(L.wedges[wi], wi) : null,                              // #1666
       spinner: L.stage === 'wheel' && L.spin?.by ? ctx.player?.(L.spin.by)?.color : null,              // #1676
     }) || (landed && now - landed < 1500);
@@ -190,7 +240,9 @@ UI.lucky = (() => {
     }
     ctx.sfx(cue[0]); Kit.stamp($('lkMark'), cue[1], cue[2], 1200);
     if (w.value === 'bust') gfx?.event('bust');
-    if (w.value === 'jackpot') { gfx?.event('win'); coins(46, ['#ffd166', '#ffb703', '#fff3c4']); }
+    else if (w.value === 'jackpot') { gfx?.event('win'); coins(46, ['#ffd166', '#ffb703', '#fff3c4']); }
+    else if (w.value === 'wild') { gfx?.event('win'); coins(24, ['#b983ff', '#ffd166', '#ffffff']); }
+    else if (['vowel', 'peek', 'mystery', 'buzz', 'steal'].includes(w.value)) gfx?.event('cool');
   }
   // the game plays its own sounds (ownSounds), so the turn's outcome gets one clear cue here; the wedge's came with land()
   function outcomeSound() {
@@ -199,7 +251,8 @@ UI.lucky = (() => {
     const has = (re) => fresh.some((e) => re.test(e.text));
     if (has(/🔮 Mind reader/)) ctx.sfx('win');   // (its callout is the server's moment)
     else if (has(/^🎉/)) ctx.sfx('fanfare');
-    else if (has(/^(❌|🙅|🔁|⏰)/)) ctx.sfx('bad');
+    else if (has(/^❌/)) lkSfx.miss();
+    else if (has(/^(🙅|🔁|⏰)/)) ctx.sfx('bad');
     else if (has(/^✅/)) ctx.sfx('good');
     else if (has(/^🔒/)) ctx.sfx('tag');
     if (has(/jackpot of/)) { gfx?.event('win'); coins(70, ['#ffd166', '#ffb703', '#fff3c4']); }
@@ -208,7 +261,7 @@ UI.lucky = (() => {
   // ---------- mount
   function mount(main, side) {
     rest = 0; anim = drag = coast = null; seenSpin = 0; spinDir = 1; prevBoard = ''; boardKey = ''; tiles = []; flipAt = {}; cheered = ''; prevBank = prevTotal = null;
-    lastRound = turnWasMine = heard = null; podKey = seenStats = prevStage = ''; sv = null; charge = null; wedgeKey = ''; landed = 0; lastDraw = 0; lastPeg = null; dirty = true; gfxBusy = false; clockStage = '';
+    lastRound = turnWasMine = heard = null; podKey = seenStats = prevStage = ''; prevCalled = []; lastClockSec = 0; sv = null; charge = null; wedgeKey = ''; landed = 0; lastDraw = 0; lastPeg = null; dirty = true; gfxBusy = false; clockStage = '';
     fx = null; fxLive = false;
     main.innerHTML = `<div class="lucky">
       <div id="lkStage" class="lk-stage"><div id="lkSvg"></div><canvas id="lkFx" class="lk-fx"></canvas><i id="lkMark" class="lk-mark"></i>
@@ -378,10 +431,10 @@ UI.lucky = (() => {
       const t = tiles[k]; if (!t) continue;
       const on = ch !== '_', fresh = on && prevBoard && prevBoard[k] === '_';
       if (fresh && motion()) {
-        const at = turned++ * (done ? 0.05 : 0.32);
+        const step = turned++, at = step * (done ? 0.05 : 0.32);
         flipAt[k] = now + at * 1000; t.style.animationDelay = `${at}s`;
         t.classList.add('flip');
-        if (!done) flipTimers.push(setTimeout(() => ctx.sfx('flip'), at * 1000 + 250));
+        if (!done) flipTimers.push(setTimeout(() => lkSfx.chime(step), at * 1000 + 250));
         flipTimers.push(setTimeout(() => t.classList.remove('flip'), at * 1000 + 900));
       }
       const typed = !on && sv?.open ? sv.fill[k] : '', slot = !on && !!sv?.open;
@@ -422,7 +475,7 @@ UI.lucky = (() => {
     for (const k of Object.keys(sv.fill)) if (mask[k] !== '_') delete sv.fill[k];
     if (sv.open && !sv.slots.includes(sv.cur)) sv.cur = sv.slots.find((k) => !sv.fill[k]) ?? sv.slots.at(-1);
   }
-  const full = () => !!sv?.open && sv.slots.length > 0 && sv.slots.every((k) => sv.fill[k]);
+  const full = () => !!sv?.open && sv.slots.every((k) => sv.fill[k]);
   function type(ch) {
     sv.fill[sv.cur] = ch;
     const at = sv.slots.indexOf(sv.cur), next = [...sv.slots.slice(at + 1), ...sv.slots.slice(0, at)].find((k) => !sv.fill[k]);
@@ -458,13 +511,15 @@ UI.lucky = (() => {
   const canType = (ch) => (S.lucky.stage === 'final' ? !maskOf(S.lucky).includes(ch) : !S.lucky.called.includes(ch));
   function paintKeys() {
     const L = S.lucky, typing = !!sv?.open, due = ctx.myTurn && S.phase === 'playing' && (L.stage === 'letter' || L.stage === 'vowel');
-    const mask = maskOf(L);
+    const mask = maskOf(L), freshMiss = L.stage !== 'solved' && prevCalled.length ? L.called.filter((c) => !prevCalled.includes(c) && !mask.includes(c)) : [];
     for (const b of $('lkKeys').querySelectorAll('.lk-key')) {
       const ch = b.dataset.ch, gone = typing || L.stage === 'final' ? !canType(ch) : L.called.includes(ch), hit = gone && mask.includes(ch);
       const live = typing ? !gone : due && !gone && VOW.includes(ch) === (L.stage === 'vowel');
       b.disabled = !live; b.classList.toggle('live', live); b.classList.toggle('gone', gone && !hit); b.classList.toggle('hit', hit);
+      if (freshMiss.includes(ch)) { b.classList.remove('miss'); void b.offsetWidth; b.classList.add('miss'); flipTimers.push(setTimeout(() => b.classList.remove('miss'), 550)); }
       b.ariaLabel = `${ch}${hit ? ', on the board' : gone ? ', called, not there' : ''}`;
     }
+    prevCalled = [...L.called];
     $('lkKeys').classList.toggle('typing', typing); show($('lkBack'), typing);
   }
   function onKey(e) {
@@ -483,6 +538,11 @@ UI.lucky = (() => {
     if (e.repeat) return;
     // #1660: Space spins on your turn (not when a button has focus: that press belongs to the button)
     if (e.code === 'Space' && canSpin() && !btn) { e.preventDefault(); spinDir = 1; spin(0.5); return; }
+    // quick shortcuts on your turn before spinning: S to solve, B to buy a vowel
+    if (!btn && S.phase === 'playing' && ctx.myTurn && L.stage === 'spin') {
+      if (ch === 'S' && solveKind(L)) { e.preventDefault(); openSolve(); return; }
+      if (ch === 'B' && L.buy && !$('lkBuy')?.disabled) { e.preventDefault(); ctx.quiet(ctx.act('buy')); return; }
+    }
     // #671: type a letter to call it when a letter is due
     if (/^[A-Z]$/.test(ch) && ctx.myTurn && (L.stage === 'letter' || L.stage === 'vowel')) { e.preventDefault(); press(ch); }
   }
@@ -601,15 +661,18 @@ UI.lucky = (() => {
     show($('lkTake'), myst); show($('lkFlip'), myst); set($('lkTake'), `💵 Take ${num(safe)}`); set($('lkFlip'), `🪙 Flip: +${num(win)} / −${num(lose)}`);
     show($('lkLock'), !typing && kind === 'lock'); set($('lkLock'), `🔒 I know it: lock in for +${num(L.locks?.bonus)}`);
     show($('lkCancel'), typing); show($('lkSubmit'), typing); $('lkSubmit').disabled = !full();
-    set($('lkSubmit'), kind === 'lock' ? `🔒 Lock in +${num(L.locks?.bonus)}` : '✅ Solve');
-    // the row's quiet uses: how the win adds up (#931), or the answer you have locked in
+    const leftSlots = typing ? sv.slots.filter((k) => !sv.fill[k]).length : 0;
+    set($('lkSubmit'), kind === 'lock' ? (leftSlots ? `🔒 Lock (${leftSlots} left)` : `🔒 Lock in +${num(L.locks?.bonus)}`) : (leftSlots ? `✅ Solve (${leftSlots} left)` : '✅ Solve'));
+    // the row's quiet uses: how the win adds up (#931), the trivia fact, or the answer you have locked in
     const note = $('lkNote'), parts = playing && stage === 'solved' && L.last ? [...(L.last.parts?.length > 1 ? L.last.parts : []), ...(L.last.locks || []).map((k) => [`🔒 ${k.name}`, k.won])] : [];
+    const fact = playing && stage === 'solved' && L.fact ? L.fact : '';
     const lock = playing && !typing && L.locks?.mine && stage !== 'solved' ? `🔒 Your answer is in: ${L.locks.mine.guess} (+${num(L.locks.mine.bonus)} if it's right and someone else solves)` : '';
-    const nk = JSON.stringify([parts, spinNow ? '' : lock]);
+    const nk = JSON.stringify([parts, fact, spinNow ? '' : lock]);
     if (note.dataset.k !== nk) {
       note.dataset.k = nk; note.innerHTML = '';
       for (const [label, n] of parts) note.append(ctx.el('span', 'lk-tag', `${label} ${n >= 0 ? '+' : ''}${num(n)}`));
-      if (!parts.length && lock && !spinNow) note.append(ctx.el('span', '', lock));
+      if (fact) note.append(ctx.el('span', 'lk-fact-inline', `💡 ${fact}`));
+      if (!parts.length && !fact && lock && !spinNow) note.append(ctx.el('span', '', lock));
       show(note, !!note.childNodes.length);
     }
     const st = $('lkStage'), can = canSpin(); st.classList.toggle('can-spin', can);
@@ -705,7 +768,7 @@ UI.lucky = (() => {
       b.onclick = () => {
         const now = performance.now(), from = currentAngle(now);
         anim = { from, to: targetAngle({ id: d.id, wedge: d.wedge, turns: d.turns }, from), start: now, dur: 4000 }; dirty = true;
-        setTimeout(() => Kit.callout(`🎬 ${d.name}: ${was}${d.letter ? ` · ${d.n}×${d.letter}` : ''} → +${num(d.gain)}`, 'gold', { ms: 2600 }), 4000);
+        flipTimers.push(setTimeout(() => Kit.callout(`🎬 ${d.name}: ${was}${d.letter ? ` · ${d.n}×${d.letter}` : ''} → +${num(d.gain)}`, 'gold', { ms: 2600 }), 4000));
       };
       box.append(ctx.el('p', 'hint left', `🎬 The deciding spin: ${d.name} landed ${was} for +${num(d.gain)}.`), b);
     }
@@ -737,7 +800,7 @@ UI.lucky = (() => {
     const idx = Math.floor(Math.random() * L.wedges.length), w = L.wedges[idx], now = performance.now(), from = currentAngle(now);
     anim = { from, to: targetAngle({ id: Math.floor(Math.random() * 1e6), wedge: idx, turns: 3 }, from), start: now, dur: 3000 };
     $('lkPracticeOut').textContent = '…';
-    setTimeout(() => { $('lkPracticeOut').textContent = `Practice: ${typeof w.value === 'number' ? `💰 ${num(w.value)}` : w.label}. ${GUIDE[typeof w.value === 'number' ? 'number' : w.value] || ''}`; }, 3000);
+    flipTimers.push(setTimeout(() => { if ($('lkPracticeOut')) $('lkPracticeOut').textContent = `Practice: ${typeof w.value === 'number' ? `💰 ${num(w.value)}` : w.label}. ${GUIDE[typeof w.value === 'number' ? 'number' : w.value] || ''}`; }, 3000));
   }
   // #2161.17 the daily puzzle (the same one for everybody today; the result you share gives nothing away)
   let dailyKey = '';

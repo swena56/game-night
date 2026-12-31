@@ -1,0 +1,117 @@
+"""Lucky Letters quality & regression checks: expanded puzzle/trivia pool, custom room puzzle bot safety,
+final-wager RSTLNE filter, empty-guess guard, and multi-mode bot simulation.
+
+    python3 tests/lucky_quality.py
+"""
+import json
+import os
+import random
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import server  # noqa: E402
+from games import lucky as L  # noqa: E402
+from testkit import seasoned_players  # noqa: E402
+
+seasoned_players()
+fails = []
+
+
+def check(name, ok, detail=""):
+    print(f"{'ok  ' if ok else 'FAIL'} {name}{f'  ({detail})' if detail != '' else ''}")
+    if not ok:
+        fails.append(name)
+
+
+# -- 1. Puzzle & trivia library integrity
+all_phrases = [ph for ps in L.PUZZLES.values() for ph in ps]
+check("at least 210 unique puzzles", len(all_phrases) >= 210 and len(all_phrases) == len(set(all_phrases)), len(all_phrases))
+check("all phrases are clean A-Z and single spaces", all(re.fullmatch(r"[A-Z]+( [A-Z]+)*", ph) for ph in all_phrases))
+check("all 11 categories have at least 13 puzzles", all(len(ps) >= 13 for ps in L.PUZZLES.values()))
+bad_facts = [k for k in L.FACTS if k not in set(all_phrases)]
+check("every trivia fact matches a real puzzle", not bad_facts, bad_facts)
+check("at least 95 curated trivia facts", len(L.FACTS) >= 95, len(L.FACTS))
+
+# -- 2. Bot safety on custom 📝 Room puzzles (no KeyError in try_solve)
+r = server.Room("LQ1")
+ps = [r.add_player("Ann"), r.add_player("BotA"), r.add_player("BotB")]
+ps[1].bot = "easy"
+ps[2].bot = "hard"
+r.switch_game("lucky")
+r.settings.update(rounds=2)
+r.start()
+r.game.act(ps[0], {"type": "custom", "phrase": "CUSTOM STUDIO CHALLENGE"})
+# rematch so custom puzzle enters the queue
+r.game.finish()
+r.start()
+g = r.game
+g.category = "📝 Room puzzle"
+g.answer = "CUSTOM STUDIO CHALLENGE"
+g.called = set("CUSTOM STUDIO")
+ok_bots = True
+for b in ps[1:]:
+    try:
+        g.try_solve(b)
+    except KeyError:
+        ok_bots = False
+check("bots safely handle custom room puzzles without KeyError", ok_bots)
+
+# -- 3. Final wager prefers phrases with >= 4 hidden letters after RSTLNE
+r = server.Room("LQ2")
+ps = [r.add_player("Ann"), r.add_player("Bo")]
+r.switch_game("lucky")
+r.settings.update(final=True)
+r.start()
+g = r.game
+min_hidden = 99
+for seed in range(30):
+    g.rng = random.Random(seed)
+    g.start_wager()
+    h = sum(1 for c in g.final_answer if c.isalpha() and c not in L.FINAL_GIVEN)
+    min_hidden = min(min_hidden, h)
+check("final wager always leaves >= 4 hidden letters after RSTLNE", min_hidden >= 4, min_hidden)
+
+# -- 4. Empty normalized solve guess doesn't pollute wrong set
+r = server.Room("LQ3")
+ps = [r.add_player("Ann"), r.add_player("Bo")]
+r.switch_game("lucky")
+r.start()
+g = r.game
+p = r.players[r.turn]
+g.act(p, {"type": "solve", "guess": "   !!!"})
+check("empty solve guess passes turn without polluting wrong set", "" not in g.wrong and r.turn != p.id)
+
+# -- 5. Multi-mode bot simulation: finishes cleanly & serializes views
+for idx, opts in enumerate([
+    {"rounds": 3, "stakes": True, "buy": True},
+    {"rounds": 3, "vote": True, "speed": True, "final": True},
+    {"rounds": 2, "teams": True, "bust": False, "buzz": True},
+]):
+    r = server.Room(f"LQS{idx}")
+    n = 4 if opts.get("teams") else 3
+    ps = [r.add_player(f"B{k}") for k in range(n)]
+    for k, p in enumerate(ps):
+        p.bot = ("easy", "normal", "hard")[k % 3]
+    r.switch_game("lucky")
+    r.settings.update(opts)
+    r.start()
+    g = r.game
+    steps = 0
+    while r.phase == "playing" and steps < 500:
+        steps += 1
+        if g.stage in ("wheel", "solved", "vote", "speed", "wager", "final", "buzz"):
+            g.on_timeout()
+        else:
+            cur = r.players[r.turn]
+            if g.stage == "risk":
+                g.act(cur, {"type": "pass"})
+            else:
+                g.bot_turn(cur)
+        json.dumps(r.view(ps[0]), default=str)
+    check(f"bot sim {idx} finishes cleanly", r.phase == "over" and steps < 500, f"{steps} steps")
+
+print("\nall ok" if not fails else f"\n{len(fails)} failed: {fails}")
+sys.exit(1 if fails else 0)

@@ -74,6 +74,77 @@ FACTS = {
     "JIGSAW PUZZLE": "The first ones (1760s) were maps cut up to teach geography.",
     "SNOW GLOBE": "Snow globes appeared at the 1878 Paris world's fair.",
     "PAPER AIRPLANE": "The distance record for a paper plane is over 88 m.",
+    "PEANUT BUTTER AND JELLY": "The first published PB&J recipe appeared in a 1901 cooking magazine.",
+    "HOT CHOCOLATE WITH MARSHMALLOWS": "Early Aztec chocolate drinks were spiced with chili instead of sugar.",
+    "SPAGHETTI AND MEATBALLS": "Italian immigrants in the US popularized big meatballs with spaghetti.",
+    "BUTTERED POPCORN": "Popcorn kernels burst when steam inside reaches about 180 °C.",
+    "CHOCOLATE CHIP COOKIES": "Ruth Wakefield invented them by accident at the Toll House Inn in 1938.",
+    "FRENCH TOAST": "A Roman cookbook from the 400s already had a recipe for milk-soaked fried bread.",
+    "APPLE PIE A LA MODE": "In French, 'à la mode' simply means 'in fashion'.",
+    "BANANA SPLIT": "A 23-year-old apprentice pharmacist in Pennsylvania invented it in 1904.",
+    "CINNAMON ROLLS": "Sweden celebrates Cinnamon Bun Day every October 4.",
+    "MAPLE SYRUP": "It takes about 40 liters of sugar maple sap to make one liter of syrup.",
+    "GRANDFATHER CLOCK": "The name came from an 1876 hit song called 'My Grandfather's Clock'.",
+    "VACUUM CLEANER": "One of the first motorized vacuums in 1901 was so huge it had to be pulled by horses.",
+    "SMOKE DETECTOR": "The first battery-powered home smoke alarm went on sale in 1965.",
+    "ROCKING CHAIR": "Despite the legend, rocking chairs existed decades before Benjamin Franklin.",
+    "TIME FLIES WHEN YOU ARE HAVING FUN": "Derived from the Latin 'tempus fugit' — time flees.",
+    "PRACTICE MAKES PERFECT": "A version of this proverb appeared in Latin as early as the 1500s.",
+    "NO PLACE LIKE HOME": "Made famous by an 1823 opera song long before The Wizard of Oz.",
+    "THE BALL IS IN YOUR COURT": "Borrowed from tennis, where the player on the receiving side must make the next shot.",
+    "KEEP YOUR CHIN UP": "First recorded in US newspapers in the late 1800s as encouragement.",
+    "BARKING UP THE WRONG TREE": "Comes from hunting dogs fooled by prey that jumped to another tree.",
+    "COSTS AN ARM AND A LEG": "An exaggeration from post-WWII America for something outrageously pricey.",
+    "CURIOSITY KILLED THE CAT": "Originally 'care killed the cat' in 1598, meaning worry rather than curiosity.",
+    "RAINBOW AFTER THE STORM": "Every rainbow is actually a full circle — the ground just hides the bottom half.",
+    "THUNDER AND LIGHTNING": "Counting 3 seconds between flash and rumble means the bolt was about 1 km away.",
+    "CORAL REEF": "Reefs cover under 1% of the ocean floor but shelter roughly a quarter of marine life.",
+    "FIELD OF SUNFLOWERS": "Young sunflowers track the sun from east to west each day before facing east for good.",
+    "DESERT SAND DUNES": "Some large dunes produce a low humming 'singing sand' sound when wind shifts them.",
+    "TIDE POOLS": "Creatures in tide pools survive wild swings in temperature, salt, and crashing waves.",
+    "VOLCANIC ISLAND": "Hawaii's Mauna Kea is taller than Mount Everest when measured from the ocean floor.",
+    "HIDE AND SEEK": "A version of the game was described by the Greek writer Julius Pollux in the 2nd century.",
+    "CROSSWORD PUZZLE": "The first modern newspaper crossword ran in the New York World in December 1913.",
+    "BOARD GAME NIGHT": "The oldest known board game, Senet, was played in Egypt over 5,000 years ago.",
+    "KITE FLYING": "Kites were invented in China more than 2,500 years ago using bamboo and silk.",
+    "FRISBEE GOLF": "Early players used trees, lamp posts, and fire hydrants before baskets were invented.",
+    "ESCAPE ROOM": "The first live escape room game opened in Kyoto, Japan in 2007.",
+    "ROCKET LAUNCH": "A rocket must reach about 28,000 km/h to stay in low Earth orbit.",
+    "SOLAR SYSTEM": "The Sun makes up 99.86% of the entire mass of our solar system.",
+    "SPACE STATION": "The ISS orbits Earth roughly 16 times every single day.",
+    "LUNAR ECLIPSE": "Earth's atmosphere bends red sunlight onto the Moon, turning it copper-red.",
+    "METEOR SHOWER": "Most annual meteor showers happen when Earth crosses a comet's dusty trail.",
+    "FULL MOON": "The Moon drifts away from Earth by about 3.8 centimeters every year.",
+    "COMET TAIL": "A comet's tail always points away from the Sun, pushed by solar wind.",
+    "ALARM CLOCK": "Levi Hutchins built a mechanical alarm clock in 1787 that only rang at 4 a.m.",
+    "SUNGLASSES": "12th-century Chinese judges wore smoky quartz lenses to hide their expressions.",
+    "TELESCOPE": "Galileo improved the Dutch spyglass in 1609 and spotted Jupiter's four largest moons.",
+    "ROLLER SKATES": "Belgian inventor John Joseph Merlin debuted roller skates at a 1760 London party — and crashed into a mirror.",
+    "MAGNIFYING GLASS": "Roger Bacon described using convex lenses to enlarge text in 1268.",
+    "COMPASS NEEDLE": "The first compasses in Han Dynasty China were carved from magnetic lodestone.",
+    "FIREFIGHTER": "The first organized fire brigade in ancient Rome was formed under Emperor Augustus.",
+    "LIGHTHOUSE KEEPER": "Before automation, keepers trimmed wicks and wound clockwork weights all night.",
+    "AIRLINE PILOT": "Modern airliners cruise where the air is thin to save fuel and fly above most storms.",
+    "MARINE BIOLOGIST": "More than 80% of Earth's oceans remain unmapped and unexplored in detail.",
+    "VETERINARIAN": "The world's first veterinary school opened in Lyon, France in 1761.",
+    "BOTTLENOSE DOLPHIN": "Dolphins give themselves unique signature whistles that work like names.",
+    "SNOWY OWL": "Unlike most owls, snowy owls hunt in broad daylight across the Arctic tundra.",
+    "BUMBLEBEE": "Bumblebees vibrate flowers at high speed to shake loose pollen — called buzz pollination.",
+    "PORCUPINE": "Porcupines cannot shoot their quills, though loose quills detach easily on contact.",
+    "KOALA BEAR": "Koalas aren't bears at all — they're marsupials with fingerprints almost identical to humans'.",
+    "OCTOPUS": "An octopus has three hearts, blue blood, and nine brains.",
+    "EMPEROR PENGUIN": "Fathers balance the single egg on top of their feet through two months of Antarctic winter.",
+    "CHAMELEON": "Chameleons change color mainly to communicate mood and regulate temperature, not just to hide.",
+    "AMUSEMENT PARK": "Bakken in Denmark, opened in 1583, is the oldest operating amusement park in the world.",
+    "PUBLIC LIBRARY": "The Library of Alexandria aimed to collect a copy of every scroll in the ancient world.",
+    "BOWLING ALLEY": "Stone balls and pins were found in an Egyptian child's tomb from around 3200 BCE.",
+    "BOTANICAL GARDEN": "The oldest university botanical garden still in its original spot opened in Padua in 1545.",
+    "LIGHTHOUSE POINT": "The Fresnel lens, invented in 1822, let lighthouse beams be seen over 30 km out to sea.",
+    "FIREWORKS DISPLAY": "Different metal salts make the colors: strontium for red, copper for blue, barium for green.",
+    "SCIENCE FAIR": "National student science fairs began in the US in the 1940s to encourage young inventors.",
+    "SUMMER CAMP": "The first organized summer camp for kids in the US opened in Connecticut in 1861.",
+    "SURPRISE BIRTHDAY PARTY": "The 'Happy Birthday' melody started in 1893 as a classroom song called 'Good Morning to All'.",
+    "TREASURE HUNT": "No pirate is proven to have actually buried treasure with a map — except Captain Kidd once.",
 }
 
 PUZZLES = {
@@ -108,14 +179,29 @@ PUZZLES = {
               "FIREWORKS DISPLAY", "BAKE SALE", "SCIENCE FAIR", "MOVIE MARATHON", "GARAGE SALE", "SPELLING BEE"],
 }
 _EXTRA = {
-    "Food & Drink": ["FRENCH TOAST", "TACO TUESDAY", "APPLE PIE A LA MODE", "LEMONADE STAND", "FRUIT SALAD", "BANANA SPLIT"],
-    "Around the House": ["LAUNDRY BASKET", "FRONT PORCH SWING", "SQUEAKY FLOORBOARDS", "JUNK DRAWER", "SMOKE DETECTOR"],
+    "Food & Drink": ["FRENCH TOAST", "TACO TUESDAY", "APPLE PIE A LA MODE", "LEMONADE STAND", "FRUIT SALAD", "BANANA SPLIT",
+                     "CINNAMON ROLLS", "MAPLE SYRUP", "GARLIC BREAD", "ICED CARAMEL LATTE", "WARM PRETZEL BITES", "CHICKEN NOODLE SOUP"],
+    "Around the House": ["LAUNDRY BASKET", "FRONT PORCH SWING", "SQUEAKY FLOORBOARDS", "JUNK DRAWER", "SMOKE DETECTOR",
+                         "COAT RACK", "FIREPLACE MANTEL", "WINDOW BLINDS", "CEILING FAN", "SHOE BENCH", "DINING ROOM CHANDELIER"],
     "Phrase": ["TIME FLIES WHEN YOU ARE HAVING FUN", "PRACTICE MAKES PERFECT", "NO PLACE LIKE HOME", "EASY AS PIE",
-               "SPILL THE BEANS", "UNDER THE WEATHER"],
-    "Nature": ["NORTHERN LIGHTS", "DESERT SAND DUNES", "TIDE POOLS", "MOSSY BOULDER", "WATERFALL MIST"],
-    "Fun & Games": ["TIC TAC TOE", "JIGSAW PUZZLE", "SCAVENGER HUNT", "SACK RACE", "FRISBEE GOLF"],
-    "Space": ["BLACK HOLE", "LUNAR ECLIPSE", "METEOR SHOWER", "MISSION CONTROL", "ALIEN SPACESHIP"],
-    "Things": ["FLASHLIGHT", "WIND CHIMES", "TOOTHBRUSH", "WATERING CAN", "MAGNIFYING GLASS"],
+               "SPILL THE BEANS", "UNDER THE WEATHER", "BARKING UP THE WRONG TREE", "COSTS AN ARM AND A LEG",
+               "CURIOSITY KILLED THE CAT", "THE EARLY BIRD CATCHES THE WORM", "A PENNY FOR YOUR THOUGHTS", "BETTER SAFE THAN SORRY"],
+    "Nature": ["NORTHERN LIGHTS", "DESERT SAND DUNES", "TIDE POOLS", "MOSSY BOULDER", "WATERFALL MIST",
+               "VOLCANIC ISLAND", "CRYSTAL CLEAR LAKE", "REDWOOD FOREST", "SNOWY PINE TREES", "SUNSET OVER THE BAY"],
+    "Fun & Games": ["TIC TAC TOE", "JIGSAW PUZZLE", "SCAVENGER HUNT", "SACK RACE", "FRISBEE GOLF",
+                    "ESCAPE ROOM", "PINBALL MACHINE", "MINIATURE GOLF", "DOMINO EFFECT", "PAPER FORTUNE TELLER"],
+    "Space": ["BLACK HOLE", "LUNAR ECLIPSE", "METEOR SHOWER", "MISSION CONTROL", "ALIEN SPACESHIP",
+              "COMET TAIL", "ZERO GRAVITY", "DISTANT GALAXY", "MARS ROVER", "CONSTELLATION MAP"],
+    "Things": ["FLASHLIGHT", "WIND CHIMES", "TOOTHBRUSH", "WATERING CAN", "MAGNIFYING GLASS",
+               "COMPASS NEEDLE", "POCKET WATCH", "MUSIC BOX", "FOUNTAIN PEN", "CAMPING LANTERN"],
+    "On the Job": ["BOOKSTORE OWNER", "ORCHESTRA CONDUCTOR", "MOVIE DIRECTOR", "BICYCLE MECHANIC",
+                   "BAKER AT DAWN", "MUSEUM CURATOR", "WEATHER FORECASTER"],
+    "Places": ["BOTANICAL GARDEN", "LIGHTHOUSE POINT", "CORNER BAKERY", "MOUNTAIN CABIN",
+               "WATERFRONT PIER", "SCIENCE MUSEUM", "ROOFTOP TERRACE"],
+    "Animals": ["EMPEROR PENGUIN", "OCTOPUS", "CHAMELEON", "RED FOX", "ARCTIC HARE",
+                "MONARCH BUTTERFLY", "RIVER OTTER"],
+    "Event": ["COUNTY PARADE", "LANTERN FESTIVAL", "CHARITY FUN RUN", "OUTDOOR CONCERT",
+              "HARVEST MARKET", "STARGAZING NIGHT", "PANCAKE BREAKFAST"],
 }
 for _cat, _more in _EXTRA.items():
     PUZZLES[_cat] = PUZZLES[_cat] + _more
@@ -383,7 +469,9 @@ class Lucky(Game):
     def start_wager(self):
         r = self.room
         pool = [q for q in self.pool() if q[1] not in getattr(r, "lucky_seen", set())] or self.pool()
-        self.final_cat, self.final_answer = self.rng.choice(pool)
+        # Prefer final puzzles that still leave at least 4 hidden letters after RSTLNE
+        good = [q for q in pool if sum(1 for c in q[1] if c.isalpha() and c not in FINAL_GIVEN) >= 4]
+        self.final_cat, self.final_answer = self.rng.choice(good or pool)
         self.final_stage = "wager"
         self.stage = "wager"
         r.turn = None
@@ -801,7 +889,8 @@ class Lucky(Game):
             g = norm(guess)
             if g and g in getattr(self, "wrong", set()):
                 raise GameError("That's already been tried this round: try something else.")   # #933 (no turn lost)
-            getattr(self, "wrong", set()).add(g)
+            if g:
+                getattr(self, "wrong", set()).add(g)
             r.add_log(f"🙅 {p.name} guessed “{str(guess)[:60]}” — not quite.", "power")
             if open_stage:
                 self.locked.add(p.id)
@@ -1119,7 +1208,7 @@ class Lucky(Game):
         letters = [c for c in self.answer if c.isalpha()]
         shown = sum(1 for c in letters if c in self.called) / len(letters)
         # Like people, bots know lots of familiar phrases and spot one once enough shows.
-        known = [ph for ph in PUZZLES[self.category] if self.fits(ph)]
+        known = [ph for ph in PUZZLES.get(self.category, ()) if self.fits(ph)]
         # #1668: a hard bot used to recognise a memorised phrase at 35% shown, every time; now it needs half the letters
         need, notice = {"easy": (0.6, 0.5), "normal": (0.45, 0.8), "hard": (0.5, 0.9)}[p.bot]
         if len(known) == 1 and shown >= need and random.random() < notice:

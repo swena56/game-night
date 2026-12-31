@@ -17,21 +17,30 @@ const Lucky3D = (() => {
       g.fillStyle = col; g.fillRect(0, 0, size, size);
       // lacquer: deeper toward the hub, a lighter band near the rim
       const sh = g.createRadialGradient(C, C, 0, C, C, C);
-      sh.addColorStop(0, '#000a'); sh.addColorStop(0.45, '#0004'); sh.addColorStop(0.8, '#fff1'); sh.addColorStop(0.93, '#fff3'); sh.addColorStop(1, '#0003');
+      sh.addColorStop(0, '#000b'); sh.addColorStop(0.4, '#0005'); sh.addColorStop(0.76, '#fff1'); sh.addColorStop(0.91, '#fff4'); sh.addColorStop(1, '#0004');
       g.fillStyle = sh; g.fillRect(0, 0, size, size);
       g.translate(C, C); g.rotate(mid + Math.PI / 2);   // now -y points out through the middle of this wedge
       if (w.value === 'jackpot') {   // foil: slanted bands of light
-        for (let b = -8; b < 9; b++) { g.fillStyle = b % 2 ? '#fff6' : '#c77d0044'; g.save(); g.translate(0, -C * 0.6); g.rotate(0.6); g.fillRect(-C, b * 74 * k, C * 2, 30 * k); g.restore(); }
+        for (let b = -8; b < 9; b++) { g.fillStyle = b % 2 ? '#fff7' : '#c77d0048'; g.save(); g.translate(0, -C * 0.6); g.rotate(0.6); g.fillRect(-C, b * 70 * k, C * 2, 28 * k); g.restore(); }
+      } else if (typeof w.value === 'number' && w.value >= 1000) {   // rising-stakes high cash: subtle gold sheen
+        for (let b = -6; b < 7; b += 2) { g.fillStyle = '#fff2'; g.save(); g.translate(0, -C * 0.65); g.rotate(0.55); g.fillRect(-C, b * 86 * k, C * 2, 26 * k); g.restore(); }
       } else if (w.value === 'bust') {
-        g.strokeStyle = '#ef476f'; g.lineWidth = 14 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
+        g.strokeStyle = '#ef476f'; g.lineWidth = 16 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
+        g.strokeStyle = '#ff8fa3'; g.lineWidth = 4 * k; g.beginPath(); g.arc(0, 0, C * 0.935, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
+      } else if (w.value === 'mystery' || w.value === 'wild' || w.value === 'buzz' || w.value === 'vowel') {
+        g.strokeStyle = '#ffffff88'; g.lineWidth = 8 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
       }
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
       const word = (text, r, px, room) => {
         g.font = `800 ${px * k}px ${o.font}`;
         const wide = g.measureText(text).width, max = room * k;
         if (wide > max) g.font = `800 ${(px * k * max) / wide}px ${o.font}`;
-        g.lineWidth = px * 0.13 * k; g.strokeStyle = ink === '#fff' ? '#0007' : '#fff6';
+        g.save();
+        g.shadowColor = ink === '#fff' ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.35)';
+        g.shadowBlur = 8 * k; g.shadowOffsetY = 3 * k;
+        g.lineWidth = px * 0.13 * k; g.strokeStyle = ink === '#fff' ? '#0008' : '#fff7';
         g.strokeText(text, 0, -r * C); g.fillStyle = ink; g.fillText(text, 0, -r * C);
+        g.restore();
       };
       if (typeof w.value === 'number') word(String(w.value), 0.865, 142, 262);
       else {
@@ -40,9 +49,12 @@ const Lucky3D = (() => {
         word(rest.join(' '), 0.765, 78, 226);
       }
       g.restore();
-      // the gold divider
-      g.strokeStyle = o.line; g.lineWidth = 7 * k; g.beginPath(); g.moveTo(C, C); g.lineTo(C + Math.cos(a0) * C, C + Math.sin(a0) * C); g.stroke();
+      // embossed divider: dark bevel shadow beside the gold line
+      g.strokeStyle = '#0005'; g.lineWidth = 11 * k; g.beginPath(); g.moveTo(C, C); g.lineTo(C + Math.cos(a0) * C, C + Math.sin(a0) * C); g.stroke();
+      g.strokeStyle = o.line; g.lineWidth = 6.5 * k; g.beginPath(); g.moveTo(C, C); g.lineTo(C + Math.cos(a0) * C, C + Math.sin(a0) * C); g.stroke();
     });
+    // decorative inner studio ring around the hub
+    g.strokeStyle = o.line; g.lineWidth = 9 * k; g.beginPath(); g.arc(C, C, C * 0.25, 0, TAU); g.stroke();
   }
 
   const glowTex = (T, stops) => {
@@ -130,14 +142,16 @@ const Lucky3D = (() => {
     const drum = add(wheel, new T.CylinderGeometry(R + 0.72, R + 0.6, 0.55, 96), std(0x1c1433, 0.4, 0.35)); drum.rotation.x = Math.PI / 2;
     add(wheel, new T.TorusGeometry(R + 0.04, 0.13, 14, 120), gold, 0, 0, 0.33);
     add(wheel, new T.TorusGeometry(R + 0.72, 0.13, 14, 120), gold, 0, 0, 0.22);
-    // pegs between the wedges, and the bulbs: one draw call each
+    // pegs between the wedges, metallic peg caps, and the bulbs: one draw call each
     const m4 = new T.Matrix4(), turn = new T.Matrix4().makeRotationX(Math.PI / 2), col = new T.Color();
-    const pegs = new T.InstancedMesh(new T.CylinderGeometry(0.085, 0.1, 0.5, 12), std(0xf4f0ff, 0.8, 0.2), wedges.length);
+    const pegs = new T.InstancedMesh(new T.CylinderGeometry(0.085, 0.1, 0.5, 12), std(0xf4f0ff, 0.85, 0.18), wedges.length);
+    const pegCaps = new T.InstancedMesh(new T.SphereGeometry(0.11, 10, 8), gold, wedges.length);
     for (let i = 0; i < wedges.length; i++) {
-      const a = Math.PI / 2 - (i * TAU) / wedges.length;
-      pegs.setMatrixAt(i, m4.makeTranslation(Math.cos(a) * 4.8, Math.sin(a) * 4.8, 0.55).multiply(turn));
+      const a = Math.PI / 2 - (i * TAU) / wedges.length, px = Math.cos(a) * 4.8, py = Math.sin(a) * 4.8;
+      pegs.setMatrixAt(i, m4.makeTranslation(px, py, 0.55).multiply(turn));
+      pegCaps.setMatrixAt(i, m4.makeTranslation(px, py, 0.8));
     }
-    wheel.add(pegs);
+    wheel.add(pegs); wheel.add(pegCaps);
     const bulbs = new T.InstancedMesh(new T.SphereGeometry(0.135, 12, 10), new T.MeshBasicMaterial({ toneMapped: false }), BULBS), spots = [];
     for (let i = 0; i < BULBS; i++) {
       const a = Math.PI / 2 - (i * TAU) / BULBS, x = Math.cos(a) * (R + 0.39), y = Math.sin(a) * (R + 0.39);
@@ -153,8 +167,24 @@ const Lucky3D = (() => {
       glows = new T.Points(geo, new T.PointsMaterial({ size: 1.15, map: glowTex(T, [[0, '#ffffffcc'], [0.25, '#ffffff55'], [1, '#ffffff00']]), vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false }));
       wheel.add(glows);
     }
-    const hub = add(wheel, new T.CylinderGeometry(0.95, 1.1, 0.4, 48), gold, 0, 0, 0.5); hub.rotation.x = Math.PI / 2;
-    const cap = add(wheel, new T.SphereGeometry(0.72, 32, 16, 0, TAU, 0, Math.PI / 2), std(0xffd166, 0.45, 0.25), 0, 0, 0.66); cap.rotation.x = Math.PI / 2; cap.scale.y = 0.6;
+    const hub = add(wheel, new T.CylinderGeometry(0.95, 1.12, 0.42, 48), gold, 0, 0, 0.5); hub.rotation.x = Math.PI / 2;
+    const hubRingMat = std(0xffd166, 0.5, 0.22, { emissive: 0xffd166, emissiveIntensity: 0.45 });
+    add(wheel, new T.TorusGeometry(0.82, 0.065, 12, 48), hubRingMat, 0, 0, 0.72);
+    const cap = add(wheel, new T.SphereGeometry(0.7, 32, 16, 0, TAU, 0, Math.PI / 2), std(0xffd166, 0.48, 0.22), 0, 0, 0.66); cap.rotation.x = Math.PI / 2; cap.scale.y = 0.58;
+    // floating stage dust motes in the spotlight beams (skipped on Low)
+    let motes = null, motePos = null, moteData = null;
+    if (!low) {
+      const M = 44;
+      motePos = new Float32Array(M * 3); moteData = [];
+      for (let i = 0; i < M; i++) {
+        const mx = (Math.random() - 0.5) * 20, my = -4 + Math.random() * 12, mz = -3.5 + Math.random() * 5;
+        motePos[i * 3] = mx; motePos[i * 3 + 1] = my; motePos[i * 3 + 2] = mz;
+        moteData.push({ x0: mx, y0: my, sp: 0.22 + Math.random() * 0.35, ph: Math.random() * TAU });
+      }
+      const mGeo = new T.BufferGeometry(); mGeo.setAttribute('position', new T.BufferAttribute(motePos, 3));
+      motes = new T.Points(mGeo, new T.PointsMaterial({ size: 0.42, map: glowTex(T, [[0, '#fff7d6cc'], [0.4, '#ffd16655'], [1, '#ffd16600']]), transparent: true, opacity: 0.48, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      scene.add(motes);
+    }
     // the glow behind the wheel takes the colour of the wedge it stopped on
     const halo = add(scene, new T.PlaneGeometry(19, 19), new T.MeshBasicMaterial({ map: glowTex(T, [[0, '#ffffff'], [0.55, '#ffffffcc'], [0.62, '#ffffff66'], [1, '#ffffff00']]), color: look.bulbs[0], transparent: true, opacity: 0.5, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false }), 0, 0, -0.95);
     // the mirror floor: the wheel again, upside down, under a dark sheet of glass
@@ -165,7 +195,10 @@ const Lucky3D = (() => {
       mirror.children[wheel.children.indexOf(bulbs)].instanceColor = bulbs.instanceColor;   // the same bulbs light up below
     }
     const floor = add(scene, new T.PlaneGeometry(64, 26), std(0x0d0820, 0.5, 0.3, { transparent: !low, opacity: low ? 1 : 0.7 }), 0, FLOOR, 4); floor.rotation.x = -Math.PI / 2;
-    // the flapper hangs from a gold bracket, its tip between the pegs
+    // the flapper hangs from a mounted gold bracket with a reactive indicator jewel
+    const mount = add(scene, new T.CylinderGeometry(0.46, 0.54, 0.46, 24), gold, 0, R + 1.14, 0.76); mount.rotation.x = Math.PI / 2;
+    const ledMat = new T.MeshBasicMaterial({ color: 0xffd166, toneMapped: false });
+    add(scene, new T.SphereGeometry(0.2, 14, 12), ledMat, 0, R + 1.14, 1.12);
     const pointer = new T.Group(); pointer.position.set(0, R + 1.12, 0.95); scene.add(pointer);
     const sh = new T.Shape(); sh.moveTo(-0.42, 0.12); sh.quadraticCurveTo(0, 0.42, 0.42, 0.12); sh.quadraticCurveTo(0.34, -0.7, 0, -1.42); sh.quadraticCurveTo(-0.34, -0.7, -0.42, 0.12);
     add(pointer, new T.ExtrudeGeometry(sh, { depth: 0.16, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2 }), std(0xff3b5f, 0.15, 0.3, { emissive: 0x5a0818 }));
@@ -181,15 +214,15 @@ const Lucky3D = (() => {
       view.cy = 6.75 - view.h / 2;
       camera.updateProjectionMatrix();
     }
-    const place = () => {
+    const place = (shakeX = 0) => {
       const z = view.near, h = view.h * (1 - 0.34 * z), cy = view.cy + (6.55 - h / 2 - view.cy) * z;
       const dist = h / 2 / Math.tan((camera.fov * Math.PI) / 360);
-      camera.position.set(0, cy + 0.8, dist); camera.lookAt(0, cy, 0);
+      camera.position.set(shakeX, cy + 0.8, dist); camera.lookAt(0, cy, 0);
     };
 
     // -- moments: { kind, t } counts up in seconds
-    let fx = null, red = 0, win = 0, haloHue = '', hubHue = '';
-    const FX = { bust: 1.5, win: 1.6, solve: 3 };
+    let fx = null, red = 0, win = 0, cool = 0, haloHue = '', hubHue = '', pegFlash = 0;
+    const FX = { bust: 1.5, win: 1.6, solve: 3, cool: 1.2 };
     const event = (kind) => { if (FX[kind]) fx = { kind, t: 0 }; };
 
     const c0 = new T.Color(), c1 = new T.Color();
@@ -218,26 +251,45 @@ const Lucky3D = (() => {
       if (fx) { fx.t += dt; if (fx.t > FX[fx.kind]) fx = null; }
       const near = s.motion ? s.near : 0, was = view.near;
       view.near += (near - view.near) * Math.min(1, dt * 5); if (Math.abs(near - view.near) < 0.002) view.near = near;
-      const bust = fx?.kind === 'bust' ? 1 - smooth(0.8, 1.5, fx.t) : 0, won = fx && fx.kind !== 'bust' ? 1 - smooth(1, FX[fx.kind], fx.t) : 0;
-      red += (bust - red) * Math.min(1, dt * 9); win += (won - win) * Math.min(1, dt * 9);
-      renderer.toneMappingExposure = 1.1 * (1 - 0.5 * red) + 0.18 * win;
-      mood.color.set(red > win ? '#ff2244' : '#ffd166'); mood.intensity = red * 5 + win * 1.6;
+      const bust = fx?.kind === 'bust' ? 1 - smooth(0.8, 1.5, fx.t) : 0, won = fx && (fx.kind === 'win' || fx.kind === 'solve') ? 1 - smooth(1, FX[fx.kind], fx.t) : 0;
+      const cl = fx?.kind === 'cool' ? 1 - smooth(0.5, 1.2, fx.t) : 0;
+      red += (bust - red) * Math.min(1, dt * 9); win += (won - win) * Math.min(1, dt * 9); cool += (cl - cool) * Math.min(1, dt * 9);
+      const stakeBoost = s.stake > 1 ? 0.08 * Math.min(2, s.stake - 1) : 0;
+      renderer.toneMappingExposure = 1.1 * (1 - 0.5 * red) + 0.18 * win + 0.08 * cool + stakeBoost;
+      mood.color.set(red > Math.max(win, cool) ? '#ff2244' : cool > win ? '#00d4ff' : '#ffd166'); mood.intensity = red * 5 + win * 1.8 + cool * 2.2;
       const hue = s.hue || look.bulbs[0];
       if (haloHue !== hue) { halo.material.color.set(hue); haloHue = hue; }
-      halo.material.opacity = 0.32 + 0.25 * win - 0.2 * red;
+      halo.material.opacity = 0.34 + stakeBoost + 0.25 * win + 0.14 * cool - 0.2 * red;
       const hh = s.spinner || '#ffd166';
-      if (hubHue !== hh) { cap.material.color.set(hh); turnLight.color.set(hh); hubHue = hh; }
-      turnLight.intensity = s.spinner ? 1.1 : 0;
+      if (hubHue !== hh) { cap.material.color.set(hh); hubRingMat.color.set(hh); hubRingMat.emissive.set(hh); turnLight.color.set(hh); hubHue = hh; }
+      hubRingMat.emissiveIntensity = s.spinner ? 0.75 + 0.25 * Math.sin(now / 180) : 0.35;
+      turnLight.intensity = s.spinner ? 1.15 : 0;
+      // top pointer indicator jewel flashes on peg clicks and takes the winning wedge color when stopped
+      if (s.pegHit) pegFlash = 1; else pegFlash = Math.max(0, pegFlash - dt * 7);
+      if (pegFlash > 0.05) ledMat.color.set('#ffffff');
+      else if (red > 0.1) ledMat.color.set('#ff3b5f');
+      else ledMat.color.set(hue);
       const sweep = fx?.kind === 'solve' && s.motion;
       for (const b of beams) {
         const sway = !s.motion ? 0 : sweep ? Math.sin(fx.t * 5 + b.i * 1.6) * 0.42 * won : Math.sin(now / 2600 + b.i * 1.9) * 0.07;
-        b.lamp.rotation.z = -b.aim + sway; b.mat.opacity = (0.34 + 0.35 * win) * (1 - 0.85 * red);
+        b.lamp.rotation.z = -b.aim + sway; b.mat.opacity = (0.34 + stakeBoost + 0.35 * win + 0.15 * cool) * (1 - 0.85 * red);
+      }
+      if (motes && s.motion) {
+        const ts = now / 1000;
+        for (let i = 0; i < moteData.length; i++) {
+          const m = moteData[i];
+          motePos[i * 3] = m.x0 + Math.sin(ts * m.sp + m.ph) * 0.65;
+          motePos[i * 3 + 1] = -4 + ((m.y0 + 4 + ts * (0.28 + win * 0.9) * m.sp) % 12);
+        }
+        motes.geometry.attributes.position.needsUpdate = true;
+        motes.material.opacity = (0.38 + 0.45 * win) * (1 - 0.7 * red);
       }
       lightBulbs(now, s);
-      place();
+      const shakeX = s.motion && fx?.kind === 'bust' && fx.t < 0.38 ? Math.sin(fx.t * 68) * 0.18 * (1 - fx.t / 0.38) : 0;
+      place(shakeX);
       if (s.still) renderer.renderStill(scene, camera); else renderer.render(scene, camera);
       draws++;
-      return !!fx || red > 0.01 || win > 0.01 || view.near !== was;
+      return !!fx || red > 0.01 || win > 0.01 || cool > 0.01 || pegFlash > 0.05 || view.near !== was;
     }
 
     // where the wheel's middle is on the page, for turning it by hand
