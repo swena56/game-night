@@ -24,7 +24,7 @@ def table(n=2, waves=5, lives=3):
     room = server.Room("TEST")
     ps = [room.add_player(f"P{k}") for k in range(n)]
     room.switch_game("starguard")
-    room.settings.update({"waves": waves, "lives": lives})
+    room.settings.update({"waves": waves, "lives": lives, "style": "classic"})
     room.start()
     g = room.game
     g.stage = "fight"

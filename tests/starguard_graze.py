@@ -25,7 +25,7 @@ room = server.Room("TEST")
 for k in range(2):
     room.add_player(f"P{k}")
 room.switch_game("starguard")
-room.settings.update({"waves": 5, "lives": 3})
+room.settings.update({"waves": 5, "lives": 3, "style": "classic"})
 room.start()
 g = room.game
 g.stage = "fight"

@@ -1,0 +1,91 @@
+/* bloom: Planet Bloom. The planet fills the stage; everything else floats over its edges. */
+.bm { width: 100%; }
+.bm-stage { position: relative; overflow: hidden; border-radius: var(--radius); background: #0a0819; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair;
+  font-family: var(--font-display); color: #fff; }
+.bm-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bm-stage [hidden] { display: none; }
+@media (max-width: 860px) { body:not(.land) .bm { width: calc(100% + 20px); margin: 0 -10px; } body:not(.land) .bm-stage { border-radius: 0; } }
+
+/* the top: the whole planet on a disc, everyone's share, the clock */
+.bm-top { position: absolute; z-index: 3; top: 8px; left: 8px; right: 8px; display: flex; gap: 10px; align-items: flex-start; pointer-events: none; max-width: 620px; }
+.bm-radar { flex: none; width: 92px; height: 92px; border-radius: 50%; box-shadow: 0 0 0 2px #ffffff2e, 0 4px 16px #0008; }
+.bm-info { flex: 1; min-width: 0; display: grid; gap: 6px; padding-top: 4px; justify-items: start; }
+.bm-bar { display: flex; width: 100%; height: 14px; border-radius: 999px; overflow: hidden; background: #ffffff24; box-shadow: 0 0 0 2px #0006, 0 2px 10px #0006; }
+.bm-bar i { display: block; height: 100%; transition: width .35s; box-shadow: inset 0 3px 0 #ffffff40, inset 0 -3px 0 #0002; }
+.bm-stage.wild .bm-bar { background: linear-gradient(90deg, #ffffff24 0 calc(var(--goal) - .4%), #fff calc(var(--goal) - .4%) calc(var(--goal) + .4%), #ffffff12 calc(var(--goal) + .4%)); }
+.bm-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bm-line > b { padding: 3px 11px; border-radius: 999px; background: #0d0b1cd0; font-size: 19px; line-height: 1.25; font-weight: 800; font-variant-numeric: tabular-nums; }
+#bmMine { box-shadow: inset 0 0 0 2px var(--c, #fff); }
+#bmClock.low { background: #c92a4b; animation: bmLow 1s infinite; }
+@keyframes bmLow { 50% { transform: scale(1.09); } }
+.bm-won { display: flex; gap: 4px; }
+.bm-won span { display: grid; place-items: center; width: 29px; height: 29px; border-radius: 50%; background: #0d0b1cd0; box-shadow: inset 0 0 0 2px var(--c); font-size: 15px; line-height: 1; filter: grayscale(.85) opacity(.75); }
+.bm-won .on { filter: none; }
+.bm-buff { padding: 2px 11px; border-radius: 999px; background: #0d0b1cd0; font-size: 16px; font-weight: 800; }
+
+/* names over the robots, words that rise off the ground, and an arrow toward whoever is after your ribbon */
+.bm-names { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.bm-name { position: absolute; left: 0; top: 0; padding: 1px 8px; border-radius: 999px; background: #0d0b1cb0; font: 700 12px/1.5 system-ui, sans-serif; white-space: nowrap; will-change: transform; }
+.bm-name .pmark { margin-right: 4px; }
+.bm-name.me { font-size: 14px; background: #fff; color: #1b1530; }
+.bm-name.lead::before { content: "👑 "; }
+.bm-name.after { background: #d6305a; animation: bmLow .6s infinite; }
+.bm-pop { position: absolute; transform: translate(-50%, -100%); font-weight: 800; white-space: nowrap; text-shadow: 0 2px 0 #0006, 0 0 10px #000a; animation: bmPop 1.25s ease-out forwards; }
+.bm-pop.good { color: #eaffd8; } .bm-pop.gold { color: #ffe066; } .bm-pop.bad { color: #ffb3bf; }
+.bm-pop.still { animation: fadeOut 1.25s ease-in forwards; }
+@keyframes bmPop { 0% { transform: translate(-50%, -60%) scale(.5); opacity: 0; } 14% { transform: translate(-50%, -115%) scale(1.18); opacity: 1; } 28% { transform: translate(-50%, -110%) scale(1); } 75% { opacity: 1; } 100% { transform: translate(-50%, -210%); opacity: 0; } }
+.bm-arrow { position: absolute; z-index: 3; left: 0; top: 0; width: 38px; height: 38px; pointer-events: none; filter: drop-shadow(0 2px 6px #000a); animation: bmBlink .5s infinite alternate; }
+@keyframes bmBlink { to { opacity: .55; } }
+
+.bm-banner { position: absolute; z-index: 4; left: 0; right: 0; top: max(27%, 122px); text-align: center; padding: 0 16px; font-size: clamp(26px, 7vw, 46px); font-weight: 800; pointer-events: none; text-shadow: 0 3px 0 #0005, 0 0 24px #000c; }
+.bm-banner.show { animation: bmIn .3s cubic-bezier(.3, 1.6, .6, 1); }
+.bm-banner.count { font-size: clamp(64px, 20vw, 120px); }
+.bm-banner.bad { color: #ffd3da; font-size: clamp(22px, 6vw, 36px); }
+@keyframes bmIn { from { transform: scale(.55); opacity: 0; } }
+
+/* the bottom: hints on the left or middle, buttons under the right thumb */
+.bm-notes { position: absolute; z-index: 3; left: 12px; right: 108px; bottom: 16px; display: grid; gap: 6px; justify-items: start; pointer-events: none; }
+.bm-say, .bm-coach { padding: 7px 14px; border-radius: 16px; background: #0d0b1cde; font: 700 14px/1.35 system-ui, sans-serif; box-shadow: 0 4px 16px #0006; }
+.bm-coach { background: #fff; color: #1b1530; animation: bmIn .3s; }
+.bm-btns { position: absolute; z-index: 4; right: 14px; bottom: 14px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.bm-btns button { position: relative; width: 78px; height: 78px; padding: 0; border-radius: 50%; border: 0; font-size: 34px; line-height: 1; color: #fff; touch-action: none; box-shadow: 0 5px 18px #000a; }
+.bm-btns button.off { display: none; }
+#bmDash { background: radial-gradient(circle, #322a58 0 61%, transparent 62%), conic-gradient(#7fd6ff calc(var(--k, 1) * 360deg), #ffffff26 0); }
+#bmDash span { opacity: .55; }
+#bmDash.ready { background: radial-gradient(circle, #3f6fd8 0 61%, transparent 62%), #a5e2ff; }
+#bmDash.ready span { opacity: 1; }
+#bmItem { width: 68px; height: 68px; font-size: 34px; background: radial-gradient(circle, #6a4a12 0 62%, transparent 63%), #ffd43b; animation: bmIn .35s cubic-bezier(.3, 1.8, .6, 1); }
+.bm-btns kbd { position: absolute; left: 50%; bottom: -5px; transform: translateX(-50%); padding: 1px 7px; border-radius: 6px; background: #0d0b1ce6; border: 1px solid #ffffff40; font: 700 11px/1.4 system-ui, sans-serif; }
+@media (pointer: coarse) { .bm-btns kbd { display: none; } }
+@media (min-width: 861px) { body:not(.focus) .bm-btns { right: 82px; } body:not(.focus) .bm-notes { right: 180px; } }
+.bm-stick { position: absolute; z-index: 3; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.bm-stick::before, .bm-stick i { content: ""; position: absolute; border-radius: 50%; }
+.bm-stick::before { inset: -58px; width: 116px; height: 116px; border: 2px solid #ffffff4d; background: #ffffff12; }
+.bm-stick i { left: -25px; top: -25px; width: 50px; height: 50px; background: #ffffffb8; box-shadow: 0 3px 12px #0008; }
+
+/* the end: the shares count up beside the turning planet */
+.done :is(.bm-btns, .bm-notes, .bm-buff, .bm-arrow, .bm-stick) { display: none; }
+.bm-final { position: absolute; z-index: 3; left: 50%; bottom: 5%; transform: translateX(-50%); width: min(92%, 400px); display: grid; gap: 7px; padding: 12px 14px; border-radius: 18px; background: #0d0b1cd8; box-shadow: 0 8px 30px #000a; }
+.bm-goal { text-align: center; font-size: 22px; }
+.bm-row { display: grid; grid-template-columns: minmax(70px, 41%) 1fr 62px; align-items: center; gap: 9px; font-size: 16px; font-weight: 700; padding: 2px 6px; border-radius: 10px; }
+.bm-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bm-who .pmark { margin-right: 5px; }
+.bm-track { height: 15px; border-radius: 999px; background: #ffffff1f; overflow: hidden; }
+.bm-track i { display: block; height: 100%; width: 0; border-radius: inherit; box-shadow: inset 0 3px 0 #ffffff45; }
+.bm-row b { text-align: right; font-size: 19px; font-variant-numeric: tabular-nums; }
+.bm-row.won { background: #ffd43b2e; box-shadow: 0 0 0 2px #ffd43b; animation: bmWon .5s cubic-bezier(.3, 1.8, .6, 1); }
+@keyframes bmWon { 40% { transform: scale(1.07); } }
+.bm-row.won .bm-who::before { content: "👑 "; }
+.bm-seat { gap: 6px; }
+.bm-seat .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* a phone on its side: everything a size down, the results beside the planet */
+@media (orientation: landscape) and (max-height: 560px) {
+  .bm-top { max-width: 460px; } .bm-radar { width: 76px; height: 76px; } .bm-line > b { font-size: 16px; } .bm-won span { width: 25px; height: 25px; font-size: 13px; }
+  .bm-banner { top: max(20%, 104px); } .bm-btns { flex-direction: row-reverse; }
+  .bm-notes { right: auto; width: min(31%, 270px); } .bm-say, .bm-coach { padding: 5px 11px; font-size: 13px; }      /* (beside the planet, not on it) */
+}
+@media (orientation: landscape) { .bm-final { left: auto; right: 4%; bottom: 50%; transform: translateY(50%); width: min(42%, 380px); } }
+.bm-stage .gl3-retry { top: auto; bottom: 14px; left: 14px; right: auto; }
+body.calm .bm-stage *, body.calm .bm-stage *::before { animation: none; }
+@media (prefers-reduced-motion: reduce) { .bm-name.after, #bmClock.low, .bm-arrow { animation: none; } }

@@ -26,6 +26,7 @@ guest = server.join_room({"code": host["code"], "name": "Guest"})
 room = server.ROOMS[host["code"]]
 with room.cond:
     room.switch_game("starguard")
+    room.settings["style"] = "classic"   # its endings are arranged by hand; starguard_arcade.py has Arcade's
     room.start()
     room.bump()
 
@@ -69,7 +70,7 @@ try:
         room.bump()
     for handle in (first, second):
         driver.switch_to.window(handle)
-        wait("return document.getElementById('sgHud')?.textContent.includes('Enraged boss 50%')")
+        wait("return document.getElementById('sgStatus')?.textContent.includes('Enraged boss 50%')")
     with room.cond:
         game.boss["hp"] = 1
         game.pbul = [[0.5, 0.28, 1, 0.0, 1]]
