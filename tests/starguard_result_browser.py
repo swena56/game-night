@@ -26,6 +26,7 @@ guest = server.join_room({"code": host["code"], "name": "Guest"})
 room = server.ROOMS[host["code"]]
 with room.cond:
     room.switch_game("starguard")
+    room.settings["style"] = "classic"   # its endings are arranged by hand; starguard_arcade.py has Arcade's
     room.start()
     room.bump()
 

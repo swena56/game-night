@@ -9,8 +9,10 @@ const el = (id) => ({ id, style: {}, hidden: false, disabled: false, children: [
   append(...items) { this.children.push(...items); }, setPointerCapture() {},
   getBoundingClientRect() { return { left: 0, width: 500 }; }, clientWidth: 500,
 });
-const ids = Object.fromEntries(['sgStage', 'sgCanvas', 'sgHud', 'sgCrew', 'sgBomb', 'sgHint', 'sgPower', 'sgStatus', 'sgIncoming', 'sgSummary', 'sgLives', 'sgNote',
+const ids = Object.fromEntries(['sgStage', 'sgCanvas', 'sgHud', 'sgCrew', 'sgBomb', 'sgHint', 'sgPower', 'sgStatus', 'sgIncoming', 'sgSummary', 'sgLives', 'sgNote', 'sgDraft', 'sgDraftTime',
   ...['shield', 'rapid', 'spread', 'combo'].flatMap(k => [`sgChip_${k}`, `sgChipText_${k}`, `sgChipBar_${k}`])].map(id => [id, el(id)]));
+ids.sgDraft.replaceChildren = (...items) => { ids.sgDraft.children = items; };
+ids.sgDraft.querySelectorAll = () => ids.sgDraft.children.filter(c => c.type === 'button').map(c => ({ click: c.onclick }));
 const gradient = () => ({ addColorStop() {} });
 let flashes = 0, motion = true, drawnText = [], drawnShipX = null;
 const drawing = new Proxy({ createLinearGradient: gradient, createRadialGradient: gradient,
@@ -28,7 +30,7 @@ const sandbox = { UI: {}, Fx2D: { create: () => fx, fit: (c, w, h) => { c.width 
   motionOK: () => motion, Math, JSON };
 vm.runInNewContext(fs.readFileSync('static/games/starguard.js', 'utf8'), sandbox);
 const ui = sandbox.UI.starguard, sent = [], actions = [], sounds = [];
-const ctx = { input: data => sent.push(data.x), act: name => { actions.push(name); }, quiet() {},
+const ctx = { input: data => sent.push(data.x), act: (name, extra) => { actions.push(extra ? `${name}${extra.k}` : name); }, quiet() {},
   sfx: name => sounds.push(name),
   player: () => ({ name: 'Pilot', color: '#fff' }), el: (_, cls, text) => ({ className: cls, textContent: text, style: {}, append() {} }) };
 const h = { W: 1, H: 1.6, me: 0, seats: ['p'], waves: 5, shipY: 1.5,
@@ -136,6 +138,25 @@ assert.equal(actions.length, pausedActions, 'paused bomb does not send an action
 ui.render({ phase: 'over', starguard: { ...h, lv: 0 } }, ctx);
 ui.fast({ ...h, lv: 5 }); now += 50; frame(now);
 assert.match(ids.sgStatus.textContent, /0 shared lives/, 'final HUD ignores stale fast events');
+ui.render({ phase: 'playing', starguard: h }, ctx);
+// 🔧 the upgrade picker: hidden in a fight, three cards between waves, deaf for a moment, then a click or a number key
+ui.fast(h); now += 16; frame(now);
+assert.equal(ids.sgDraft.hidden, true, 'no picker during a fight');
+const upgrades = { guns: ['⚡', 'Faster guns', ''], side: ['🔱', 'Side guns', ''], bay: ['💣', 'Bomb bay', ''] };
+const drafting = (mine) => ({ ...h, st: 'draft', style: 'arcade', upgrades, ups: [mine ? [mine] : []], dr: [6, [['guns', 'side', 'bay']], [mine]] });
+ui.render({ phase: 'playing', starguard: drafting(null) }, ctx); ui.fast(drafting(null)); now += 16; frame(now);
+const cards = () => ids.sgDraft.children.filter(c => c.type === 'button');
+assert.deepEqual([ids.sgDraft.hidden, cards().length], [false, 3]);
+const before = actions.length;
+cards()[0].onclick();
+assert.equal(actions.length, before, 'a tap in the first moment is a thumb still steering');
+now += 500; frame(now); cards()[1].onclick(); listeners.keydown(key('3'));
+assert.deepEqual(actions.slice(before), ['pick1', 'pick2'], 'a click and a number key both pick');
+ui.render({ phase: 'playing', starguard: drafting('side') }, ctx); ui.fast(drafting('side')); now += 16; frame(now);
+assert(cards().every(c => c.disabled) && cards()[1].className.includes('on'), 'after the pick the cards rest and mine is marked');
+// a lane, a pod and every new alien and boss draw without a hitch
+const busy = { ...h, style: 'arcade', al: [3, 4, 5, 6].map((k, i) => [0.2 + i * 0.1, 0.3, 2, k, 50 + i, i % 2]), la: [[0.5, 0.3, 0.4, 0, 0.6], [0.6, 0.3, 0.7, 1, 0.1]], po: [[0.4, 1, 0, 0.1, 0.2]], dr: null };
+for (const bo of [null, [0.5, 0.28, 50, 100, 0, 0.3, 'hive', [], 0], [0.5, 0.28, 50, 100, 1, 9, 'hive', [], 2], [0.5, 0.34, 50, 100, 0, 0.3, 'twins', [[0.26, 0.34, 50, 50, 0], [0.74, 0.34, 0, 50, 5]], 0, 0], null]) { ui.fast({ ...busy, bo }); for (let i = 0; i < 80; i++) { now += 16; frame(now); } }
 ui.unmount(); assert(!listeners.blur, 'unmount removes listeners');
 const beforeReconnect = effectPoints.length;
 ui.mount({}, {});
