@@ -374,8 +374,13 @@ const MOVES = {
       for (let k = 0; k < 60 && !up('#lkSubmit'); k++) click(pick(enabled(d, '.lk-key')));
       return click(up('#lkSubmit'));
     }
+    if (up('#lkChoose')) return click(up('#lkChoose'));   // the Bonus Round's letters are picked
     if (keys.length) return click(pick(keys));
-    click(up('#lkFlip') || up('#lkRiskNo') || up('#lkSpin') || up('#lkSolveBtn'));
+    if (up('#lkSubmit')) return click(up('#lkSubmit'));
+    const vote = enabled(d, '.lk-vbtn'), stake = d.querySelector('#lkFinal .lk-btn.gold');
+    if (vote.length) return click(pick(vote));
+    if (stake && !stake.disabled && !stake.closest('[hidden]')) return click(stake);
+    click(up('#lkBuzz') || up('#lkFlip') || up('#lkRiskNo') || up('#lkSpin') || up('#lkNext') || up('#lkSolveBtn'));
   },
   backgammon(d) {
     for (const id of ['#bgRoll', '#bgEnd']) { const b = d.querySelector(id); if (!b.hidden) return click(b); }
@@ -1046,10 +1051,11 @@ async function playSolo(game, seconds = 60) {
   d.querySelector('#name').value = 'Tester';
   d.querySelector('#soloGame').value = game;
   d.querySelector('#soloLevel').value = 'easy';
-  if (mode) {
+  if (mode || game === 'lucky') {
     click(d.querySelector('#soloSetupBtn'));
     await waitFor(() => w.eval('S')?.phase === 'lobby' && w.eval('S').players?.length > 1);
-    const settings = game === 'oddone' && mode === 'blank' ? { blank: true } :
+    const settings = game === 'lucky' ? { rounds: 1, pace: 'quick' } :   // Toss-Up, a puzzle, the finale and the Bonus Round, in a minute or two
+      game === 'oddone' && mode === 'blank' ? { blank: true } :
       { [game === 'archery' ? 'course' : game === 'midway' ? 'booth_type' : 'mode']: mode };
     await w.eval(`act('settings', { settings: ${JSON.stringify(settings)} })`);
     await w.eval(`act('start')`);
@@ -1095,6 +1101,7 @@ async function playSolo(game, seconds = 60) {
       || (game === 'qork' && (s.qork.stage === 'snap' ? !(s.me.id in s.qork.acted) : s.qork.cupper === s.me.id && ['wait', 'dice'].includes(s.qork.stage)))
       || (CT_GAMES.has(game) && s[game]?.mine)
       || (game === 'banner' && s.banner.stage === 'setup' && s.banner.me != null && !s.banner.ready[s.me.id])
+      || (game === 'lucky' && ['vote', 'speed', 'wager', 'grand'].includes(s.lucky.stage))   // nobody's turn: everybody may act
       || (game === 'twentyone' && s.twentyone.stage === 'bet' && !s.twentyone.bets[s.twentyone.me] && s.twentyone.chips[s.twentyone.me] > 0);
     if (game === 'lucky' && s.lucky.stage === 'wheel') { await sleep(300); continue; }
     if (mine) { try { (MOVES[game] || ((d2, s2) => ctMove(game, d2, s2)))(d, s, report.moves, w); report.moves++; } catch (e) { errors.push('driver: ' + e.stack); } }
@@ -1301,7 +1308,7 @@ async function expeditionTour() {
   const lt = await lobbyTour();
   console.log('LOBBY', JSON.stringify(lt));
   for (const g of games.length ? games : Object.keys(MOVES)) {
-    const r = await playSolo(g, g === 'fantan' ? 420 : CT_GAMES.has(g) ? 240 : g === 'wordsmith' ? 40 : g === 'bingo' ? 300 : g === 'spire' || g === 'fuse' ? 25 : g === 'brickblitz' ? 120 : g === 'prism' ? 110 : g === 'marble' ? 150 : g === 'billiards' ? 300 : g === 'holdem' ? 240 : g === 'cribbage' ? 300 : g === 'yacht' ? 200 : g === 'farkle' ? 240 : g === 'qork' ? 200 : g === 'backgammon' ? 300 : g === 'gridhunt' ? 260 : g === 'paintblast' ? 230 : g === 'sumo' ? 200 : g === 'snowball' ? 200 : g === 'tops' ? 200 : g === 'bloom' ? 170 : g === 'lander' ? 330 : g === 'pusher' ? 330 : g === 'tide' ? 300 : g === 'rapids' ? 200 : g === 'midway' ? 200 : g === 'planes' ? 240 : g === 'orbit' ? 420 : g === 'pond' ? 240 : g === 'domino' ? 300 : g === 'regatta' ? 200 : g === 'putt' ? 300 : g === 'cannon' ? 240 : g === 'stones' ? 300 : g === 'archery' ? 240 : g === 'lanes' ? 300 : g === 'wobble' || g === 'wobble:pull' ? 300 : g === 'drift' ? 200 : g === 'rally' ? 150 : g === 'whisker' ? 120 : g === 'sheepdog' ? 240 : g === 'hearts' || g === 'rummy' ? 300 : g === 'twentyone' ? 200 : g === 'speed' ? 150 : g === 'trivia' ? 200 : g === 'ladder' ? 330 : g === 'freecell' || g === 'klondike' ? 300 : g === 'sudoku' ? 120 : g === 'wordsearch' ? 150 : g === 'garden' ? 200 : g === 'wordbomb' ? 200 : g === 'keyclash' ? 200 : g === 'liars' ? 300 : g === 'shipcrew' || g === 'shutbox' || g === 'midnight' || g === 'mia' || g === 'brawl' || g === 'derby' ? 200 : g === 'squares' ? 120 : g === 'kindred' ? 200 : g === 'reversi' || g === 'hedgerow' || g === 'ultimate' || g === 'oware' || g === 'morris' || g === 'realm' ? 260 : g === 'safecracker' ? 200 : g === 'lucky' ? 540 : g === 'relay' ? 300 : g === 'oddone' || g === 'fibfinder' ? 200 : 70);
+    const r = await playSolo(g, g === 'fantan' ? 420 : CT_GAMES.has(g) ? 240 : g === 'wordsmith' ? 40 : g === 'bingo' ? 300 : g === 'spire' || g === 'fuse' ? 25 : g === 'brickblitz' ? 120 : g === 'prism' ? 110 : g === 'marble' ? 150 : g === 'billiards' ? 300 : g === 'holdem' ? 240 : g === 'cribbage' ? 300 : g === 'yacht' ? 200 : g === 'farkle' ? 240 : g === 'qork' ? 200 : g === 'backgammon' ? 300 : g === 'gridhunt' ? 260 : g === 'paintblast' ? 230 : g === 'sumo' ? 200 : g === 'snowball' ? 200 : g === 'tops' ? 200 : g === 'bloom' ? 170 : g === 'lander' ? 330 : g === 'pusher' ? 330 : g === 'tide' ? 300 : g === 'rapids' ? 200 : g === 'midway' ? 200 : g === 'planes' ? 240 : g === 'orbit' ? 420 : g === 'pond' ? 240 : g === 'domino' ? 300 : g === 'regatta' ? 200 : g === 'putt' ? 300 : g === 'cannon' ? 240 : g === 'stones' ? 300 : g === 'archery' ? 240 : g === 'lanes' ? 300 : g === 'wobble' || g === 'wobble:pull' ? 300 : g === 'drift' ? 200 : g === 'rally' ? 150 : g === 'whisker' ? 120 : g === 'sheepdog' ? 240 : g === 'hearts' || g === 'rummy' ? 300 : g === 'twentyone' ? 200 : g === 'speed' ? 150 : g === 'trivia' ? 200 : g === 'ladder' ? 330 : g === 'freecell' || g === 'klondike' ? 300 : g === 'sudoku' ? 120 : g === 'wordsearch' ? 150 : g === 'garden' ? 200 : g === 'wordbomb' ? 200 : g === 'keyclash' ? 200 : g === 'liars' ? 300 : g === 'shipcrew' || g === 'shutbox' || g === 'midnight' || g === 'mia' || g === 'brawl' || g === 'derby' ? 200 : g === 'squares' ? 120 : g === 'kindred' ? 200 : g === 'reversi' || g === 'hedgerow' || g === 'ultimate' || g === 'oware' || g === 'morris' || g === 'realm' ? 260 : g === 'safecracker' ? 200 : g === 'lucky' ? 240 : g === 'relay' ? 300 : g === 'oddone' || g === 'fibfinder' ? 200 : 70);
     console.log(`\n== ${g}: phase=${r.phase} moves=${r.moves} dialogs=${r.dialogs || 0} screen="${r.screen}" ${r.banner ? `banner="${r.banner}"` : ''}`);
     console.log(`   help: ${r.help} | log ticker: "${r.ticker}"`);
     if (r.replay) console.log(`   replay: ${r.replay}`);

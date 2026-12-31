@@ -85,6 +85,7 @@ check("once solved, it shows", sum(x["answer"] == v["last"]["answer"] for x in v
 r2 = server.Room("TEST2")
 a2, b2 = r2.add_player("Ann"), r2.add_player("Bo")
 r2.switch_game("lucky")
+r2.settings["mode"] = "classic"
 r2.start()
 del r2.lucky_seen
 check("old saved room: view without an archive", r2.game.view(a2)["lucky"]["archive"] == [])

@@ -36,6 +36,7 @@ function inspect() {
   const ar = arena?.getBoundingClientRect();
   if (!ar || ar.width < 100 || ar.height < 60) problems.push(`game area too small: ${ar ? Math.round(ar.width) + '×' + Math.round(ar.height) : 'missing'}`);
   const shown = (e) => {
+    if (e.checkVisibility && !e.checkVisibility()) return false;   // e.g. inside a closed <details>: it has a place, but nobody can see it
     for (let x = e; x && x !== document.body; x = x.parentElement) {
       const cs = getComputedStyle(x);
       if (x.hidden || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return false;

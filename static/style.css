@@ -206,6 +206,7 @@ button.shake { animation: shake .35s; }
 .settings .putt-course-code { grid-column: 1 / -1; min-width: 0; }
 .putt-course-controls { display: flex; gap: 8px; }
 .putt-course-controls input { flex: 1; min-width: 0; }
+.lucky-pack textarea { display: block; width: 100%; box-sizing: border-box; min-height: 130px; margin: 4px 0 8px; padding: 9px 10px; background: var(--field); border: 1px solid var(--line); border-radius: var(--r-md); color: inherit; font: inherit; line-height: 1.35; resize: vertical; } .lucky-pack .hint { text-align: left; }
 .putt-daily-deltas { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0; list-style: none; }
 .settings .kc-lobby-practice { grid-column: 1 / -1; justify-self: start; }
 .settings .kc-team-setup { grid-column: 1 / -1; display: grid; gap: 6px; min-width: 0; }

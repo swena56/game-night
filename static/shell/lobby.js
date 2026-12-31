@@ -558,6 +558,35 @@ function makeCourseCodeForm(roomCode, deal = false) {
   return form;
 }
 
+// 📝 Lucky Letters: a pack of your own phrases, typed in here, or a friend's pack code. The list stays on this device; the
+// code is the same list wrapped up, so whoever pastes it doesn't read the answers (read_pack in games/lucky.py)
+const packCode = (text) => 'LL1-' + btoa(String.fromCharCode(...new TextEncoder().encode([...text.trim()].reverse().join('')))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function makePackForm(roomCode) {
+  const form = el('form', 'putt-course-code lucky-pack'), label = el('label', '', 'Your own puzzles'), text = el('textarea'), row = el('div', 'putt-course-controls');
+  const use = el('button', '', 'Use these'), copy = el('button', 'ghost-btn', 'Copy pack code'), status = el('p', 'hint');
+  form.dataset.room = roomCode; text.id = 'luckyPack'; label.htmlFor = text.id; text.rows = 6; text.maxLength = 12000; text.spellcheck = false; text.value = load('lk.pack') || '';
+  text.placeholder = 'At least 5 phrases, one on each line.\nA line ending in a colon names the category:\n\nFamily jokes:\nGRANDPA IS SNORING AGAIN\nWHO ATE THE LAST COOKIE';
+  use.type = 'submit'; copy.type = 'button'; status.id = 'luckyPackStatus'; status.setAttribute('role', 'status'); text.setAttribute('aria-describedby', status.id);
+  row.append(use, copy); form.append(label, text, row, status);
+  text.oninput = () => { store('lk.pack', text.value); form.dataset.error = ''; text.removeAttribute('aria-invalid'); syncPackForm(form); };
+  copy.onclick = () => { const code = text.value.trim().startsWith('LL1-') ? text.value.trim() : packCode(text.value); navigator.clipboard?.writeText(code).then(() => toast('Copied. Paste it into this box in another room: nobody sees the answers.'), () => { text.value = code; text.select(); }); };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (use.disabled) return;
+    form.dataset.saving = '1'; form.dataset.error = ''; syncPackForm(form);
+    try { await act('settings', { settings: { lucky_pack: text.value } }); } catch (error) { form.dataset.error = error.message; if (!error.network) text.setAttribute('aria-invalid', 'true'); }
+    delete form.dataset.saving; syncPackForm(form);
+  };
+  return form;
+}
+function syncPackForm(form) {
+  const host = S.host === S.me.id, P = S.luckyPack, text = form.querySelector('textarea'), [use, copy] = form.querySelectorAll('button'), has = !!text.value.trim();
+  text.hidden = use.parentElement.hidden = !host; use.disabled = !has || !!form.dataset.saving; copy.disabled = !has;
+  const who = P && (P.by === S.me.id ? 'You wrote them, so you can spin and call letters, but only the others can solve.' : P.by ? `${P.who} wrote them and can't solve; everybody else can.` : 'Nobody here has seen the answers.');
+  const say = form.dataset.error || (P ? `✓ ${P.n} puzzles are in (${P.cats.join(', ')}). ${who}` : host ? 'Until a pack is in, the show uses the whole library.' : 'The host is putting a pack together.');
+  const status = form.querySelector('p'); if (status.textContent !== say) status.textContent = say;
+}
+
 function renderLobby() {
   const host = S.host === S.me.id;
   $('#lobbyGuide').hidden = !host || (load('recentGames') || []).length > 0;
@@ -692,12 +721,14 @@ function renderLobby() {
 
   const box = $('#settingsBox');
   const daily = S.gameId === 'putt' && S.settings.course === 'daily';
-  const previousForm = box.querySelector('form.putt-course-code');
+  const previousForm = box.querySelector('form.putt-course-code:not(.lucky-pack)');
   const dealGame = S.gameId === 'klondike' || S.gameId === 'freecell';   // #2290 FreeCell has deal codes too
   const wantsForm = (S.gameId === 'putt' && !daily) || dealGame;
   const rightForm = dealGame ? previousForm?.classList.contains('solitaire-deal-code') && previousForm.dataset.game === S.gameId : !previousForm?.classList.contains('solitaire-deal-code');
   const courseForm = wantsForm && rightForm && previousForm?.dataset.room === S.code ? previousForm : null;
-  for (const child of [...box.children]) if (child !== courseForm) child.remove();
+  const oldPack = box.querySelector('form.lucky-pack'), wantsPack = S.gameId === 'lucky' && S.settings.pack === 'custom';
+  const packForm = !wantsPack ? null : oldPack?.dataset.room === S.code ? oldPack : makePackForm(S.code);
+  for (const child of [...box.children]) if (child !== courseForm && child !== packForm) child.remove();
   const fields = document.createDocumentFragment();
   // (phone lobby) the first few game settings and anything changed show; the rest fold into "More options", and the
   // room's own settings into "Room options", so Start isn't a long scroll away
@@ -712,6 +743,7 @@ function renderLobby() {
     if (daily && ['holes', 'strokes', 'contact', 'longshot', 'timer'].includes(f.key)) continue;
     const label = f.key === 'timer' && S.gameId === 'heist' ? 'Night timer' : f.label;
     const lab = el('label', '', label);
+    lab.dataset.key = f.key;
     const sel = el('select');
     for (const [v, l] of f.options) { const o = el('option', '', l); o.value = JSON.stringify(v); sel.append(o); }
     sel.value = JSON.stringify(S.settings[f.key]);
@@ -776,7 +808,11 @@ function renderLobby() {
     g.count.textContent = ` (${g.inner.querySelectorAll('select').length})`;
     g.box.querySelector('summary').append(g.count); fields.append(g.box);
   }
-  box.insertBefore(fields, courseForm);
+  if (packForm) {   // right under the choice it belongs to. The form itself never moves: someone may be typing in it
+    const all = [...fields.children], cut = all.findIndex((n) => n.dataset.key === 'pack' || n.querySelector('[data-key="pack"]')) + 1 || all.length;
+    if (packForm.parentElement !== box) box.append(packForm);
+    packForm.before(...all.slice(0, cut)); packForm.after(...all.slice(cut)); syncPackForm(packForm);
+  } else box.insertBefore(fields, courseForm);
   if (wantsForm) {
     const deal = dealGame;
     const form = courseForm ?? makeCourseCodeForm(S.code, deal);

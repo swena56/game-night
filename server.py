@@ -40,6 +40,7 @@ from games.bar_darts import AXES_PER_ROUND
 from games.base import shift_times
 from games.putt import DAILY_HOLES, course_preview, daily_course, parse_course_code
 from games.klondike import parse_deal_code, parse_freecell_code
+from games.lucky import read_pack
 from games import admin_auth, garden, implement, release, server_feedback, server_profiles, wordbomb, doodle_edits
 from games.wordsmith import warm_up, words
 
@@ -510,6 +511,9 @@ class Room:
             self.settings.setdefault("course", "301" if self.phase == "lobby" else "archery")
         if self.settings["game"] == "putt":
             self.settings.setdefault("drill", "full")
+        if self.settings["game"] == "lucky":
+            for k, (_, _, d) in GAMES["lucky"].settings_schema.items():
+                self.settings.setdefault(k, d)
         self.cond = threading.Condition()
         now = time.time()
         for p in self.players.values():
@@ -1239,6 +1243,12 @@ class Room:
             self.settings.update(daily=False, deal_code=f"F1-{deal}")
             self.add_log(f"⚙️ FreeCell deal: F1-{deal}")
             return
+        if self.settings["game"] == "lucky" and "lucky_pack" in s:   # 📝 a list of your own phrases (or a friend's code)
+            self.lucky_pack = read_pack(s["lucky_pack"], p) if s["lucky_pack"] else None
+            self.settings["pack"] = "custom" if self.lucky_pack else "all"
+            if self.lucky_pack:
+                self.add_log(f"📝 {p.name} brings a pack of {len(self.lucky_pack['puzzles'])} puzzles.")
+            return
         schema = {**GAMES[self.settings["game"]].settings_schema, **ROOM_SETTINGS}
         for k, v in s.items():
             if k == "game":
@@ -1291,6 +1301,8 @@ class Room:
             kind = "progress"
         elif gid == "shutbox" and self.settings.get("instant"):
             kind = "wins"
+        elif gid == "lucky" and self.settings.get("mode") == "show" and self.settings.get("lineup") != "classic" and self.settings.get("pack") != "custom":
+            kind = "points"   # a show keeps best scores (classic rounds keep the boards they had; anyone could win big with their own puzzles)
         elif gid == "starguard" and len(seated) > 1:
             kind = "progress"
         elif gid == "sheepdog" and self.settings.get("goal") == "clear" and len(seated) == 1:
@@ -1327,6 +1339,11 @@ class Room:
             del rules["flight_rules"]  # Classic uses the original Moon Lander leaderboard.
         if gid == "skydrop" and rules["style"] == "dive":
             del rules["style"]  # the free dive keeps the leaderboard it had before there was a second play style
+        if gid == "lucky":
+            rules.pop("pace", None)      # only how long the show takes over things
+            if rules.get("mode") == "classic":
+                for k in ("lineup", "bonus", "daily"):   # (the Classic format has none of these)
+                    rules.pop(k, None)
         if gid == "sheepdog":
             rules.pop("season", None)  # only the look of the meadow: every season shares one leaderboard
             if rules.get("goal") == "clear":
@@ -1350,6 +1367,10 @@ class Room:
         # Torchworn's records were first kept under its old id: the same signature keeps them
         signature = json.dumps(["shattered" if gid == "torchworn" else gid, kind, rules, timer, levels], sort_keys=True)
         daily = None
+        if gid == "lucky" and kind == "points" and rules.get("daily"):   # today's show has a board of its own
+            today = time.strftime("%Y-%m-%d", time.gmtime(self.started_at))
+            labels[:0] = [f"Today's show {today} UTC"]
+            signature += today
         if gid == "putt" and rules["course"] == "daily":
             date, course_code = daily_course(self.started_at)
             assisted = bool(rules["preview"])
@@ -1535,6 +1556,9 @@ class Room:
             if self.settings["course"] == "daily":
                 date, code = daily_course(time.time())
                 v["puttDaily"] = {"date": date, "code": code}
+        if self.phase == "lobby" and v["gameId"] == "lucky" and getattr(self, "lucky_pack", None):   # (never the phrases)
+            v["luckyPack"] = {"n": len(self.lucky_pack["puzzles"]), "who": self.lucky_pack["who"], "by": self.lucky_pack["by"],
+                              "cats": sorted({c for c, _ in self.lucky_pack["puzzles"]})}
         if self.phase == "lobby" and v["gameId"] == "keyclash" and self.settings["mode"] == "tug":
             v["keyclashTeams"] = self.game_for("keyclash").teams_for(self.seated())
         if self.version > 0:

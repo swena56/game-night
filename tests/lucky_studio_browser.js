@@ -1,229 +1,287 @@
-// Lucky Letters in two real browsers: one with the 3D studio, one without WebGL (the flat wheel). Everything you play
-// with fits a phone screen, a flick spins the wheel to the same wedge on both, and letters, vowels, ❓, solving on the
-// board and 🔒 locking in all work by touch and by keyboard.
-//   node tests/lucky_studio_browser.js          (own server and temporary data; SHOTS=/dir saves pictures)
+// Lucky Letters in real browsers, against the real server with a wheel that stops where the test says.
+//   node tests/lucky_studio_browser.js            every part, two at a time (SHOTS=/dir saves pictures)
+//   node tests/lucky_studio_browser.js play       one part: play, show, sizes, robust or classic
+// play     two people, one with the 3D studio and one without WebGL: Toss-Up, a flick, letters, a vowel, a locked answer
+// show     every other stage of a show, the sheet (rules, looks, sound, trophies) and the report at the end
+// sizes    nothing is cut off, hidden or too small to press on thirteen screens in eight stages
+// robust   a reload while the wheel turns, a lost GPU context, double presses, low graphics, reduced motion, a watcher
+// classic  the original format, with reduced motion
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const fs = require('node:fs');
-const net = require('node:net');
-const os = require('node:os');
-const path = require('node:path');
+const fs = require('node:fs'), net = require('node:net'), os = require('node:os'), path = require('node:path');
 const { chromium } = require('playwright-core');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const PHRASES = ['BETTER LATE THAN NEVER', 'PIECE OF CAKE', 'HIDE AND SEEK', 'MOUNTAIN VIEW'];
+const root = path.resolve(__dirname, '..');
+const PHRASES = ['BETTER LATE THAN NEVER', 'PIECE OF CAKE', 'HIDE AND SEEK', 'MOUNTAIN VIEW', 'PRACTICE MAKES PERFECT', 'BREAKFAST IN BED', 'ROCK AND ROLL', 'THE EARLY BIRD CATCHES THE WORM'];
 
-(async () => {
-  const root = path.resolve(__dirname, '..'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucky-browser-'));
-  const probe = net.createServer(); await new Promise((ok) => probe.listen(0, '127.0.0.1', ok));
-  const port = probe.address().port; await new Promise((ok) => probe.close(ok));
-  const wedge = path.join(dir, 'wedge'), want = (w) => fs.writeFileSync(wedge, String(w));
-  want(500);
-  // the real server, with four known phrases and a wheel that stops where the test says
-  const rig = `
-import runpy, sys
+// the real server; <dir>/wedge says where the wheel stops, and code in <dir>/cmd.py runs next to the game, under its lock
+const RIG = (dir) => `
+import os, runpy, sys, threading, time, traceback
 sys.path.insert(0, ${JSON.stringify(root)})
 from games import lucky as L
+d = ${JSON.stringify(dir)}
 L.PUZZLES = {"Phrase": ${JSON.stringify(PHRASES)}}
+L.LENGTHS = {}
+L.running_order = lambda style, n, rng: ["classic"] * n   # (the kinds have a test of their own, lucky_rounds.py)
 spin = L.Lucky.do_spin
 def rigged(self, p, power=0.5):
     spin(self, p, power)
-    w = open(${JSON.stringify(wedge)}).read()
-    self.spin["wedge"] = self.wedges.index(int(w) if w.isdigit() else w)
+    w = open(os.path.join(d, "wedge")).read()
+    w = int(w) if w.isdigit() else w
+    if w in self.wedges:
+        self.spin["wedge"] = self.wedges.index(w)
 L.Lucky.do_spin = rigged
+def listen():
+    f, o = os.path.join(d, "cmd.py"), os.path.join(d, "cmd.out")
+    while True:
+        time.sleep(.02)
+        if not os.path.exists(f):
+            continue
+        code = open(f).read(); os.remove(f); out = ""
+        try:
+            r = list(sys.modules["__main__"].ROOMS.values())[-1]
+            with r.cond:
+                env = {"r": r, "g": r.game, "p": [q for q in r.players.values() if not q.bot], "bots": [q for q in r.players.values() if q.bot], "time": time, "L": L}
+                def land(w, who=None):
+                    """a spin that has already stopped on wedge w"""
+                    g, who = r.game, who or env["p"][0]
+                    r.turn, g.stage = who.id, "spin"; g.do_spin(who, .5); g.spin["wedge"] = g.wedges.index(w); g.spin["end"] = time.time(); g.resolve_spin()
+                def hold():
+                    """nobody's clock runs out and no computer player moves while the test looks"""
+                    r.deadline = r.bot_at = time.time() + 900
+                env.update(land=land, hold=hold); exec(code, env); out = str(env.get("out", "ok")); r.bump()
+        except Exception:
+            out = traceback.format_exc()
+        open(o + ".tmp", "w").write(out); os.rename(o + ".tmp", o)
+threading.Thread(target=listen, daemon=True).start()
 runpy.run_path(${JSON.stringify(path.join(root, 'server.py'))}, run_name="__main__")`;
+
+const SPIN = `g.new_round() if g.round == 0 else None
+g.kind, g.category, g.answer, g.called = "classic", "Everyday Sayings", "THE EARLY BIRD CATCHES THE WORM", set("TRH")
+g.wedges = g.wheel("classic"); r.begin_turn(p[0].id); g.stage = "spin"; g.spin = g.wedge = g.last_answer = None
+g.bank[p[0].id], g.total[p[0].id] = 1850, 2300; hold()\n`;
+const STAGES = {
+  spin: SPIN, letter: SPIN + 'land(900); hold()', mystery: SPIN + 'g.kind = "mystery"; g.wedges = g.wheel("mystery"); land("mystery"); g.call_letter(p[0], "S"); hold()',
+  solved: SPIN + 'g.solve(p[0], g.answer); hold()', vote: 'g.open_vote(); hold()', wager: 'g.start_wager(); hold()',
+  grand: 'g.start_grand(); g.grand_end = time.time() + 900; hold()',
+  bonus_pick: 'g.bonus = {"p": p[0].id, "prize": 0, "picks": [], "won": None, "tries": 0, "looks": 0, "along": {}, "right": []}; g.open_bonus(); land(10000); hold()',
+};
+
+async function open() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lucky-browser-')), probe = net.createServer(); await new Promise((ok) => probe.listen(0, '127.0.0.1', ok));
+  const port = probe.address().port; await new Promise((ok) => probe.close(ok));
+  const want = (w) => fs.writeFileSync(path.join(dir, 'wedge'), String(w)); want(500);
   const env = { ...process.env, PORT: String(port), PYTHONDONTWRITEBYTECODE: '1', ROOMS_FILE: path.join(dir, 'rooms'), WORLD_FILE: path.join(dir, 'world'), FEEDBACK_FILE: path.join(dir, 'feedback'), PROFILE_DIR: path.join(dir, 'profiles') };
-  const server = spawn('python3', ['-u', '-c', rig], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const server = spawn('python3', ['-u', '-c', RIG(dir)], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = ''; for (const s of [server.stdout, server.stderr]) s.on('data', (d) => { out += d; });
-  const base = `http://127.0.0.1:${port}`; let browser;
-  const ok = (name) => console.log('ok   ' + name);
-  try {
-    for (let i = 0; ; i++) { try { if ((await fetch(base)).ok) break; } catch {} assert(i < 100 && server.exitCode == null, out); await sleep(150); }
-    browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--no-sandbox'] });
-    const errors = [], pages = [];
-    for (const flat of [false, true]) {
-      const cx = await browser.newContext({ viewport: { width: 485, height: 900 }, bypassCSP: true }), p = await cx.newPage();
+  const base = `http://127.0.0.1:${port}`, errors = [];
+  for (let i = 0; ; i++) { try { if ((await fetch(base)).ok) break; } catch {} assert(i < 100 && server.exitCode == null, out); await sleep(120); }
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--no-sandbox'] });
+  const x = {
+    want, errors, browser, log: () => out,
+    /** run python next to the game; what it leaves in `out` comes back */
+    async cmd(code) {
+      const f = path.join(dir, 'cmd.py'), o = path.join(dir, 'cmd.out'); fs.rmSync(o, { force: true }); fs.writeFileSync(f + '.tmp', code); fs.renameSync(f + '.tmp', f);
+      for (let i = 0; i < 300; i++) { await sleep(25); if (fs.existsSync(o)) { const t = fs.readFileSync(o, 'utf8'); assert(!/Traceback/.test(t), t); return t; } }
+      throw new Error('the rig did not answer');
+    },
+    answer: () => x.cmd('out = g.final_answer if g.stage in ("wager", "final") else g.answer'),
+    async page(name, { w = 485, h = 900, flat = false, calm = false, prefs = null, host = true } = {}) {
+      const cx = await browser.newContext({ viewport: { width: w, height: h }, bypassCSP: true, reducedMotion: calm ? 'reduce' : 'no-preference' }), p = await cx.newPage();
       if (flat) await p.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return /webgl/.test(k) ? null : get.call(this, k, ...a); }; });
-      p.on('pageerror', (e) => errors.push(`${flat ? 'flat' : '3d'}: ${e.message}`)); p.setDefaultTimeout(9000); pages.push(p);
-      await p.goto(base);
-    }
-    const [host, guest] = pages, shot = async (p, name) => { if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, name + '.png') }); };
-    await host.fill('#name', 'Ann'); await host.click('#createBtn'); await host.waitForFunction(() => S?.phase === 'lobby');
-    await guest.fill('#name', 'Bo'); await guest.fill('#code', await host.evaluate(() => S.code)); await guest.click('#joinBtn');
-    await host.waitForFunction(() => S?.players.length === 2);
-    await host.evaluate(() => act('settings', { settings: { game: 'lucky' } })); await host.waitForFunction(() => S.settings.game === 'lucky');
-    const classic = process.env.CLASSIC === '1';
-    if (classic) for (const p of pages) await p.emulateMedia({ reducedMotion: 'reduce' });
-    await host.evaluate((classic) => act('settings', { settings: classic
-      ? { mode: 'classic', rounds: 2, clock: 0 } : { rounds: 3, clock: 0 } }), classic);
-    await host.evaluate(() => act('start'));
-    for (const p of pages) { await p.waitForSelector('#lkSpin', { state: 'attached' }); await p.evaluate(() => document.querySelector('#tipCard button.primary')?.click()); }
+      await p.addInitScript((prefs) => { if (!localStorage.getItem('seen:lucky')) { localStorage.setItem('seen:lucky', '1'); if (prefs) localStorage.setItem('unmask.prefs', JSON.stringify(prefs)); } }, prefs);
+      p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`)); p.setDefaultTimeout(12000); await p.goto(base); await p.fill('#name', name);
+      if (host) { await p.click('#createBtn'); await p.waitForFunction(() => S?.phase === 'lobby'); await p.evaluate(() => act('settings', { settings: { game: 'lucky' } })); }
+      return p;
+    },
+    async start(p, settings, bots = []) {
+      await p.evaluate(async ([settings, bots]) => { await act('settings', { settings }); for (const level of bots) await act('add_bot', { level }); await act('start'); }, [settings, bots]);
+      await p.waitForFunction(() => S.phase === 'playing' && document.querySelector('#lkRoot'));
+      await p.evaluate(() => document.querySelector('#tipCard button.primary')?.click());
+    },
+    close: async () => { await browser.close().catch(() => {}); server.kill(); fs.rmSync(dir, { recursive: true, force: true }); },
+  };
+  return x;
+}
+const ok = (name) => console.log('ok   ' + name);
+const shot = async (p, name) => { if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, name + '.png') }); };
+const L = (p, f, a) => p.evaluate(f, a);
+const stage = (p, s) => p.waitForFunction((s) => S.lucky.stage === s, s);
+const tap = (p, ch) => p.click(`.lk-key[data-ch="${ch}"]`);
+const wedgeNow = (p) => L(p, () => { const n = S.lucky.wedges.length, t = Math.PI * 2, x = ((-UI.lucky._test.angle() % t) + t) % t; return S.lucky.wedges[Math.floor((x / t) * n)].value; });
+const mask = (p) => L(p, () => (S.lucky.final?.mask || S.lucky.board));
+/** the blanks only, by the keypad or a real keyboard */
+async function fillIn(p, text, keys) { const m = await mask(p); for (const [k, c] of [...m].entries()) if (c === '_') { if (keys) await p.keyboard.press(text[k].toLowerCase()); else await tap(p, text[k]); } }
+// a flick at a real finger's speed (the software-drawn 3D here is too slow for the driver's own mouse to do one)
+const flick = (p, back) => p.evaluate((d) => {
+  const st = document.querySelector('#lkStage'), b = st.getBoundingClientRect(), y = b.top + b.height * 0.3, x = b.left + b.width / 2;
+  const send = (type, at) => st.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: type === 'pointermove' ? -1 : 0, clientX: at, clientY: y }));
+  const wait = (ms) => { const t = performance.now(); while (performance.now() - t < ms); };
+  send('pointerdown', x - d * 60);
+  for (let i = 1; i <= 5; i++) { wait(12); send('pointermove', x - d * (60 - i * 26)); }
+  send('pointerup', x + d * 70);
+}, back ? -1 : 1);
+
+const PARTS = {
+  async play(x) {
+    const host = await x.page('Ann'), guest = await x.page('Bo', { flat: true, host: false }), pages = [host, guest];
+    await guest.fill('#code', await L(host, () => S.code)); await guest.click('#joinBtn'); await host.waitForFunction(() => S?.players.length === 2);
+    await x.start(host, { rounds: 2, clock: 0, bonus: false, final: 'none' });
+    await guest.waitForSelector('#lkRoot'); await L(guest, () => document.querySelector('#tipCard button.primary')?.click());
     await host.waitForFunction(() => UI.lucky._test.gfx(), null, { timeout: 15000 });
-    assert(await guest.evaluate(() => !UI.lucky._test.gfx() && document.querySelector('#lkSvgWheel')), 'no WebGL: the flat wheel');
-    ok('3D for one, the flat wheel for the other');
-    await sleep(500);
+    assert(await L(guest, () => !UI.lucky._test.gfx() && !document.querySelector('#lkSvg').hidden), 'no WebGL: the flat wheel'); ok('3D for one, the flat wheel for the other');
 
-    const L = (p, f) => p.evaluate(f);
-    const stage = (p, s) => p.waitForFunction((s) => S.lucky.stage === s, s, { timeout: 9000 });
-    const turnOf = async () => ((await L(host, () => S.turn === S.me.id)) ? [host, guest] : [guest, host]);
-    const answer = async () => { const m = await L(host, () => S.lucky.board.split(' ').map((w) => w.length).join()); return PHRASES.find((x) => x.split(' ').map((w) => w.length).join() === m); };
-    const tap = (p, ch) => p.click(`.lk-key[data-ch="${ch}"]`);
-    const fillIn = async (p, text, keys) => {   // the blanks only, by the keypad or a real keyboard
-      const mask = await L(p, () => S.lucky.board);
-      for (const [k, c] of [...mask].entries()) if (c === '_') { if (keys) await p.keyboard.press(text[k].toLowerCase()); else await tap(p, text[k]); }
-    };
-    // a flick at a real finger's speed (the software-drawn 3D here is too slow for the driver's own mouse to do one)
-    const flick = (p, back) => p.evaluate((d) => {
-      const st = document.querySelector('#lkStage'), b = st.getBoundingClientRect(), y = b.top + b.height * 0.35, x = b.left + b.width / 2;
-      const send = (type, at) => st.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: type === 'pointermove' ? -1 : 0, clientX: at, clientY: y }));
-      const wait = (ms) => { const t = performance.now(); while (performance.now() - t < ms); };
-      send('pointerdown', x - d * 60);
-      for (let i = 1; i <= 5; i++) { wait(12); send('pointermove', x - d * (60 - i * 26)); }
-      send('pointerup', x + d * 70);
-    }, back ? -1 : 1);
+    // -- the Toss-Up: whoever buzzes answers, and starts
+    await stage(guest, 'speed'); assert.equal(await L(guest, () => S.lucky.kind), 'tossup');
+    await guest.keyboard.press('Space'); await host.waitForFunction(() => S.lucky.buzzer && S.lucky.buzzer !== S.me.id);
+    assert(await L(host, () => document.querySelector('#lkBuzz').hidden), 'one buzzer at a time');
+    let ans = await x.answer(); for (const p of pages) assert(!(await L(p, () => JSON.stringify(S))).includes(ans), 'the answer is never sent');
+    await fillIn(guest, ans, true); await guest.keyboard.press('Enter'); await stage(host, 'solved');
+    assert.equal(await L(guest, () => S.lucky.total[S.me.id]), 1000); await shot(guest, 'tossup');
+    await host.waitForFunction(() => S.lucky.round === 1 && S.lucky.stage === 'spin', null, { timeout: 15000 });
+    assert(await L(guest, () => S.turn === S.me.id)); ok('a Toss-Up by keyboard: buzz, answer, and the first spin');
+    let cur = guest, other = host; ans = await x.answer();
 
-    // -- everything on one screen
-    let [cur, other] = await turnOf();
-    if (classic) {
-      assert.equal(await L(cur, () => S.lucky.pick), null);
-      await cur.click('#lkSpin'); await stage(cur, 'wheel');
-      assert.equal(await L(cur, () => S.lucky.spin.secs), 4);
-      const before = await L(cur, () => UI.lucky._test.angle());
-      await sleep(600);
-      assert.equal(await L(cur, () => UI.lucky._test.angle()), before);
-      await stage(cur, 'letter');
-      const ch = [...await answer()].find((c) => !'AEIOU '.includes(c));
-      await tap(cur, ch); await stage(cur, 'spin');
-      assert.equal(await L(cur, () => UI.lucky._test.flips()), 1); // Only the score tally timer.
-      for (let n = 1; n <= 2; n++) {
-        await host.waitForFunction((n) => S.lucky.round === n && S.lucky.stage === 'spin', n);
-        const [active] = await turnOf();
-        await active.waitForFunction(() => S.turn === S.me.id);
-        await active.evaluate((guess) => act('solve', { guess }), await answer());
-      }
-      await guest.waitForFunction(() => S.phase === 'over');
-      assert.equal(await L(guest, () => S.lucky.grand), null);
-      assert.deepEqual(errors, []);
-      ok('Classic and reduced motion');
-      return;
-    }
     for (const p of pages) {
-      const low = await L(p, () => {
-        const dock = document.querySelector('#dock'), end = dock && getComputedStyle(dock).display !== 'none' ? dock.getBoundingClientRect().top : innerHeight;
-        return ['#lkStage', '#lkBoard', '#lkBtns', '#lkKeys', '#lkPods'].map((q) => [q, Math.round(document.querySelector(q).getBoundingClientRect().bottom), Math.round(end)]).filter(([, b, e]) => b > e);
-      });
+      const low = await L(p, () => { const dock = document.querySelector('#dock'), end = dock && getComputedStyle(dock).display !== 'none' ? dock.getBoundingClientRect().top : innerHeight;
+        return ['#lkStage', '#lkBoard', '#lkBtns', '#lkKeys', '#lkPods'].map((q) => [q, Math.round(document.querySelector(q).getBoundingClientRect().bottom), Math.round(end)]).filter(([, b, e]) => b > e); });
       assert.deepEqual(low, [], 'below the first screen at 485×900');
     }
-    ok('stage, board, buttons, keypad and players all fit 485×900 without scrolling');
-    await shot(cur, 'turn'); await shot(other, 'waiting');
+    ok('stage, board, buttons, keypad and podiums all fit 485×900 without scrolling');
+    assert(await L(host, () => LETTER_KEY_GAMES.includes('lucky')), 'typing P must not pause a game against bots');
+    await sleep(3200);   // the round's card and the host have gone
+    const low = await L(host, () => UI.lucky._test.gfx().low), d0 = await L(host, () => UI.lucky._test.gfx().draws()); await sleep(2000);
+    const d = (await L(host, () => UI.lucky._test.gfx().draws())) - d0; assert(low || d <= 28, `idle: ${d} frames in 2 s`); ok(`an idle studio draws ${d} frames in 2 s`);
 
-    assert(await host.evaluate(() => LETTER_KEY_GAMES.includes('lucky')), 'typing P must not pause a game against bots');
-
-    // -- idle drawing
-    if (await L(host, () => UI.lucky._test.gfx().low === false)) {
-      const d0 = await L(host, () => UI.lucky._test.gfx().draws()); await sleep(2000);
-      const d = (await L(host, () => UI.lucky._test.gfx().draws())) - d0;
-      assert(d <= 28, `idle: ${d} frames in 2 s`); ok(`an idle studio draws ${d} frames in 2 s`);
-    }
-
-    // -- a flick, seen on both; while it turns the other player starts filling in the answer
-    const ans = await answer();
-    const prediction = [...ans].find((c) => !'AEIOU '.includes(c));
-    await tap(other, prediction);
-    await other.waitForFunction((ch) => S.lucky.pick.mine === ch, prediction);
-    assert.equal(await L(cur, () => S.lucky.pick.mine), null);
-    await flick(cur); await stage(cur, 'wheel');
-    await other.click('#lkLock');
+    // -- a flick, seen on both; while it turns the other player predicts and starts filling in the answer
+    const cons = [...new Set(ans)].filter((c) => !'AEIOU '.includes(c)), first = cons[0], many = [...ans].filter((c) => c === first).length;
+    await tap(other, first); await other.waitForFunction((ch) => S.lucky.pick.mine === ch, first); assert.equal(await L(cur, () => S.lucky.pick.mine), null);
+    await flick(cur); await stage(cur, 'wheel'); await other.click('#lkLock');
     for (const ch of ans.replace(/ /g, '').slice(0, 6)) await tap(other, ch);
-    await sleep(900); await shot(host, 'spinning');
-    await Promise.all([stage(cur, 'letter'), stage(other, 'letter')]); await sleep(1300);
-    const [a, b] = await Promise.all(pages.map((p) => L(p, () => { const n = S.lucky.wedges.length, t = Math.PI * 2, x = ((-UI.lucky._test.angle() % t) + t) % t; return S.lucky.wedges[Math.floor((x / t) * n)].value; })));
-    assert.deepEqual([a, b], [500, 500]); ok('a flick lands on the server\'s wedge on both screens');
-    await shot(cur, 'call'); await shot(other, 'solving');
-
-    // -- a letter; the half-typed answer keeps its other letters
-    const first = [...ans].find((c) => !'AEIOU '.includes(c)), n = [...ans].filter((c) => c === first).length;
-    await tap(cur, first); await stage(cur, 'spin');
-    assert.equal(await L(cur, () => S.lucky.bank[S.me.id]), 500 * n);
-    await other.waitForFunction((c) => S.lucky.called.includes(c), first);
-    assert.equal(await L(other, () => S.lucky.pick.won), 150);
-    const typed = await L(other, () => { const v = UI.lucky._test.solving(); return Object.values(v.fill).join(''); });
-    assert.equal(typed, [...ans.replace(/ /g, '').slice(0, 6)].filter((c) => c !== first).join('')); ok('typed letters stay when the board changes');
-    // finish it and lock it in
+    await Promise.all([stage(cur, 'letter'), stage(other, 'letter')]); await sleep(1500);
+    assert.deepEqual(await Promise.all(pages.map(wedgeNow)), [500, 500]); ok('a flick lands on the server\'s wedge on both screens'); await shot(host, 'landed');
+    await cur.evaluate((ch) => { for (let i = 0; i < 3; i++) document.querySelector(`.lk-key[data-ch="${ch}"]`).click(); }, first); await stage(cur, 'spin');
+    assert.deepEqual(await L(cur, () => [S.lucky.bank[S.me.id], S.lucky.called.length]), [500 * many, 1], 'three quick presses call one letter'); ok('three quick presses call one letter');
+    await other.waitForFunction((c) => S.lucky.called.includes(c), first); assert.equal(await L(other, () => S.lucky.pick.won), 150);
+    assert.equal(await L(other, () => Object.values(UI.lucky._test.solving().fill).join('')), [...ans.replace(/ /g, '').slice(0, 6)].filter((c) => c !== first).join('')); ok('typed letters stay when the board changes');
     for (let i = 0; i < 6; i++) await other.keyboard.press('Backspace');
-    await L(other, () => { document.querySelector('#lkCancel').click(); }); await other.click('#lkLock');
-    await L(other, () => { const v = UI.lucky._test.solving(); v.fill = {}; v.cur = v.slots[0]; });
-    await fillIn(other, ans, true); await other.keyboard.press('Enter');
-    await other.waitForFunction(() => S.lucky.locks.mine);
-    await cur.waitForFunction(() => S.lucky.locks.in.length === 1);
-    assert(!(await L(cur, () => JSON.stringify(S))).includes(ans), 'the spinner\'s screen never holds the locked answer');
-    ok('a locked answer shows only to its owner'); await shot(other, 'locked');
+    await L(other, () => { const v = UI.lucky._test.solving(); v.fill = {}; v.cur = v.slots[0]; }); await fillIn(other, ans, true); await other.keyboard.press('Enter');
+    await other.waitForFunction(() => S.lucky.locks.mine); await cur.waitForFunction(() => S.lucky.locks.in.length === 1);
+    assert(!(await L(cur, () => JSON.stringify(S))).includes(ans), 'the spinner\'s screen never holds the locked answer'); ok('a locked answer shows only to its owner');
 
-    // -- buy a vowel, then ❓ by holding the button
-    const v = [...ans].find((c) => 'AEIOU'.includes(c));
-    await cur.click('#lkBuy'); await stage(cur, 'vowel'); await tap(cur, v); await stage(cur, 'spin'); ok('buying a vowel');
-    want('mystery');
-    await cur.hover('#lkSpin'); await cur.mouse.down(); await sleep(700); await cur.mouse.up();
-    await stage(cur, 'wheel');
-    const secs = await L(cur, () => S.lucky.spin.secs); assert(secs > 2.85 && secs <= 3.5, `a held button spins longer (${secs})`);
-    await stage(cur, 'letter'); await cur.waitForTimeout(400);
-    const second = [...ans].find((c) => !'AEIOU '.includes(c) && c !== first);
-    await cur.keyboard.press(second.toLowerCase()); await stage(cur, 'mystery'); await shot(cur, 'mystery');
-    const bank = await L(cur, () => S.lucky.bank[S.me.id]); await cur.click('#lkTake'); await stage(cur, 'spin');
-    assert.equal(await L(cur, () => S.lucky.bank[S.me.id]), bank + 500); ok('❓ take 500');
-
-    // -- solve on the board
-    await cur.click('#lkSolveBtn'); await fillIn(cur, ans); await shot(cur, 'filled'); await cur.click('#lkSubmit');
-    await stage(cur, 'solved'); await sleep(700); await shot(cur, 'solved');
+    // -- a vowel, then a spin by holding the button
+    const v = [...ans].find((c) => 'AEIOU'.includes(c)); await cur.click('#lkBuy'); await stage(cur, 'vowel'); await tap(cur, v); await stage(cur, 'spin'); ok('buying a vowel');
+    x.want('wild'); await cur.hover('#lkSpin'); await cur.mouse.down(); await sleep(700); await cur.mouse.up(); await stage(cur, 'wheel');
+    const secs = await L(cur, () => S.lucky.spin.secs); assert(secs > 2.7 && secs <= 3.6, `a held button spins longer (${secs})`); await stage(cur, 'spin'); ok('a held button spins longer, and WILD keeps the turn');
+    await sleep(900); await cur.click('#lkSolveBtn'); await fillIn(cur, ans); await cur.click('#lkSubmit'); await stage(cur, 'solved'); await sleep(900); await shot(host, 'solved');
     assert(await L(other, () => S.lucky.total[S.me.id] >= 250), 'the lock paid'); ok('solving on the board, and the lock pays');
 
-    // -- the second puzzle: higher stakes, and the other wheel flicked backwards
-    await cur.waitForFunction(() => S.lucky.round === 2 && S.lucky.stage === 'spin', null, { timeout: 9000 });
-    assert.equal(await L(cur, () => S.lucky.wedges[0].value), 750); want(500);
-    [cur, other] = await turnOf(); await sleep(300);
-    await flick(cur, true); await stage(cur, 'letter'); await sleep(300);
-    const at = await L(cur, () => { const k = S.lucky.wedges.length, t = Math.PI * 2, x = ((-UI.lucky._test.angle() % t) + t) % t; return S.lucky.wedges[Math.floor((x / t) * k)].value; });
-    assert.equal(at, 750); ok('the stakes rise, and a backwards flick lands right too');
-    // A trailing player can get a second chance.
-    await tap(cur, 'Q'); await cur.waitForFunction(() => S.lucky.stage === 'spin');
-    if (await L(cur, () => S.turn === S.me.id)) {
-      await cur.click('#lkSpin'); await stage(cur, 'letter'); await tap(cur, 'Z');
-    }
-    await cur.waitForFunction(() => S.turn !== S.me.id);
-    want('bust'); [cur, other] = await turnOf(); await cur.keyboard.press('Space'); await stage(cur, 'wheel');
-    await cur.waitForFunction(() => S.lucky.stage !== 'wheel', null, { timeout: 9000 }); await sleep(350); await shot(host, 'bust'); ok('Space spins');
+    // -- the second puzzle: higher stakes, and the wheel flicked backwards
+    await cur.waitForFunction(() => S.lucky.round === 2 && S.lucky.stage === 'spin', null, { timeout: 15000 }); x.want(500);
+    [cur, other] = (await L(host, () => S.turn === S.me.id)) ? [host, guest] : [guest, host]; await sleep(300);
+    const rate = await L(cur, () => S.lucky.wedges[0].value); assert.equal(rate, 1000); await flick(cur, true); await stage(cur, 'letter'); await sleep(500); assert.equal(await wedgeNow(cur), 1000); ok('the stakes rise, and a backwards flick lands right too');
+    ans = await x.answer(); await x.cmd('r.turn = g.seats[0]; g.stage = "spin"'); await host.evaluate((guess) => act('solve', { guess }), ans); await guest.waitForFunction(() => S.phase === 'over'); ok('no finale: the last puzzle ends the show');
+  },
 
-    // -- the GPU context goes away: 3D comes back, or the flat wheel takes over
-    await L(host, () => UI.lucky._test.gfx().renderer.forceContextLoss()); await sleep(1500);
-    assert(await L(host, () => !!UI.lucky._test.gfx() || !document.querySelector('#lkSvg').hidden), 'a wheel is showing after a lost context'); ok('a lost GPU context leaves a working wheel');
-    for (const [width, height] of [[360, 740], [390, 844], [844, 390], [1366, 850], [485, 900]]) {
-      await guest.setViewportSize({ width, height }); await sleep(450);
-      await shot(guest, 'layout-' + width);
-      const bad = await guest.evaluate(() => {
-        const boxes = ['lkBoard','lkBtns','lkKeys'].map((id) => document.getElementById(id).getBoundingClientRect());
-        return boxes.some((b) => b.bottom > innerHeight || b.left < 0 || b.right > innerWidth || b.height < 1);
-      });
-      assert(!bad, 'controls on screen at ' + width);
+  async show(x) {
+    const p = await x.page('Ann', { flat: true, w: 1366, h: 768 }); await x.start(p, { rounds: 1, clock: 0 }, ['normal', 'hard']);
+    const see = async (...ids) => { await p.waitForFunction((ids) => ids.every((i) => { const b = document.getElementById(i); return b && b.offsetParent && !b.disabled; }), ids); };
+    await x.cmd(SPIN); await see('lkSpin', 'lkBuy', 'lkSolveBtn'); await shot(p, 'show-spin');
+    // the sheet: four tabs, looks that open by playing, volumes, Esc
+    await p.click('#lkInfo'); assert((await p.textContent('.lk-sheet-b')).includes('Tonight')); await p.click('[data-tab="look"]');
+    await p.click('[data-id="wheel:neon"]'); assert.equal(await L(p, () => LuckyMore.look().wheel), 'classic', 'a locked look stays locked');
+    await L(p, () => { for (let i = 0; i < 3; i++) LuckyMore.count('solves'); LuckyMore.count('right', 40); LuckyMore.close(); LuckyMore.open('look'); });
+    await p.click('[data-id="wheel:neon"]'); await p.click('[data-id="podium:chrome"]'); await p.waitForFunction(() => S.lucky.styles[S.me.id]?.podium === 'chrome' && document.querySelector('.lk-pod.me').dataset.podium === 'chrome');
+    assert.equal(await L(p, () => LuckyMore.look().wheel), 'neon'); await p.click('[data-tab="sound"]'); await p.fill('.lk-vol input >> nth=0', '20'); assert.equal(await L(p, () => JSON.parse(localStorage.getItem('lk.mix')).music), 0.2);
+    await p.click('.lk-switch >> nth=0'); assert.equal(await L(p, () => LuckyHost.opts.on), false); await p.click('.lk-switch >> nth=0');
+    await p.click('[data-tab="trophies"]'); assert(await p.locator('.lk-badges div').count() >= 15); await p.keyboard.press('Escape'); assert(await L(p, () => document.querySelector('#lkSheet').hidden)); ok('the sheet: rules, looks, volumes, host, trophies');
+    // the wedges that ask for a choice
+    await x.cmd(STAGES.mystery); await see('lkTake', 'lkFlip'); const bank = await L(p, () => S.lucky.bank[S.me.id]); await p.click('#lkTake'); await stage(p, 'spin'); assert.equal(await L(p, () => S.lucky.bank[S.me.id]), bank + 750); ok('a mystery: take the sure thing');
+    await x.cmd(SPIN + 'g.tickets = {}; g.total = {i: 5000 for i in g.total}; g.total[p[0].id] = 300; land("bust")'); await p.waitForFunction(() => S.turn !== S.me.id || S.lucky.stage === 'risk');
+    assert.equal(await L(p, () => S.lucky.bank[S.me.id]), 0); ok('a Bust empties the round bank and keeps the total');
+    await x.cmd(SPIN + 'g.stage = "buzz"; r.turn = None; g.locked = set(); hold()'); await see('lkBuzz'); await p.keyboard.press('Space'); await p.waitForFunction(() => S.lucky.buzzer === S.me.id || UI.lucky._test.solving()?.open); ok('the Buzz wedge: anybody may solve');
+    await x.cmd('g.buzzer = g.attempt = None\n' + STAGES.vote); await p.click('.lk-vbtn >> nth=0'); await p.waitForFunction(() => S.lucky.votes?.length || S.lucky.vote?.votes[S.me.id] || S.lucky.stage !== 'vote'); ok('the category vote');
+    // the wager, then the finale, the Bonus Round and the report
+    await x.cmd(STAGES.wager); await p.waitForSelector('#lkFinal input[type=range]'); await p.click('#lkFinal .lk-btn.gold'); await p.waitForFunction(() => S.lucky.final?.mine != null); ok('the final wager');
+    await x.cmd('g.final_stage = None; g.final_answer = ""; g.wagers = {}\n' + STAGES.grand); await p.waitForFunction(() => UI.lucky._test.solving()?.open); await fillIn(p, await x.answer(), true); await p.keyboard.press('Enter'); await p.waitForFunction(() => S.lucky.grand?.mine);
+    await x.cmd('g.final_guess.update({b.id: ("WRONG", 9000) for b in bots}); g.check_grand(True); hold()'); await stage(p, 'results'); assert.equal(await p.locator('#lkSum .lk-sum-r').count(), 3); await shot(p, 'show-results'); ok('the Grand Finale shows every answer');
+    await x.cmd('g.open_bonus(); hold()'); x.want(10000); await see('lkSpin'); await p.click('#lkSpin'); await stage(p, 'bonus_pick'); await x.cmd('hold()'); const word = await x.answer();
+    const free = [...'DCMGPHBFWK'].filter((c) => !'RSTLNE'.includes(c)); await tap(p, free[0]); await tap(p, free[1]); await tap(p, 'A'); await p.click('#lkChoose'); await stage(p, 'bonus'); await shot(p, 'show-bonus');
+    await p.waitForFunction(() => UI.lucky._test.solving()?.open || !S.lucky.board.includes('_')); await fillIn(p, word.replace(/[A-Z]/g, (c) => c), true); await p.keyboard.press('Enter'); await p.waitForFunction(() => S.phase === 'over', null, { timeout: 15000 });
+    assert.equal(await L(p, () => S.lucky.bonus.prize), 10000); await p.waitForSelector('.lk-report'); assert.equal(await p.locator('.lk-finish').count(), 3); await sleep(400); await shot(p, 'show-over');
+    const kept = await L(p, () => { const d = Profile.gameData('lucky'); return [d.counts.shows, d.counts.wins, d.counts.bonus, d.best.show > 10000]; }); assert.deepEqual(kept, [1, 1, 1, true]);
+    await p.reload(); await p.waitForFunction(() => S?.phase === 'over'); await sleep(1200); assert.equal(await L(p, () => Profile.gameData('lucky').counts.shows), 1); ok('the Bonus Round, the report, and a show counts once');
+  },
+
+  async sizes(x) {
+    const p = await x.page('Ann', { flat: true }); await x.start(p, { rounds: 3, clock: 0, teams: true }, ['normal', 'hard', 'easy', 'normal', 'hard']);   // a full table, in teams
+    await L(p, () => { LuckyHost.set('on', false); });
+    const SIZES = [[320, 568], [360, 640], [360, 740], [390, 844], [412, 915], [485, 900], [768, 1024], [667, 375], [844, 390], [1024, 768], [1366, 650], [1366, 768], [1920, 1080]];
+    for (const name of Object.keys(STAGES)) {
+      await x.cmd('g.final_stage = None; g.final_answer = ""; g.bonus = None; g.buzzer = None\n' + STAGES[name]); await stage(p, name);
+      for (const [width, height] of SIZES) {
+        await p.setViewportSize({ width, height }); await sleep(170);
+        const look = () => L(p, () => {
+          const out = [], dock = document.querySelector('#dock')?.getBoundingClientRect(), W = innerWidth, end = dock?.height && dock.top > innerHeight / 2 ? dock.top : innerHeight, tiny = W < 360 ? 25 : 27;
+          for (const n of document.querySelectorAll('#lkRoot button, #lkRoot .lk-pn, #lkRoot .lk-pb, #lkRoot .lk-pt, #lkCat, #lkStatus, #lkLeft, #lkBoard .lk-tile, #lkFinal > *, #lkSum > *')) {
+            if (!n.offsetParent || getComputedStyle(n).visibility === 'hidden' || n.closest('.lk-title, .lk-rcard')) continue;
+            const r = n.getBoundingClientRect(), id = n.id || `${n.className} "${n.textContent.trim().slice(0, 24)}"`;
+            if (r.left < -1 || r.right > W + 1 || r.top < -1 || r.bottom > end + 1) out.push(`${id} off screen`);
+            if (n.tagName === 'BUTTON' && !n.matches('.lk-pod, .lk-tag') && (r.height < tiny || r.width < tiny)) out.push(`${id} only ${Math.round(r.width)}×${Math.round(r.height)}`);
+            if (n.matches('#lkCat, #lkStatus, .lk-btn, .lk-pb') && n.scrollWidth > n.clientWidth + 1 && W >= 360) out.push(`${id} cut off`);
+          }
+          const tile = document.querySelector('.lk-tile'); if (tile && tile.getBoundingClientRect().width < 15) out.push(`panels ${tile.getBoundingClientRect().width} wide`);
+          return [...new Set(out)].slice(0, 6);
+        });
+        let bad = await look(); for (let i = 0; bad.length && i < 5; i++) { await sleep(400); bad = await look(); }   // (a busy machine is still resizing)
+        if (['spin', 'grand'].includes(name) && [360, 390, 844, 1366].includes(width)) await shot(p, `six-${name}-${width}x${height}`);
+        assert.deepEqual(bad, [], `${name} at ${width}×${height}`);
+      }
+      ok(`${name}: ${SIZES.length} sizes`);
     }
-    for (let i = 2; i <= 3; i++) {
-      await host.waitForFunction((n) => S.lucky.round === n && S.lucky.stage === 'spin', i);
-      const [active] = await turnOf();
-      await active.waitForFunction(() => S.turn === S.me.id);
-      await active.evaluate((guess) => act('solve', { guess }), await answer());
-    }
-    await Promise.all(pages.map((p) => stage(p, 'grand')));
-    const solution = await answer();
-    await shot(guest, 'grand');
-    await guest.click('#lkSolveBtn'); await fillIn(guest, solution, true); await guest.click('#lkSubmit');
-    await host.waitForFunction(() => S.lucky.grand.in.length === 1);
-    assert.equal(await L(host, () => S.lucky.grand.mine), null);
-    await host.evaluate((guess) => act('grand', { guess }), solution);
-    await guest.waitForSelector('.lk-finish');
-    assert.equal(await guest.locator('.lk-finish').count(), 2);
-    await shot(guest, 'results'); ok('private finale and score reveal');
-    assert.deepEqual(errors, []); ok('no script errors');
-  } catch (e) {
-    console.log('FAIL ' + (e.stack || e)); process.exitCode = 1;
-    console.log(out.split('\n').slice(-6).join('\n'));
-    for (const [i, p] of (browser?.contexts() || []).flatMap((c) => c.pages()).entries()) { if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, `fail${i}.png`) }).catch(() => {}); }
-  } finally { await browser?.close(); server.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
+  },
+
+  async robust(x) {
+    const p = await x.page('Ann', { w: 844, h: 480 }); await x.start(p, { rounds: 2, clock: 0, lineup: 'classic', bonus: false, final: 'none' }, ['normal']);
+    await p.waitForFunction(() => UI.lucky._test.gfx(), null, { timeout: 15000 });
+    // a reload while the wheel turns: it's back in time to land
+    await x.cmd(SPIN); await p.waitForFunction(() => !document.querySelector('#lkSpin').hidden); x.want(700); await p.evaluate(() => { document.querySelector('#lkSpin').click(); act('spin', { power: 1 }).catch(() => {}); }); await stage(p, 'wheel'); const id = await L(p, () => S.lucky.spin.id);
+    await p.reload(); await p.waitForFunction(() => S?.lucky && document.querySelector('#lkRoot')); await stage(p, 'letter'); assert.equal(await L(p, () => S.lucky.spin.id), id, 'two presses are one spin');
+    await p.waitForFunction(() => UI.lucky._test.angle && !UI.lucky._test.spinning()); assert.equal(await wedgeNow(p), 700); ok('a reload while the wheel turns, and two presses that make one spin');
+    // what isn't allowed says so at once, and costs nothing
+    await L(p, () => document.querySelector('.lk-key[data-ch="A"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))); await p.waitForFunction(() => !document.querySelector('#lkNudge').hidden); assert(/vowel/i.test(await p.textContent('#lkNudge'))); assert.equal(await L(p, () => S.lucky.stage), 'letter'); ok('a press that isn\'t allowed explains itself');
+    await L(p, () => UI.lucky._test.gfx().renderer.forceContextLoss()); await sleep(1200); assert(await L(p, () => !!UI.lucky._test.gfx() || !document.querySelector('#lkSvg').hidden)); await tap(p, 'L'); await p.waitForFunction(() => S.lucky.called.includes('L')); ok('a lost GPU context leaves a working wheel');
+    // somebody who only watches sees the same show and can't press anything
+    const w = await x.page('Cleo', { flat: true, host: false }); await w.fill('#code', await L(p, () => S.code)); await w.click('#joinBtn'); await w.waitForSelector('#lkRoot'); await sleep(400);
+    assert(await L(w, () => !document.querySelector('#lkSpin') || document.querySelector('#lkSpin').hidden)); assert(!(await L(w, () => JSON.stringify(S))).includes(await x.answer())); ok('a watcher sees the show, not the answer');
+    // low graphics and reduced motion: the wheel is simply there, and the turn goes on
+    const q = await x.page('Dee', { calm: true, prefs: { gfx: 'low', sound: false, moves: true, motion: true } }); await x.start(q, { rounds: 1, clock: 0, lineup: 'classic', bonus: false, final: 'none' }, ['normal']); await q.waitForFunction(() => UI.lucky._test.gfx() || !document.querySelector('#lkSvg').hidden);
+    await x.cmd(SPIN); await q.waitForFunction(() => S.turn === S.me.id && !document.querySelector('#lkSpin').hidden); assert(await L(q, () => !UI.lucky._test.gfx() || UI.lucky._test.gfx().low)); x.want(700); await q.click('#lkSpin'); await stage(q, 'wheel'); const a = await L(q, () => UI.lucky._test.angle()); await sleep(350); assert.equal(await L(q, () => UI.lucky._test.angle()), a, 'no turning wheel');
+    await stage(q, 'letter'); assert.equal(await wedgeNow(q), 700); await tap(q, 'L'); await q.waitForFunction(() => S.lucky.called.includes('L')); assert.equal(await q.locator('.lk-tile.flip').count(), 0); ok('low graphics and reduced motion');
+  },
+
+  async classic(x) {
+    const host = await x.page('Ann', { calm: true, flat: true }), guest = await x.page('Bo', { calm: true, flat: true, host: false });
+    await guest.fill('#code', await L(host, () => S.code)); await guest.click('#joinBtn'); await host.waitForFunction(() => S?.players.length === 2);
+    await x.start(host, { mode: 'classic', rounds: 2, clock: 0 }); await guest.waitForSelector('#lkRoot'); await stage(host, 'spin');
+    const turnOf = async () => ((await L(host, () => S.turn === S.me.id)) ? host : guest), cur = await turnOf(); assert.equal(await L(cur, () => S.lucky.pick), null);
+    await cur.click('#lkSpin'); await stage(cur, 'wheel'); assert.equal(await L(cur, () => S.lucky.spin.secs), 4); const before = await L(cur, () => UI.lucky._test.angle()); await sleep(500); assert.equal(await L(cur, () => UI.lucky._test.angle()), before);
+    await stage(cur, 'letter'); await tap(cur, [...await x.answer()].find((c) => !'AEIOU '.includes(c))); await stage(cur, 'spin');
+    for (let n = 1; n <= 2; n++) { await host.waitForFunction((n) => S.lucky.round === n && S.lucky.stage === 'spin', n, { timeout: 15000 }); await (await turnOf()).evaluate((guess) => act('solve', { guess }), await x.answer()); }
+    await guest.waitForFunction(() => S.phase === 'over'); assert.equal(await L(guest, () => S.lucky.grand), null); ok('Classic and reduced motion');
+  },
+};
+
+(async () => {
+  const part = process.argv[2];
+  if (!part) {   // every part in a process of its own, two at a time
+    const queue = Object.keys(PARTS); let bad = 0;
+    const work = async () => { for (let name; (name = queue.shift());) { const t = Date.now(), kid = spawn(process.execPath, [__filename, name], { stdio: ['ignore', 'pipe', 'inherit'] }); let text = ''; kid.stdout.on('data', (d) => { text += d; }); const code = await new Promise((r) => kid.on('close', r)); if (code) bad++; console.log(`-- ${name} (${((Date.now() - t) / 1000).toFixed(0)} s)\n${text.trim()}`); } };
+    await Promise.all([work(), work()]); process.exitCode = bad ? 1 : 0; return;
+  }
+  const x = await open();
+  try { await PARTS[part](x); assert.deepEqual(x.errors, []); assert(!/bug in|Traceback/.test(x.log()), x.log().slice(-1500)); ok('no script or server errors'); } catch (e) {
+    console.log('FAIL ' + (e.stack || e)); process.exitCode = 1; console.log(x.log().split('\n').slice(-8).join('\n')); console.log(JSON.stringify(x.errors));
+    for (const [i, p] of x.browser.contexts().flatMap((c) => c.pages()).entries()) if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, `fail-${part}${i}.png`) }).catch(() => {});
+  } finally { await x.close(); }
 })();

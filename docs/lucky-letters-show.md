@@ -1,0 +1,96 @@
+# Lucky Letters: the game show overhaul
+
+Branch `lucky-gameshow`. The brief: make Lucky Letters feel like an interactive television game show, on top of the game
+that was there. This page says how it's put together, what each part does, and where the work stands.
+
+## How it's built
+
+| Part | File | What it does |
+| --- | --- | --- |
+| Rules | `games/lucky.py` | Decides everything at once: turns, wedges, scores, rounds. Sends the view and a list of public events. |
+| Facts | `games/lucky_rounds.py` | The kinds of round, their wheels, the running order, prizes and trips. |
+| Computer players | `games/lucky_bots.py` | What they think, from what everyone can see. The answer never reaches this file. |
+| Phrases | `games/lucky_puzzles.py` | 1,064 phrases in 34 categories, packs, category hints, facts. |
+| Screen | `static/games/lucky.js`, `lucky.css` | Header, board, podiums, keypad, and what each event looks like. |
+| Stage | `static/games/lucky3d.js` | The set, lights and wheel in three.js. Draws only while something moves. |
+| Drawings | `static/games/luckyart.js` | Logo, wedge symbols, wheel faces and stage colours, all drawn in code. Also the flat wheel. |
+| Sound | `static/games/luckysound.js` | The band (eight short songs), the effects and the audience, made with Web Audio. |
+| Host | `static/games/luckyhost.js` | Lou Vowell's lines, the title, the round cards, what the computer players say. |
+| Extras | `static/games/luckymore.js` | The sheet (rules, looks, sound, trophies), unlocks, records, archive, the report. |
+
+Rules and presentation are apart. The server never waits for an animation: it draws the wedge before the wheel turns, sends
+where and when it stops, and each screen plays it in its own way. A reconnect or a slow phone just joins at the current state.
+
+**Events.** `ev(kind, …)` adds a numbered event to the last twelve in the view: `spin, land, letter, miss, bust, jackpot, solve…`.
+Lights, sounds, the host and the podiums all play from these, so nothing guesses from the log. They never hold anything hidden
+(`tests/lucky_rounds.py` checks every stage of 24 shows for the answer).
+
+## A show
+
+Toss-Up, then the puzzles, a finale for everyone, and the Bonus Round for the winner. With 3 puzzles: Classic, a middle round
+(Mystery, Jackpot, Prize or Speed), High Stakes. Everybody gets 5 seconds before the Toss-Up's first letter, so the title is
+never in the way. The Classic format and "Classic rounds only" are the game as it was.
+
+| Round | What's special | A solve pays about |
+| --- | --- | --- |
+| 🔔 Toss-Up | Letters turn over by themselves; buzz in | 1,000 and the first spin |
+| 🎡 Classic | The show's own 16-wedge wheel, with 🎟️ Free Spin tickets | 1,950 |
+| ❓ Mystery | Four mystery wedges: take 750, or open for 2,500 against your round bank | 3,000 |
+| ⚡ Speed | One spin sets the value; one letter a turn; vowels free | 3,000 |
+| 🎁 Prize Puzzle | A named prize on the table, 🏝️ Trip cards | 5,000 |
+| 💰 Jackpot | A pot that grows with every spin; the solver takes it | 5,500 |
+| 🔥 High Stakes | Cash up to 2,500, at least 2,000 for a solve, three Busts | 4,000 |
+| 🏆 Grand Finale | One private guess each, 10,000 falling by 1,000 a letter | |
+| 🌟 Bonus Round | Spin for 2,500 to 10,000, add 2 consonants and a vowel, 30 seconds | |
+
+(The middle solve in 500 shows of three normal computer players. A show takes them 4.3 minutes; they win 37% of Bonus Rounds;
+16% of shows are won by whoever was last before the last puzzle. `tests/lucky_balance.py` measures this again.)
+
+## Fairness
+
+- The wedge is drawn before the wheel turns and never looks at how hard it was flicked.
+- Computer players get a `Seen` (category, board, called letters, money). `tests/lucky_bots.py` puts another answer under the same
+  board 250 times and checks that they do exactly the same.
+- They know a share of the phrases (easy about half, hard most), misremember a word now and then, and have characters: Beep opens
+  every mystery, Pixel takes the money.
+
+- Two presses are one action: the server takes a spin, letter or guess once, for the turn it was meant for.
+
+## On screen
+
+- **What to do now** stands in one place: the line under the board ("Your turn: spin, buy a vowel or solve"), with only the buttons
+  that work. A press that isn't allowed says why, in the same place.
+- **Letters:** white can be called, gold is a vowel, green with a tick was right, dark was wrong. A new letter lights its panels one
+  after another; the next move never waits for that.
+- **Money:** the lit figure on a podium is this round's bank, which only the solver keeps. "Total" is safe.
+- **Input:** touch, mouse and keyboard. Space spins or buzzes, letters call, Enter solves, Esc closes.
+- **Sizes:** `tests/lucky_studio_browser.js sizes` checks eight stages on 13 screens, from 320×568 to 1920×1080.
+
+## Looks, sound and pace
+
+- Looks open by playing (`NEED` in `luckymore.js`) and never touch the rules. The podium and ring are sent to the others.
+- Music, effects and audience have a volume each, in the sheet, next to the switches for the host and his voice.
+- Pace is a room setting (quick, show, cinematic). ⏩ Faster is each player's own: when everybody wants it, the bots hurry.
+- Graphics Low (or a slow device) drops the mirror floor, shadows and soft lights. Reduced motion shows results without the turning.
+  Without WebGL the wheel is a flat drawing with the same rules.
+
+## Your own puzzles
+
+- A whole pack: lobby → 📦 Puzzle pack → "Our own pack". One phrase a line; a line ending in a colon names a category; 5 to 80 puzzles.
+- "Copy pack code" wraps the list up, so a friend can host it without reading the answers. Whoever typed a pack in can spin and call
+  letters, but can't solve.
+- One phrase during a show: 📝 in the side panel. It turns up in a later puzzle.
+
+## Tests
+
+| Run | Checks |
+| --- | --- |
+| `python3 tests/lucky_{show,studio,rounds,bots,puzzles,ideas,more_fun,consonants,archive}.py` | Rules, scoring, privacy, bots, phrases. Bots takes about 30 seconds, the others a few. |
+| `python3 tests/lucky_balance.py` | 300 whole shows between equal bots: length, pay, luck of the start, comebacks. |
+| `node tests/lucky_studio_browser.js` | The real thing in Chromium, in five parts, two at a time: `play show sizes robust classic`. `SHOTS=/dir` saves pictures. |
+| `BASE=… node tests/ui.js lucky` | The app's own play-through on a simulated phone. |
+
+## Not proven
+
+- Nobody has listened to it: levels were measured, not heard.
+- Frame rates on real phones: Chromium here draws in software.
