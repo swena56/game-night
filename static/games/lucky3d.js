@@ -26,6 +26,11 @@ const Lucky3D = (() => {
       } else if (typeof w.value === 'number' && (w.value === topCash || w.value >= 1000)) {   // Top Dollar / rising-stakes high cash: silver-gold glitter sheen
         for (let b = -7; b < 8; b += 2) { g.fillStyle = w.value === topCash ? '#fff5' : '#fff2'; g.save(); g.translate(0, -C * 0.65); g.rotate(0.55); g.fillRect(-C, b * 80 * k, C * 2, 26 * k); g.restore(); }
         if (w.value === topCash) { g.strokeStyle = '#fff9'; g.lineWidth = 10 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke(); }
+      } else if (w.value === 'vacation') {   // tropical ocean-to-sunset getaway wedge
+        const vg = g.createLinearGradient(0, -C, 0, -C * 0.25);
+        vg.addColorStop(0, '#ff9f1c'); vg.addColorStop(0.45, '#06d6a0'); vg.addColorStop(1, '#0077b6');
+        g.fillStyle = vg; g.fillRect(-C, -C, C * 2, C);
+        g.strokeStyle = '#ffe8ad'; g.lineWidth = 14 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
       } else if (w.value === 'bust') {
         g.strokeStyle = '#ef476f'; g.lineWidth = 16 * k; g.beginPath(); g.arc(0, 0, C * 0.965, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
         g.strokeStyle = '#ff8fa3'; g.lineWidth = 4 * k; g.beginPath(); g.arc(0, 0, C * 0.935, -Math.PI / 2 - slice / 2, -Math.PI / 2 + slice / 2); g.stroke();
