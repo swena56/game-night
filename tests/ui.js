@@ -1006,7 +1006,9 @@ const MOVES = {
     const key = (k) => w.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true }));
     key(pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', ' ', ' ', 'c']));
   },
-  starguard(d, S, n, w) {  // drag the ship to a few spots along the bottom, and drop the bomb now and then
+  starguard(d, S, n, w) {  // drag the ship to a few spots along the bottom, drop the bomb now and then, and pick an upgrade between waves
+    const cards = [...d.querySelectorAll('#sgDraft:not([hidden]) button:not(:disabled)')];
+    if (cards.length) { click(pick(cards)); return; }
     const c = d.querySelector('#sgCanvas');
     c.getBoundingClientRect = () => ({ left: 0, top: 0, width: 320, height: 512 });
     for (const type of ['pointerdown', 'pointermove']) c.dispatchEvent(new w.MouseEvent(type, { clientX: 30 + Math.random() * 260, clientY: 480, buttons: 1 }));

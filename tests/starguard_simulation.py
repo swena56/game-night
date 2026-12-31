@@ -19,7 +19,7 @@ def play(crew_size, difficulty, waves, seed):
     room = server.Room("TEST")
     players = [room.add_player(f"Pilot {i + 1}") for i in range(crew_size)]
     room.switch_game("starguard")
-    room.settings["waves"] = waves
+    room.settings.update(waves=waves, style="classic")
     room.start()
     game = room.game
     game.rng = random.Random(seed)
