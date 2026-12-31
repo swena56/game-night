@@ -14,6 +14,7 @@ from collections import defaultdict
 
 from .base import Game, GameError
 from . import wordsmith
+from .lucky_puzzles import DECKS
 
 VOWELS = "AEIOU"
 CONSONANTS = "BCDFGHJKLMNPQRSTVWXYZ"
@@ -41,12 +42,15 @@ STAKES = {2: [1, 2], 3: [1, 1.5, 2], 5: [1, 1, 1.5, 1.5, 2]}   # 📈 what the c
 PURE_BONUS = 300       # 🧘 solved without buying a vowel
 STREAK_STEP = 250      # 🔥 consecutive solves
 WAGER_SECS, FINAL_SECS = 15.0, 30.0
+PICK_POINTS, PICK_CAP, HOT_BONUS = 150, 450, 250
+GRAND_TICK, GRAND_START, GRAND_DROP, GRAND_MIN = 3, 3000, 250, 750
 FINAL_GIVEN = "RSTLNE"
 PACKS = {"all": ("🎲 Everything", None),
          "food": ("🍔 Food & home", ["Food & Drink", "Around the House", "Things"]),
+         "travel": ("✈️ Travel", ["Travel", "Places"]),
          "outdoors": ("🌲 Nature & animals", ["Nature", "Animals", "Places"]),
-         "fun": ("🎉 Fun & events", ["Fun & Games", "Event", "On the Job"]),
-         "sayings": ("💬 Sayings & space", ["Phrase", "Space"])}
+         "fun": ("🎉 Fun & events", ["Fun & Games", "Event", "On the Job", "Entertainment", "Hobbies", "Celebrations"]),
+         "sayings": ("💬 Sayings & space", ["Phrase", "Space", "Everyday Sayings"])}
 FACTS = {
     "BETTER LATE THAN NEVER": "Written down in English by Chaucer in the 1300s.",
     "PIECE OF CAKE": "Prizes of cake were given at 1800s US 'cakewalk' contests, hence 'easy'.",
@@ -119,6 +123,7 @@ _EXTRA = {
 }
 for _cat, _more in _EXTRA.items():
     PUZZLES[_cat] = PUZZLES[_cat] + _more
+PUZZLES.update(DECKS)
 _RARE = set("JKQXZVWY")
 
 
@@ -153,6 +158,8 @@ class Lucky(Game):
     category = "words"
     howto = [
         "Spin the wheel, then call a consonant. Each time it appears, you earn the wedge's value.",
+        "Game Show: predict an opponent’s next successful consonant for 150 (up to 450 a puzzle). Three correct calls in a turn earn 250 once. Last place gets a free retry after a miss once a puzzle.",
+        "Grand Finale: everyone gets one private guess in 30 seconds. Each reveal cuts the 3,000 prize by 250. Final Wager replaces this finale.",
         "Right? Keep going: spin again or solve. Wrong or already called? Next player.",
         "Vowels: 💰 buy one for 250 from your round bank (the host can switch this off), or land on ✨ VOWEL. 💀 BUST wipes your round bank.",
         "🎁 WILD reveals a free letter, 🦊 STEAL takes 500 from the leader, ⚡ JACKPOT wins the pot.",
@@ -169,8 +176,11 @@ class Lucky(Game):
     badges = {**Game.badges, "mind_reader": ("🔮", "Mind reader", "Solve a puzzle with half its letters or more still hidden")}
     min_players = 2
     max_players = 6
-    record_defaults = {"pack": "all", "vote": False, "speed": False, "final": False, "teams": False, "bust": True, "buzz": True, "stakes": False}   # #2161
+    record_defaults = {"mode": "classic", "pack": "all", "vote": False, "speed": False, "final": False, "teams": False, "bust": True, "buzz": True, "stakes": False}   # #2161
+    setting_notes = {"mode": {"show": "Faster spins, Lucky Picks, hot streaks and a shared finale.",
+                              "classic": "Original spin timing and paid retries, with no extra finale."}}
     settings_schema = {
+        "mode": ("Format", [("show", "Game Show"), ("classic", "Classic")], "show"),
         "rounds": ("Rounds", [(2, "2 puzzles"), (3, "3 puzzles"), (5, "5 puzzles")], 3),
         "clock": ("Time to call a letter", [(0, "No limit"), (10, "10 s"), (15, "15 s"), (20, "20 s")], 15),
         "buy": ("Buy a vowel", [(False, "Off: ✨ wedge only"), (True, f"💰 On ({VOWEL_COST} from your round)")], True),
@@ -193,6 +203,12 @@ class Lucky(Game):
 
     def start(self, seated, rng):
         self.rng = rng
+        self.show = self.s.get("mode") == "show"
+        self.grand_results = None
+        self.pick_total = {}
+        self.pick_won = {}
+        self.hot_total = {}
+        self.reset_turn()
         self.seats = [p.id for p in seated]
         self.total = {p.id: 0 for p in seated}
         self.bank = {p.id: 0 for p in seated}
@@ -240,6 +256,13 @@ class Lucky(Game):
         self.new_round()
 
     def __setstate__(self, st):   # rooms saved before #2161
+        st.setdefault("show", False)
+        st.setdefault("grand_results", None)
+        st.setdefault("pick_total", {})
+        st.setdefault("hot_total", {})
+        st.setdefault("picks", {})
+        st.setdefault("pick_won", {})
+        st.setdefault("hits", 0)
         st.setdefault("wedges", list(WEDGES))
         st.setdefault("streak", {"by": None, "n": 0})
         st.setdefault("spin_log", [])
@@ -257,8 +280,13 @@ class Lucky(Game):
 
     def pool(self, cats=None):
         names = PACKS.get(self.s.get("pack", "all"), PACKS["all"])[1]
-        return [(cat, phrase) for cat, phrases in PUZZLES.items() for phrase in phrases
-                if (names is None or cat in names) and (cats is None or cat in cats)]
+        choices = [(cat, phrase) for cat, phrases in PUZZLES.items() for phrase in phrases
+                   if (names is None or cat in names) and (cats is None or cat in cats)]
+        # The daily answer can already be known to anyone in the room.
+        if len(choices) > 6:
+            daily = self.daily_puzzle()[1][1]
+            choices = [q for q in choices if q[1] != daily]
+        return choices
 
     def stake(self):
         """📈 This puzzle's multiplier for the cash wedges."""
@@ -324,6 +352,8 @@ class Lucky(Game):
 
     def start_puzzle(self):
         r = self.room
+        self.reset_turn()
+        self.pick_won = {}
         self.called = set()
         self.wrong = set()          # #933 wrong solves already tried this round
         self.wild_letter = None     # #927
@@ -364,7 +394,7 @@ class Lucky(Game):
         # bots try first (a bot that knows it now buzzes in)
         for i in self.seats:
             q = r.players.get(i)
-            if q and q.bot and not q.eliminated and i not in self.locked and random.random() < {"easy": 0.35, "normal": 0.55, "hard": 0.8}.get(q.bot, 0.5):
+            if q and q.bot and not q.eliminated and not self.wrote_it(q) and i not in self.locked and random.random() < {"easy": 0.35, "normal": 0.55, "hard": 0.8}.get(q.bot, 0.5):
                 g = self.try_solve(q)
                 if g:
                     return self.solve(q, g)
@@ -378,12 +408,90 @@ class Lucky(Game):
         self.called.add(ch)
         r.deadline = time.time() + SPEED_TICK
 
-    # -- 🏁 the final wager (#2161.16)
+    # -- Final puzzles
+
+    def finale_puzzle(self):
+        r = self.room
+        played = {ph for _, ph in self.queue} | {self.answer}
+        pool = [q for q in self.pool() if q[1] not in played] or self.pool()
+        r.lucky_seen = getattr(r, "lucky_seen", set())
+        fresh = [q for q in pool if q[1] not in r.lucky_seen]
+        cat, phrase = self.rng.choice(fresh or pool)
+        r.lucky_seen.add(phrase)
+        return cat, phrase
+
+    def start_grand(self):
+        self.mark_round()
+        self.category, self.answer = self.finale_puzzle()
+        self.final_stage = self.stage = "grand"
+        self.called, self.locks, self.final_guess = set(), {}, {}
+        self.bank = dict.fromkeys(self.seats, 0)
+        self.spin = self.wedge = self.last_answer = None
+        self.value = 0
+        self.grand_end = time.time() + FINAL_SECS
+        self.room.deadline = self.grand_end - FINAL_SECS + GRAND_TICK
+        self.room.add_log("Grand Finale! One private answer each. Every reveal drops the prize by 250.", "big")
+
+    def grand_value(self):
+        return max(GRAND_MIN, GRAND_START - GRAND_DROP * len(self.called))
+
+    def grand_guess(self, p, guess):
+        if self.stage != "grand" or p.eliminated or time.time() >= self.grand_end:
+            raise GameError("The finale is closed.")
+        if p.id in self.final_guess:
+            raise GameError("Your answer is already in.")
+        g = norm(guess)
+        if not self.fits(g):
+            raise GameError("Check the revealed letters.")
+        self.final_guess[p.id] = (g, self.grand_value())
+        self.check_grand()
+
+    def grand_tick(self):
+        r = self.room
+        if r.deadline >= self.grand_end or time.time() >= self.grand_end:
+            return self.check_grand(force=True)
+        hidden = self.hidden()
+        if len(hidden) > 1:
+            self.called.add(self.rng.choice(hidden))
+        r.deadline = min(self.grand_end, r.deadline + GRAND_TICK)
+        # Use only the public category, board and known phrase list. No access to the solution.
+        mask = self.masked()
+        shown = sum(c.isalpha() for c in mask) / len(mask.replace(" ", ""))
+        candidates = [ph for ph in PUZZLES[self.category] if self.fits(ph)]
+        for q in r.contenders():
+            if not q.bot or q.id in self.final_guess or not candidates:
+                continue
+            threshold, chance = {"easy": (.6, .4), "normal": (.45, .6), "hard": (.35, .8)}[q.bot]
+            if shown >= threshold and self.rng.random() < chance:
+                self.final_guess[q.id] = (self.rng.choice(candidates), self.grand_value())
+        self.check_grand()
+
+    def check_grand(self, force=False):
+        live = self.room.contenders()
+        if not force and any(q.id not in self.final_guess for q in live):
+            return
+        self.grand_results = []
+        for q in live:
+            guess, prize = self.final_guess.get(q.id, ("", 0))
+            won = prize if guess == self.answer else 0
+            self.total[q.id] += won
+            self.grand_results.append({"id": q.id, "name": q.name, "guess": guess, "won": won})
+        winners = [row for row in self.grand_results if row["won"]]
+        if winners:
+            entry = {"game": self.room.game_no, "round": self.round, "rounds": self.s["rounds"],
+                     "grand": True, "category": self.category, "answer": self.answer,
+                     "by": ", ".join(row["name"] for row in winners), "won": sum(row["won"] for row in winners),
+                     "mind": False}
+            self.room.lucky_archive = (getattr(self.room, "lucky_archive", []) + [entry])[-30:]
+        self.final_stage = self.stage = "results"
+        self.called.update(self.answer.replace(" ", ""))
+        self.room.add_log(f"Grand Finale — {self.answer}! " + ", ".join(
+            f"{row['name']} +{row['won']:,}" for row in self.grand_results), "big")
+        self.finish()
 
     def start_wager(self):
         r = self.room
-        pool = [q for q in self.pool() if q[1] not in getattr(r, "lucky_seen", set())] or self.pool()
-        self.final_cat, self.final_answer = self.rng.choice(pool)
+        self.final_cat, self.final_answer = self.finale_puzzle()
         self.final_stage = "wager"
         self.stage = "wager"
         r.turn = None
@@ -447,6 +555,45 @@ class Lucky(Game):
         self.final_guess[p.id] = str(guess or "")[:80]
         self.check_final()
 
+    # Game Show: the server keeps each pick private until the letter is called.
+    def reset_turn(self):
+        self.picks = {}
+        self.hits = 0
+
+    def can_pick(self, p):
+        turn = self.room.turn
+        return (self.show and self.room.phase == "playing" and turn in self.seats and p.id in self.seats
+                and p.id != turn and not p.eliminated and not self.wrote_it(p)
+                and (not self.teams or self.team_of(turn) != self.team_of(p.id))
+                and self.stage in ("spin", "wheel", "letter") and self.consonants_left()
+                and self.pick_won.get(p.id, 0) < PICK_CAP)
+
+    def predict(self, p, a):
+        ch = str(a.get("letter", "")).upper()
+        if (not self.can_pick(p) or a.get("turn") != self.room.turn or a.get("round") != self.round
+                or a.get("calls") != len(self.called)):
+            raise GameError("The board changed. Pick again.")
+        if len(ch) != 1 or ch not in CONSONANTS or ch in self.called:
+            raise GameError("Pick an unused consonant.")
+        self.picks[p.id] = ch
+
+    def settle_picks(self, ch, found):
+        for i, pick in self.picks.items():
+            q = self.room.players.get(i)
+            if found and pick == ch and q and self.can_pick(q):
+                self.total[i] += PICK_POINTS
+                self.pick_won[i] = self.pick_won.get(i, 0) + PICK_POINTS
+                self.pick_total[i] = self.pick_total.get(i, 0) + PICK_POINTS
+                self.room.add_log(f"★ Lucky Pick! {q.name} called it +{PICK_POINTS}.", "power")
+        self.picks.clear()
+
+    def complete_board(self, p):
+        if self.stage == "spin" and not self.hidden():
+            if self.wrote_it(p):
+                self.next_player(risk=False)
+                p = self.room.players[self.room.turn]
+            self.solve(p, self.answer)
+
     def begin(self, p):
         self.stage = "spin"
         self.room.begin_turn(p.id)
@@ -455,10 +602,22 @@ class Lucky(Game):
         """The turn passes on. #2161.10: a trailing player may first pay to spin once more."""
         r = self.room
         p = r.players.get(r.turn)
-        if risk and p and not p.eliminated and self.offer_risk(p):
+        self.reset_turn()
+        if risk and not self.show and p and not p.eliminated and self.offer_risk(p):
             return
         self.stage = "spin"
         r.advance()
+
+    def missed_letter(self, p):
+        live = self.room.contenders()
+        if (self.show and p.id not in self.risked and self.consonants_left()
+                and self.total[p.id] == min(self.total[q.id] for q in live)
+                and self.total[p.id] < max(self.total[q.id] for q in live)):
+            self.reset_turn()
+            self.risked.add(p.id)
+            self.moment(f"Second chance! {p.name} spins again for free.", "cool", "power")
+            return self.begin(p)
+        self.next_player()
 
     def offer_risk(self, p):
         live = [i for i in self.seats if i in self.room.players and not self.room.players[i].eliminated]
@@ -484,7 +643,7 @@ class Lucky(Game):
         self.do_spin(p)
 
     def hidden(self):
-        return [ch for ch in set(self.answer) if ch.isalpha() and ch not in self.called]
+        return sorted(ch for ch in set(self.answer) if ch.isalpha() and ch not in self.called)
 
     def consonants_left(self):
         return any(c not in self.called for c in CONSONANTS)
@@ -503,6 +662,10 @@ class Lucky(Game):
             return self.add_custom(p, a.get("phrase"))
         if p.id not in self.seats:
             raise GameError("You're not playing.")
+        if t == "pick":
+            return self.predict(p, a)
+        if t == "grand":
+            return self.grand_guess(p, a.get("guess"))
         if t == "vote":
             if self.stage != "vote" or a.get("category") not in getattr(self, "vote_opts", []):
                 raise GameError("No vote on that.")
@@ -565,7 +728,7 @@ class Lucky(Game):
         no_vowels = set(VOWELS) <= self.called
         pick = [i for i, w in enumerate(self.wedges) if not (no_vowels and w == "vowel")]
         idx = pick[self.rng.randrange(len(pick))]
-        secs = round(SPIN_MIN + SPIN_VARY * power, 2)
+        secs = round(2.2 + 1.3 * power if self.show else SPIN_MIN + SPIN_VARY * power, 2)
         self.spin = {"id": self.spin_seq, "wedge": idx, "turns": 2 + round(3 * power) + self.rng.randint(0, 1),
                      "secs": secs, "end": time.time() + secs, "by": p.id}
         self.stage = "wheel"
@@ -576,6 +739,8 @@ class Lucky(Game):
 
     def on_restore(self, shift):
         """#1662: the room was paused (or the server was down) for `shift` s: a spin still turning keeps its time left."""
+        if self.stage == "grand":
+            self.grand_end += shift
         if self.spin:
             self.spin["end"] += shift
         for name in ("bot_at", "deadline"):
@@ -645,6 +810,16 @@ class Lucky(Game):
             self.letter_clock()
             r.add_log(f"⚡ JACKPOT wedge! {p.name} wins 💰{self.jackpot:,} with a correct letter.", "power")
 
+        if self.show and self.stage == "letter":
+            left = [c for c in FREQ if c not in self.called]
+            for q in r.contenders():
+                if q.bot and self.can_pick(q):
+                    self.picks[q.id] = self.rng.choice(left[:{"easy": 10, "normal": 6, "hard": 4}[q.bot]])
+        if w in ("peek", "wild"):
+            if self.picks:
+                self.picks = {i: c for i, c in self.picks.items() if c not in self.called}
+            self.complete_board(p)
+
     def buy_vowel(self, p):
         r = self.room
         if not self.s.get("buy"):
@@ -671,14 +846,22 @@ class Lucky(Game):
         if ch in self.called:
             r.add_log(f"🔁 {ch} was already called — {p.name}'s turn ends.")
             return self.next_player()
-        self.called.add(ch)
         n = self.answer.count(ch)
+        if self.show and self.stage == "letter":
+            self.settle_picks(ch, n)
+        self.called.add(ch)
         if n and self.hidden() and not any(c in CONSONANTS for c in self.hidden()) and not getattr(self, "vowels_only", False):
             self.vowels_only = True
             r.add_log("🔤 Only vowels are hidden now: buy one, land on ✨, or solve!", "power")   # #936
         if not n:
-            r.add_log(f"❌ No {ch}. {p.name}'s turn ends.")
-            return self.next_player()
+            r.add_log(f"❌ No {ch} for {p.name}.")
+            return self.missed_letter(p)
+        if self.show and not self.wrote_it(p):
+            self.hits += 1
+            if self.hits == 3:
+                self.total[p.id] += HOT_BONUS
+                self.hot_total[p.id] = self.hot_total.get(p.id, 0) + HOT_BONUS
+                self.moment(f"🔥 Three in a row! {p.name} +{HOT_BONUS}", "gold", "rise")
         self.bots_lock()
         gain = self.value * n
         if self.wedge == "mystery":
@@ -692,7 +875,7 @@ class Lucky(Game):
             self.stage = "spin"
             t = r.settings["timer"]
             r.deadline = time.time() + t if t else None
-            return
+            return self.complete_board(p)
         extra = ""
         if self.wedge == "jackpot":
             gain += self.jackpot
@@ -714,6 +897,7 @@ class Lucky(Game):
         self.stage = "spin"
         t = r.settings["timer"]
         r.deadline = time.time() + t if t else None
+        self.complete_board(p)
 
     def mystery(self, p, flip):
         """❓ The letter was right: the safe 500, or a coin flip."""
@@ -732,6 +916,7 @@ class Lucky(Game):
         self.stage = "spin"
         t = r.settings["timer"]
         r.deadline = time.time() + t if t else None
+        self.complete_board(p)
 
     # -- 🔒 locking in an answer while someone else has the wheel
 
@@ -808,7 +993,7 @@ class Lucky(Game):
                 return
             return self.next_player()
         if self.stage == "speed":
-            won = self.speed_value()
+            won = speed_prize = self.speed_value()
             self.bank[p.id] = 0
         else:
             won = max(self.bank[p.id], SOLVE_MIN)
@@ -819,7 +1004,7 @@ class Lucky(Game):
             won += MIND_READER
             self.award(p, "mind_reader")
         bank = self.bank[p.id]
-        parts = ([["⚡ Speed prize", won]] if self.stage == "speed" else
+        parts = ([["⚡ Speed prize", speed_prize]] if self.stage == "speed" else
                  [["Round bank", bank]] + ([["Solve minimum top-up", SOLVE_MIN - bank]] if bank < SOLVE_MIN else []))
         parts += [["🔮 Mind reader", MIND_READER]] if mind else []
         if p.id not in getattr(self, "bought", set()) and self.s.get("buy"):
@@ -847,8 +1032,9 @@ class Lucky(Game):
 
     def after_solve(self):
         r = self.room
+        self.reset_turn()
         if self.round >= self.s["rounds"]:
-            if self.s.get("final") and self.final_stage is None:
+            if (self.show or self.s.get("final")) and self.final_stage is None:
                 self.stage = "solved"
                 self.final_stage = "next"
                 r.turn = None
@@ -921,11 +1107,13 @@ class Lucky(Game):
             ahead = {ph for _, ph in self.queue[self.round:]}
             if self.stage != "solved":
                 ahead.add(self.answer)
+            if self.stage in ("wager", "final"):
+                ahead.add(self.final_answer)
         return [e for e in getattr(self.room, "lucky_archive", []) if e.get("answer") not in ahead]
 
     def finish(self):
         r = self.room
-        live = [r.players[i] for i in self.seats if i in r.players]
+        live = [r.players[i] for i in self.seats if i in r.players and not r.players[i].eliminated]
         if live:
             top_p = max(live, key=lambda q: self.total[q.id])
             best = [x for x in self.spin_log if x["by"] == top_p.id and x.get("gain", 0) > 0]
@@ -956,6 +1144,8 @@ class Lucky(Game):
             return self.resolve_spin()
         if self.stage == "vote":
             return self.check_vote(force=True)
+        if self.stage == "grand":
+            return self.grand_tick()
         if self.stage == "speed":
             return self.speed_tick()
         if self.stage == "wager":
@@ -966,7 +1156,7 @@ class Lucky(Game):
             r = self.room
             for i in self.seats:          # bots get their chance to buzz in
                 q = r.players.get(i)
-                if q and q.bot and not q.eliminated and i not in self.locked and random.random() < 0.5:
+                if q and q.bot and not q.eliminated and not self.wrote_it(q) and i not in self.locked and random.random() < 0.5:
                     g = self.try_solve(q)
                     if g:
                         return self.solve(q, g)
@@ -981,7 +1171,7 @@ class Lucky(Game):
             return self.mystery(self.room.players[self.room.turn], False)
         if self.stage == "solved":
             if getattr(self, "final_stage", None) == "next":
-                return self.start_wager()
+                return self.start_wager() if self.s.get("final") else self.start_grand()
             return self.new_round()
         r = self.room
         p = r.players.get(r.turn)
@@ -1006,6 +1196,10 @@ class Lucky(Game):
             return r.finish(left[0], f"🏳️ {p.name} left — {left[0].name} wins!")
         if not left:
             return r.finish(None, "Everyone left.")
+        self.picks.pop(p.id, None)
+        if self.stage == "grand":
+            self.final_guess.pop(p.id, None)
+            return self.check_grand()
         if was_turn and self.stage != "solved":
             if self.stage == "wheel":
                 self.spin = None
@@ -1023,7 +1217,7 @@ class Lucky(Game):
         return dict(self.total)
 
     def view(self, p):
-        now = time.time()
+        now = getattr(self.room, "paused", 0) or time.time()
         spin = None
         if self.spin:
             spin = {k: self.spin[k] for k in ("id", "wedge", "turns", "by")}
@@ -1032,6 +1226,15 @@ class Lucky(Game):
         over = self.room.phase == "over"
         wedges = getattr(self, "wedges", WEDGES)
         return {"lucky": {
+            "mode": "show" if self.show else "classic",
+            "pick": ({"can": self.can_pick(p), "mine": self.picks.get(p.id), "points": PICK_POINTS,
+                      "won": self.pick_won.get(p.id, 0), "cap": PICK_CAP} if self.show else None),
+            "hits": self.hits,
+            "grand": ({"left": max(0, self.grand_end - now), "value": self.grand_value(),
+                       "in": sorted(self.final_guess), "mine": self.final_guess.get(p.id)}
+                      if self.stage == "grand" and not over else None),
+            "results": self.grand_results if over else None,
+            "highlights": {"picks": self.pick_total, "hot": self.hot_total} if over and self.show else None,
             "wedges": [{"value": w, "label": WEDGE_LABEL.get(w, str(w))} for w in map(self.worth, wedges)],
             "stake": self.stake(), "stakes": self.stakes if len(self.stakes) > 1 else None,
             # 🔒 who has locked in; the guess itself only ever goes to its owner
@@ -1055,7 +1258,8 @@ class Lucky(Game):
             "called": sorted(self.called), "stage": self.stage, "value": self.value, "wedge": self.wedge,
             "spin": spin, "round": self.round, "rounds": self.s["rounds"], "jackpot": self.jackpot,
             "bank": self.bank, "total": self.total, "seats": self.seats, "last": self.last_answer,
-            "standings": self.standings() if self.stage == "solved" else None,
+            "standings": (self.standings(eligible={row["id"] for row in self.grand_results})
+                          if self.grand_results else self.standings() if self.stage == "solved" else None),
             "buy": VOWEL_COST if self.s.get("buy") else None, "clock": self.s.get("clock") or self.room.settings["timer"] or None,
             "archive": self.archive(), "gameNo": getattr(self.room, "game_no", 0),
             "consLeft": self.consonants_left(),
@@ -1068,9 +1272,11 @@ class Lucky(Game):
     # -- bots
 
     def bot_ready(self):
-        return self.stage not in ("wheel", "solved", "vote", "speed", "wager", "final", "buzz") and super().bot_ready()
+        return self.stage not in ("wheel", "solved", "vote", "grand", "speed", "wager", "final", "buzz") and super().bot_ready()
 
     def bot_turn(self, p):
+        if self.stage == "spin" and self.wrote_it(p):
+            return self.next_player(risk=False)
         if self.stage == "letter":
             self.call_letter(p, self.pick_consonant(p))
         elif self.stage == "mystery":
@@ -1119,7 +1325,7 @@ class Lucky(Game):
         letters = [c for c in self.answer if c.isalpha()]
         shown = sum(1 for c in letters if c in self.called) / len(letters)
         # Like people, bots know lots of familiar phrases and spot one once enough shows.
-        known = [ph for ph in PUZZLES[self.category] if self.fits(ph)]
+        known = [ph for ph in PUZZLES.get(self.category, []) if self.fits(ph)]
         # #1668: a hard bot used to recognise a memorised phrase at 35% shown, every time; now it needs half the letters
         need, notice = {"easy": (0.6, 0.5), "normal": (0.45, 0.8), "hard": (0.5, 0.9)}[p.bot]
         if len(known) == 1 and shown >= need and random.random() < notice:

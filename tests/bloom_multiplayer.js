@@ -75,7 +75,9 @@ const check = (name, ok, detail = '') => { console.log(ok ? 'ok  ' : 'FAIL', nam
   await b.waitForTimeout(400);
   await b.evaluate(() => act('leave').catch(() => {}));
   check('when a player leaves, the one who stays wins', await until(a, () => S.phase === 'over', null, 15000), await a.evaluate(() => S.log.at(-1)?.text ?? ''));
-  await a.waitForTimeout(400);
+  check('players and watchers get the same awards and stats', await until(c, () => !!document.querySelector('#overScores .bm-stat')) &&
+    (await Promise.all([a, c].map((p) => p.evaluate(() => JSON.stringify(S.bloom.awards))))).every((awards, _, all) => awards === all[0]));
+  check('only the host can rematch', await a.isVisible('#rematchBtn') && !await c.isVisible('#rematchBtn'));
   await a.evaluate(() => act('lobby'));
   await until(a, () => S.phase === 'lobby');
   // (watched on the flat view, from before the start: a slow machine can spend the whole countdown building the 3D one)
@@ -84,6 +86,7 @@ const check = (name, ok, detail = '') => { console.log(ok ? 'ok  ' : 'FAIL', nam
   check('the next match starts on a clean planet', clean, await a.evaluate(() => window.__why || ''));
   check('and whoever was watching now plays in it', await until(c, () => S.bloom?.me === 1, null, 8000));
   check('the other screen has it too', await until(a, () => UI.bloom._test.adopted() === 1 && UI.bloom._test.ground().count.every((n) => n >= 19)));
+  check('new match clears awards and streaks', await c.evaluate(() => !S.bloom.awards && S.bloom.stats.every((row) => row[8] === 0)));
   check('in 3D again', await until(a, () => !!UI.bloom._test.gl() && document.querySelectorAll('.bm-canvas').length === 1));
   check('no errors in any console', !errors.length, errors.slice(0, 4).join(' | '));
   await browser.close();

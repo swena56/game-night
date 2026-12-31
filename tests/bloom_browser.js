@@ -11,6 +11,9 @@ const check = (name, ok, detail = '') => { console.log(ok ? 'ok  ' : 'FAIL', nam
   const cx = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, bypassCSP: true });
   const page = await cx.newPage(), errors = [];
   page.setDefaultTimeout(45000);
+  page.on('response', async (res) => {
+    if (res.status() >= 400) console.log('HTTP', res.status(), new URL(res.url()).pathname, (await res.text().catch(() => '')).slice(0, 120));
+  });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' || /bloom event/.test(m.text())) errors.push(m.text()); });
   await page.addInitScript(() => localStorage.setItem('unmask.prefs', JSON.stringify({ gfx: 'low', sound: true, tips: false })));
@@ -90,6 +93,47 @@ const check = (name, ok, detail = '') => { console.log(ok ? 'ok  ' : 'FAIL', nam
   check('a lost GPU context is rebuilt', await until(() => UI.bloom._test.gl() && UI.bloom._test.gl() !== window.__gl, null, 15000));
   await page.waitForTimeout(600);
   check('with one canvas on the stage', await page.evaluate(() => document.querySelectorAll('.bm-canvas').length) === 1);
+
+  // Freeze the real match and feed the renderer an exposed ribbon next to a rival.
+  await page.evaluate(() => act('pause'));
+  await until(() => S.paused);
+  await page.evaluate(() => {
+    const v = structuredClone(S), b = v.bloom, t = UI.bloom._test, { G } = t.ground();
+    const p = t.cam().p;
+    const nearest = G.pts.map((q, i) => [i, q.reduce((s, x, k) => s + x * p[k], 0)]).sort((a, b) => b[1] - a[1]).map(([i]) => i);
+    v.paused = false;
+    b.seq = t.seq() + 1; b.e = []; b.rush = true; b.l = 5;
+    b.rib = [[nearest[1], nearest[2], nearest[3]], []];
+    const land = Array(G.n).fill(0);
+    land[nearest[22]] = 1; land[nearest[23]] = land[nearest[24]] = 2;
+    b.land = land.join(''); b.c = [1, 2];
+    b.k.forEach((k, i) => {
+      k.splice(0, 3, ...G.pts[nearest[i]].map((x) => Math.round(x * 10000)));
+      k[6] = k[9] = 0;
+    });
+    window.__scene = v;
+    renderGame(v, true, true);
+  });
+  check('home and threatened tile are identified', await until(() => {
+    const t = UI.bloom._test, { homeTile, danger } = t.hints();
+    return t.ground().land[homeTile] === 1 && t.ground().ribbons[0].includes(danger?.tile);
+  }, null, 3000));
+  check('the last seconds show a one-tile deficit', await page.evaluate(() =>
+    document.querySelector('#bmClock').classList.contains('last') && document.querySelector('#bmGap').textContent.startsWith('1 tile behind')));
+  await page.evaluate(() => { window.__scene.bloom.k[0][9] = 30; renderGame(window.__scene, true, true); });
+  check('thorns hide the danger but keep the way home', await page.evaluate(() => {
+    const { homeTile, danger } = UI.bloom._test.hints();
+    return homeTile != null && !danger;
+  }));
+  const effects = await page.evaluate(() => {
+    const t = UI.bloom._test, b = window.__scene.bloom;
+    const tiles = [t.ground().land.indexOf(2), ...t.ground().ribbons[0]];
+    const delta = tiles.map((x, i) => x - (tiles[i - 1] || 0));
+    UI.bloom.fast({ ...b, c: [5, 1], e: [[t.seq() + 1, 'g', 0, tiles[1], 0, 1, delta, [3, true]]] });
+    return [document.querySelector('#bmPops').textContent, document.querySelector('#bmSay').textContent, t.hints().flowers];
+  });
+  check('third loop celebrates a personal best, stolen tiles and a flower wave',
+    effects[0].includes('+4 tiles · 1 stolen') && effects[1].includes('Personal best') && effects[1].includes('×3 combo') && effects[2] > 0, effects.join(' / '));
 
   await page.evaluate(() => act('leave'));
   check('leaving goes home cleanly', await until(() => !document.querySelector('#home').hidden && !document.querySelector('.bm-canvas')));

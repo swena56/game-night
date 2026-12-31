@@ -167,7 +167,7 @@ check("the author of a room puzzle can't lock it in", "wrote" in (err(g, o, {"ty
 # -- the flick
 spins = []
 for power in (None, 0, 0.25, 0.5, 1):
-    r, g, ps = game(seed=8)
+    r, g, ps = game(seed=8, mode="classic")
     out = []
     for _ in range(12):
         g.stage = "spin"
@@ -177,7 +177,7 @@ for power in (None, 0, 0.25, 0.5, 1):
 check("power never changes the wedge", all(s[0] == spins[0][0] for s in spins))
 check("a harder flick turns longer", spins[1][1] == 3.2 and spins[4][1] == 4.8 and spins[1][2] < spins[4][2], [s[1:] for s in spins])
 for bad in (-0.1, 1.01, float("nan"), float("inf"), "1", True, [], {}):
-    r, g, ps = game(seed=8)
+    r, g, ps = game(seed=8, mode="classic")
     check(f"power {bad!r} is refused", err(g, r.players[r.turn], {"type": "spin", "power": bad}) is not None and g.stage == "spin")
 
 # -- a game saved before all this

@@ -70,7 +70,8 @@ function renderOver() {
   const team = last?.teamWinnerIds;
   const draw = isDraw(last);
   const typingResult = S.gameId === 'keyclash' && S.keyclash?.mode === 'race' && last?.text;
-  $('#overText').textContent = team || draw || typingResult ? last.text : w ? (w.id === me.id ? '🏆 You win!' : `🏆 ${w.name} wins!`) : (S.log.at(-1)?.text ?? 'Game over');
+  const bloom = S.gameId === 'bloom' && S.bloom?.awards;
+  $('#overText').textContent = team || draw || typingResult || (bloom && last?.text) ? last.text : w ? (w.id === me.id ? '🏆 You win!' : `🏆 ${w.name} wins!`) : (S.log.at(-1)?.text ?? 'Game over');
   $('#overBanner').classList.toggle('won', w?.id === me.id || !!team?.includes(me.id));
   const scored = last?.players.filter((x) => x.score != null) ?? [];
   const mineRow = last?.players.find((x) => x.id === me.id);
@@ -86,6 +87,8 @@ function renderOver() {
     });
     box.append(tbl);
   }
+  if (bloom) box.append(UI.bloom.gardenResults());
+  if (S.gameId === "lucky" && S.lucky?.highlights) box.append(UI.lucky.gameResults(S.lucky));
   const daily = S.putt?.daily;
   if (daily) box.append(el('div', 'over-note', `Daily ${daily.date} UTC · ${daily.assisted ? 'Preview-assisted' : 'Competitive'}`));
   if (mineRow && typeof mineRow.score === 'number') {
