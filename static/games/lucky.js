@@ -35,6 +35,7 @@ UI.lucky = (() => {
   // how far along it is at time u (0…1): a push, then friction that lets go slowly. A flick needs no push.
   function curve(u, push) {
     if (u >= 1) return 1;
+    if (!(u > 0)) return 0;   // a frame's own time can be a little before the start: with no push that was 0 / 0, and the wheel vanished
     const slow = (1 - push) / (DRAG + 1), all = push / 2 + slow;
     if (u < push) { const x = u / push; return (push * (x ** 3 - x ** 4 / 2)) / all; }
     return (push / 2 + slow * (1 - ((1 - u) / (1 - push)) ** (DRAG + 1))) / all;

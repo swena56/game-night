@@ -195,6 +195,11 @@ const PARTS = {
     assert.equal(await L(p, () => LuckyMore.look().wheel), 'neon'); await p.click('[data-tab="sound"]'); await p.fill('.lk-vol input >> nth=0', '20'); assert.equal(await L(p, () => JSON.parse(localStorage.getItem('lk.mix')).music), 0.2);
     await p.click('.lk-switch >> nth=0'); assert.equal(await L(p, () => LuckyHost.opts.on), false); await p.click('.lk-switch >> nth=0');
     await p.click('[data-tab="trophies"]'); assert(await p.locator('.lk-badges div').count() >= 15); await p.keyboard.press('Escape'); assert(await L(p, () => document.querySelector('#lkSheet').hidden)); ok('the sheet: rules, looks, volumes, host, trophies');
+    // a flicked spin whose first frame is stamped before its start: the wheel has to stay a wheel
+    assert.deepEqual(await L(p, () => [UI.lucky._test.curve(-0.001, 0), UI.lucky._test.curve(0, 0), UI.lucky._test.curve(1, 0)]), [0, 0, 1]);
+    await x.cmd(SPIN); await see('lkSpin'); await L(p, () => { const raf = window.requestAnimationFrame; window.requestAnimationFrame = (f) => raf.call(window, (t) => f(t - 40)); window.__bad = 0; window.__n = 0;
+      const look = () => { window.__n++; const c = document.querySelector('#lkSvgWheel'); if (!Number.isFinite(UI.lucky._test.angle()) || /NaN/.test(c?.style.transform || '') || (c && !/rotate/.test(c.style.transform))) window.__bad++; if (window.__n < 90) raf.call(window, look); else window.requestAnimationFrame = raf; }; raf.call(window, look); });
+    await flick(p); await stage(p, 'wheel'); await p.waitForFunction(() => window.__n >= 90); assert.equal(await L(p, () => window.__bad), 0); ok('a flicked wheel never vanishes, even when a frame is late');
     // the keyboard on your own turn, and what a vacation looks like once it's won
     await x.cmd(SPIN); await see('lkBuy', 'lkSolveBtn'); await L(p, () => document.activeElement?.blur()); await p.keyboard.press('s'); await p.waitForFunction(() => UI.lucky._test.solving()?.open); await p.keyboard.press('Escape');
     await p.waitForFunction(() => !UI.lucky._test.solving()?.open); await p.keyboard.press('b'); await stage(p, 'vowel'); ok('S solves and B buys a vowel');
