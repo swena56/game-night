@@ -728,7 +728,7 @@ UI.lucky = (() => {
       : !on || typing || spinNow || own || canBuzz(L) || open || risk || pass || (kind && kind !== 'lock') ? null
       : (st === 'letter' || st === 'vowel') && mine ? [A.wordOf(w || { value: 'vowel', label: '' }), deal(L, w), w]
       : predict ? [L.pick.mine || '?', L.pick.mine ? `Your pick: +${L.pick.points} if ${who} calls it right. Tap to change.` : `Predict ${who}'s next letter: +${L.pick.points}`, 'pick']
-      : lockMine && st !== 'solved' ? ['lock', `Your answer is in: ${lockMine.guess}. +${num(lockMine.bonus)} if it's right.`, 'lock']
+      : lockMine && st !== 'solved' ? ['lock', `Your answer is in: ${lockMine.guess}. +${num(lockMine.bonus)} if it's right.${L.locks.rush ? ' The others hurry up now.' : ''}`, 'lock']
       : (st === 'letter' || st === 'mystery') && w ? [A.wordOf(w), deal(L, w), w] : st === 'rapid' && L.rate ? [num(L.rate), 'for each consonant. Vowels are free.', 'pick'] : null;
     show($('lkCard'), !!card);
     if (card) {

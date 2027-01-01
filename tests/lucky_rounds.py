@@ -296,6 +296,54 @@ check("…and stays on for the next game in this room", g.hurry() and r.lucky_fa
 g.act(ps[1], {"type": "fast", "on": False})
 check("…until somebody turns it off", not g.hurry())
 
+# -- ⏱ a computer player's run of letters goes quicker, and so does a puzzle everybody has locked in
+def wait(g, *a, **k):
+    random.seed(5)
+    g.bot_wait(*a, **k)
+    return g.room.bot_at - time.time()
+
+
+def spin_secs(g, p):
+    g.rng = random.Random(3)
+    g.stage = "spin"
+    g.do_spin(p, .5)
+    secs, g.stage = g.spin["secs"], "spin"
+    return secs
+
+
+r, g, ps = one_round("classic")
+bot = ps[2]
+bot.bot = "normal"
+g.begin(bot)
+slow, turning = wait(g, 1.1, 1.6), spin_secs(g, bot)
+g.stage, g.value = "letter", 500
+g.ideas, g.called = {}, set()
+while g.stage == "letter" and r.turn == bot.id and not g.run:   # its first right letter
+    hit = next(c for c in g.answer if c in L.CONSONANTS and c not in g.called)
+    was, L.bots.consonant = L.bots.consonant, lambda *a: hit
+    g.bot_turn(bot)
+    L.bots.consonant = was
+check("after a right letter a computer player gets on with it", g.run == 1 and .6 * slow < wait(g, 1.1, 1.6) < .75 * slow, f"{slow:.2f} s, then {wait(g, 1.1, 1.6):.2f} s")
+check("…and spins a shorter spin", abs(spin_secs(g, bot) - .8 * turning) < .02)
+check("…but still takes its moment before it solves", abs(wait(g, 1.1, 1.6, drama=True) - slow) < .05)
+check("…and never so fast that the letters can't turn over", wait(g, .8) >= .69)
+g.begin(bot)
+check("the next turn starts at the normal pace", g.run == 0 and abs(wait(g, 1.1, 1.6) - slow) < .05)
+guess = g.answer
+g.act(ps[0], {"type": "lock", "guess": guess})
+check("one locked answer doesn't hurry the table", not g.all_in() and abs(wait(g, 1.1, 1.6) - slow) < .05)
+r.bot_at = time.time() + 2
+g.act(ps[1], {"type": "lock", "guess": guess})
+left = r.bot_at - time.time()
+check("once everybody's answer is in, the computer players hurry", g.all_in() and wait(g, 1.1, 1.6) < .35 * slow and g.view(ps[0])["lucky"]["locks"]["rush"])
+check("…from that very moment", .4 < left < .7, f"{left:.2f} s left of 2")
+g.begin(ps[0])
+mine = spin_secs(g, ps[0])
+check("a person's own spin is never cut short", abs(mine - turning) < .02)
+g.stage = "spin"
+g.act(ps[0], {"type": "solve", "guess": guess})
+check("…and a solved puzzle is celebrated in full", g.stage == "solved" and not g.all_in() and g.reveal_secs() == L.REVEAL_SECS)
+
 
 # -- 🌟 the Bonus Round
 def to_bonus(seed=1, n=3, **settings):
