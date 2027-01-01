@@ -116,7 +116,8 @@ const LuckyMore = (() => {
     const N = L.nums || {}, ul = el('dl', 'lk-pays');
     for (const [a, b] of [['Solving', `your round bank, and at least ${num(L.solveMin)}`], N.mind && ['Mind reader: half the letters still hidden', `+${num(N.mind)}`], N.hot && ['On fire: three right letters in one turn', `+${num(N.hot)}`], N.pure && ['No vowel bought in the whole puzzle', `+${num(N.pure)}`],
       N.streak && ['Every puzzle after your first in a row', `+${num(N.streak)}`], L.pick?.points && ['Predicting the next right letter while you wait', `+${num(L.pick.points)}, up to ${num(L.pick.cap)}`], L.mode === 'show' && ['Locking in the answer while you wait', '+250 to +750'], L.buy && ['A vowel', `−${num(L.buy)} from your round bank`]].filter(Boolean)) ul.append(el('dt', '', a), el('dd', '', b));
-    box.append(ul, h('Keys'), el('p', 'lk-small', 'Letters call or fill in. Space spins and buzzes. On your turn B buys a vowel and S solves. Enter solves too, and sends the answer. Esc puts it away. Arrow keys move along the board.'));
+    box.append(ul, h('Solving'), el('p', 'lk-small', 'Tap a blank to start there. The gold tile is where your next letter goes. Tap a filled tile to change it. If you locked in a guess earlier, Solve lets you review it before you send it.'),
+      h('Keys'), el('p', 'lk-small', 'Space spins or buzzes. B buys a vowel and S opens Solve. Enter opens or submits your answer. Esc goes back. Move with the arrow keys, jump to the first or last blank with Home or End, and clear a tile with Delete.'));
   }
 
   // looks: what you wear at the table, and how the studio looks on this screen

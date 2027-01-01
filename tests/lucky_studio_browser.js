@@ -1,6 +1,6 @@
 // Lucky Letters in real browsers, against the real server with a wheel that stops where the test says.
 //   node tests/lucky_studio_browser.js            every part, two at a time (SHOTS=/dir saves pictures)
-//   node tests/lucky_studio_browser.js play       one part: play, show, sizes, ending, boost, robust, wager or classic
+//   node tests/lucky_studio_browser.js play       one part: play, show, sizes, ending, boost, robust, wager, edit, bonus or classic
 // play     two people, one with the 3D studio and one without WebGL: Toss-Up, a flick, letters, a vowel, a locked answer
 // show     every other stage of a show, the sheet (rules, looks, sound, trophies) and the report at the end
 // sizes    nothing is cut off, hidden or too small to press on fourteen screens in eight stages, and no key lies under another button
@@ -8,6 +8,8 @@
 // boost    a Boost wedge: your own is played to the end, and somebody else's says whose it is
 // robust   a reload while the wheel turns, a lost GPU context, double presses, low graphics, reduced motion, a watcher
 // wager    two private wagers, a winning pair, a play-along solve and the finished report
+// edit     tapping a blank, editing, live reveals and reviewing your own lock
+// bonus    the Bonus Round's letters: full slots, taking one out, a Wild, the keyboard, a reload and a clock that runs out
 // classic  the original format, with reduced motion
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -372,6 +374,95 @@ const PARTS = {
     await stage(q, 'letter'); assert.equal(await wedgeNow(q), 700); await tap(q, 'L'); await q.waitForFunction(() => S.lucky.called.includes('L')); assert.equal(await q.locator('.lk-tile.flip').count(), 0); ok('low graphics and reduced motion');
   },
 
+  async edit(x) {
+    const p = await x.page('Ann', { w: 390, h: 844, flat: true });
+    await x.start(p, { rounds: 2, lineup: 'classic', bonus: false, final: 'none' }, ['normal']);
+    const setup = SPIN + `g.answer, g.called = "MOUNTAIN VIEW", set("NT")
+g.category = "Place"
+r.turn = bots[0].id
+g.locks = {}
+hold()`;
+    await x.cmd(setup);
+    await p.waitForFunction(() => S.lucky.category === 'Place' && S.lucky.locks.can);
+    await L(p, () => LuckyHost.clearCard());
+    const tile = (k) => p.locator(`.lk-tile[data-k="${k}"]`);
+    await tile(9).click();
+    assert.equal(await p.textContent('#lkWho'), 'Lock it in');
+    assert.equal(await p.locator('.lk-tile.focus-word').count(), 4);
+    await tap(p, 'V'); await p.keyboard.press('i');
+    assert.equal(await p.textContent('#lkLeft'), '2 of 9 filled');
+    await p.keyboard.press('Home'); await p.keyboard.press('m');
+    await p.keyboard.press('End'); await p.keyboard.press('w');
+    await p.keyboard.press('End'); await p.keyboard.press('Delete');
+    assert.equal(await tile(12).textContent(), '');
+    assert.equal(await tile(0).textContent(), 'M');
+    await p.click('#lkInfo'); await p.keyboard.press('q');
+    assert.equal(await tile(12).textContent(), '', 'the sheet owns the keyboard');
+    await p.keyboard.press('Escape');
+    await shot(p, 'editing');
+    await x.cmd('g.called.add("V"); hold()');
+    await p.waitForFunction(() => S.lucky.called.includes('V'));
+    assert.equal(await p.textContent('#lkLeft'), '2 of 8 filled');
+    await x.cmd('r.turn = p[0].id; hold()');
+    await p.waitForSelector('#lkSolveBtn');
+    assert(await p.isHidden('#lkSubmit'), 'a lock draft cannot silently become a public solve');
+    await tile(1).click(); assert.equal(await tile(0).textContent(), 'M');
+    await p.keyboard.press('Escape');
+    ok('a tap starts at the selected blank, a reveal updates progress, a turn change keeps the draft private');
+
+    await x.cmd(setup + '\ng.lock(p[0], "MOUNTAIN VIEZ"); g.called.add("Z"); r.turn = p[0].id; hold()');
+    await p.reload(); await p.waitForSelector('#lkSolveBtn');
+    await p.click('#lkSolveBtn');
+    assert.equal(await p.textContent('#lkLeft'), '8 of 9 filled');
+    assert.equal(await tile(12).textContent(), '', 'a letter ruled out by the board stays blank');
+    await p.keyboard.press('w');
+    assert.equal(await p.textContent('#lkLeft'), 'Ready to send');
+    assert.equal(await p.locator('.lk-board.ready').count(), 1);
+    assert.equal(await L(p, () => S.lucky.locks.mine.guess), 'MOUNTAIN VIEZ');
+    await shot(p, 'review');
+    await p.click('#lkSubmit'); await stage(p, 'solved');
+    assert.equal(await L(p, () => S.lucky.last.by), 'Ann');
+    ok('after a reload your lock opens for review and editing without changing the original');
+    await x.cmd(setup);
+    await stage(p, 'spin');
+    await x.cmd('g.lock(p[0], g.answer); g.solve(bots[0], g.answer); hold()');
+    await p.waitForSelector('.lk-lock-awards .mine');
+    assert.match(await p.textContent('.lk-lock-awards .mine'), /Your lock\+\d+/);
+    await sleep(1800); await shot(p, 'paid-lock');
+    ok('your lock award is separate from the solver’s payout');
+  },
+
+  async bonus(x) {
+    const p = await x.page('Ann', { w: 390, h: 844, calm: true, flat: true }); await x.start(p, { rounds: 2, clock: 0, final: 'none' }, ['normal', 'easy']);
+    const slots = () => L(p, () => [...document.querySelectorAll('#lkPicks button')].map((b) => b.textContent || '_').join('')), say = () => p.textContent('#lkStatus');
+    const open = async (wild) => { await x.cmd(STAGES.bonus_pick.replace('"wild": True', `"wild": ${wild ? 'True' : 'False'}`) + '\ng.answer = "MOUNTAIN VIEW"'); await p.waitForFunction((n) => S.lucky.stage === 'bonus_pick' && !S.lucky.bonus.draft && document.querySelectorAll('#lkPicks button').length === n, wild ? 5 : 4); };
+    const kept = (t) => p.waitForFunction((t) => S.lucky.bonus.draft === t, t), nudged = () => p.textContent('#lkNudge');
+    const poke = (ch) => p.click(`.lk-key[data-ch="${ch}"]`, { force: true });   // (a key that is switched off still answers)
+
+    await open(false); assert.equal(await slots(), '____'); assert.equal(await say(), 'Choose 3 consonants and a vowel.');
+    for (const c of 'CDM') await tap(p, c);
+    assert.equal(await slots(), 'CDM_'); assert.equal(await say(), 'Choose a vowel.'); assert(await p.isDisabled('#lkChoose'));
+    await poke('G'); assert.equal(await slots(), 'CDM_', 'a fourth consonant takes nobody\'s place'); assert.match(await nudged(), /No room for another consonant/);
+    await tap(p, 'A'); await tap(p, 'O'); assert.equal(await slots(), 'CDMO', 'one vowel, so another simply replaces it'); assert.equal(await say(), 'Ready? Press Reveal.');
+    await p.click('#lkPicks button:nth-child(2)'); assert.equal(await slots(), 'C_MO', 'the others stay where they are'); await tap(p, 'G'); assert.equal(await slots(), 'CGMO');
+    await tap(p, 'C'); assert.equal(await slots(), '_GMO'); await tap(p, 'H'); assert.equal(await slots(), 'HGMO'); await shot(p, 'bonus-letters');
+    ok('full slots stay full, and a tap on a slot or its key takes that letter out');
+
+    await kept('MOGH'); await p.reload(); await p.waitForSelector('#lkPicks button.on'); assert.deepEqual([...await slots()].sort(), [...'GHMO']); assert(await p.isEnabled('#lkChoose'));
+    await p.click('#lkChoose'); await stage(p, 'bonus'); assert.equal(await L(p, () => S.lucky.board), 'MO_NT__N __E_'); ok('a reload keeps them');
+
+    await open(true); assert.equal(await say(), '3 consonants, a vowel, +1 for Wild');
+    await p.keyboard.type('cdgau'); assert.equal(await slots(), 'CDGAU'); await poke('H'); await poke('I'); assert.equal(await slots(), 'CDGAU');
+    await p.click('#lkPicks button:nth-child(4)'); assert.equal(await slots(), 'CDGU_', 'the Wild\'s slot is the one that opens'); await p.keyboard.press('h'); assert.equal(await slots(), 'CDGUH');
+    await p.keyboard.press('Backspace'); assert.equal(await slots(), 'CDGU_'); await p.click('#lkBack'); assert.equal(await slots(), 'CDG__');
+    await p.keyboard.press('Enter'); assert.match(await nudged(), /^A vowel, \+1 for Wild$/); assert.equal(await L(p, () => S.lucky.stage), 'bonus_pick');
+    await tap(p, 'I'); await tap(p, 'W'); await p.keyboard.press('Enter'); await stage(p, 'bonus'); assert.equal(await L(p, () => S.lucky.board), '___NT_IN _IEW'); ok('a Wild, and the keyboard: Backspace takes the last one out, Enter reveals');
+
+    await open(false); await tap(p, 'V'); await tap(p, 'U'); await kept('VU'); await x.cmd('r.deadline = time.time()'); await stage(p, 'bonus');
+    assert.deepEqual(await L(p, () => [...S.lucky.bonus.picks]), ['V', 'H', 'D', 'U']); ok('time up: your letters are played, and common ones fill the rest');
+    await x.cmd('hold()'); await p.waitForFunction(() => UI.lucky._test.solving()?.open); await fillIn(p, 'MOUNTAIN VIEW', true); await p.keyboard.press('Enter'); await p.waitForFunction(() => S.phase === 'over' && S.lucky.bonus.won);
+  },
+
   async wager(x) {
     const host = await x.page('Ann', { calm: true, flat: true }), guest = await x.page('Bo', { calm: true, flat: true, host: false });
     await guest.fill('#code', await L(host, () => S.code)); await guest.click('#joinBtn'); await host.waitForFunction(() => S?.players.length === 2);
@@ -392,10 +483,13 @@ hold()`);
     await guest.fill(slider, '300'); await guest.click(lock);
     await host.waitForFunction(() => S.lucky.final.wagered.length === 3);
     assert.equal(await host.inputValue(slider), '2030');
+    await guest.waitForFunction(() => document.querySelector('.lk-pod.me .lk-state').textContent === 'Wager in');
     await host.click(lock); await stage(host, 'final'); await stage(guest, 'final');
+    assert.equal(await guest.textContent('.lk-pod.me .lk-state'), '');
     await x.cmd('g.final_guess = {bots[0].id: g.answer, bots[1].id: "HIDE AND SEEP"}; hold()');
     await fillIn(host, 'HIDE AND SEEK', true); await host.click('#lkSubmit');
     await guest.waitForFunction(() => S.lucky.final.guessed.length === 3);
+    await host.waitForFunction(() => document.querySelector('.lk-pod.me .lk-state').textContent === 'Answer in');
     assert(!(await L(guest, () => JSON.stringify(S))).includes('HIDE AND SEEK'));
     await fillIn(guest, 'HIDE AND SEEP', true); await guest.click('#lkSubmit'); await stage(host, 'results');
     await x.cmd('hold()');

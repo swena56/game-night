@@ -466,6 +466,26 @@ for hit in (True, False):
     check(f"Wild {'seen' if hit else 'not seen'}: {'one more letter' if hit else 'the usual four'}", tuple(need) == (3, 1, int(hit)) and (err(g, p, type="choose", letters="ZQXA") is None) is not hit)
     if hit:
         check("…of either kind, but never five consonants or three vowels", all(err(g, p, type="choose", letters=bad) for bad in ("ZQXJK", "ZQAOU", "ZQXAA")) and err(g, p, type="choose", letters="ZQXAO") is None and g.stage == "bonus")
+# the letters tapped so far are kept: for a reload, and for when the clock runs out before Reveal
+for wild, tapped, played in ((False, "", "DHCA"), (False, "ZU", "ZDHU"), (False, "ZQXO", "ZQXO"), (True, "ZUO", "ZDHUO"), (True, "ZQXJ", "ZQXJA"),
+                             (True, "H", "HDCMA"), (True, "AIZ", "ZDHAI")):
+    r, g, ps = game(3, lineup="classic", final="none", rounds=1)
+    p = on(g)
+    other = next(q for q in ps if q is not p)
+    g.total = {q.id: 9000 if q is p else 0 for q in ps}
+    if wild:
+        g.wilds.add(p.id)
+    g.end_show()
+    g.open_bonus()
+    g.do_spin(p)
+    g.resolve_spin()
+    bad = [x for x in ("ZZ", "RZ", "Z!", "ZQXJK", "AIO", "ZQXJA" if not wild else "ZQXJAO") if err(g, p, type="draft", letters=x) is None]
+    check(f"draft {tapped or 'nothing'}: only letters that fit", not bad and err(g, other, type="draft", letters="Z") is not None, bad)
+    check("…kept for its owner alone", err(g, p, type="draft", letters=tapped.lower()) is None and g.stage == "bonus_pick"
+          and g.view(p)["lucky"]["bonus"]["draft"] == tapped and all(g.view(q)["lucky"]["bonus"]["draft"] == "" for q in (other, server.REPLAY_VIEWER)))
+    g.on_timeout()
+    check("…and played when time is up", sorted(g.bonus["picks"]) == sorted(played) and g.stage in ("bonus", "over") or r.phase == "over", (g.bonus["picks"], played))
+    check("…then it's closed", err(g, p, type="draft", letters="Z") is not None)
 r, g, ps = game(3, lineup="classic")
 check("nobody starts with a Wild", g.view(ps[0])["lucky"]["wilds"] == [])
 for who in ("easy", None):   # a computer player, and somebody who fell asleep

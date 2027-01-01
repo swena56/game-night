@@ -67,6 +67,14 @@ Every wheel has two Bankrupts. Guesses get 30 seconds everywhere: a letter (the 
 - **The host** stands over the contestants and makes room when one of them speaks. On a phone, while the wheel is a screen (Toss-Up,
   vote, finales), he stands at the top, never in front of the number. The app's own messages show at the top too, off the buttons.
 - **Your own spin:** while it turns, the row says what rides on it. While you solve, the answer button counts the letters to go.
+- **Solving** starts wherever you tap a blank. The gold tile marks the cursor and the meter shows how many blanks you have filled.
+  A reveal updates the blanks and clears any draft letters the board rules out. A change of turn closes the editor and keeps
+  your draft private. Open Solve to review a previous lock. Editing it leaves the original lock intact.
+- **Bonus Round letters** each keep their slot. Tap a slot or its key to take one out, or Backspace for the last one. A full row takes no
+  more until one comes out; a single vowel is simply replaced. The server keeps the draft private, for a reload. When the clock runs
+  out it plays the letters you had, with common ones for the rest.
+- **Payouts** land on the figure that changed. Gold goes into the round bank and mint goes to the total.
+  The round card lists correct locks separately from the solver's winnings.
 - **Money:** the lit figure on a podium is this round's bank, which only the solver keeps. "Total" is safe.
 - **Final Wager** replaces the Grand Finale. Only the category is visible while you bet. Other players can see when you lock in, but your bet and answer stay private until the reveal. A correct guess for zero still counts as a solve.
 - **Teams** pool their scores. The highest scorer on the winning team plays the Bonus Round. The end card crowns both partners and shows each player's contribution to the team total.
@@ -78,7 +86,7 @@ Every wheel has two Bankrupts. Guesses get 30 seconds everywhere: a letter (the 
 - **The ending:** the winner has the stage until Lou has said goodbye (`ending()` and `crown()`), then the app's end card comes, in the
   show's colours. A tap, Enter or Space goes straight to the card; Faster or the quick pace makes it about two seconds, and with
   reduced motion the card is there at once. New looks are a row to try on.
-- **Input:** touch, mouse and keyboard. Space spins or buzzes, letters call, Enter solves, Esc closes.
+- **Input:** touch, mouse and keyboard. Space spins or buzzes, letters call, Enter solves, Esc closes. Home and End jump to the first and last blanks. Delete clears a tile.
 - **Sizes:** `tests/lucky_studio_browser.js sizes` checks eight stages on 14 screens, from 320×568 to 1920×1080.
 
 ## Looks, sound and pace
@@ -104,7 +112,7 @@ Every wheel has two Bankrupts. Guesses get 30 seconds everywhere: a letter (the 
 | --- | --- |
 | `python3 tests/lucky_{show,studio,quality,rounds,bots,puzzles,ideas,more_fun,consonants,archive}.py` | Rules, scoring, privacy, bots, phrases. Bots takes about 30 seconds, the others a few. |
 | `python3 tests/lucky_balance.py` | 300 whole shows between equal bots: length, pay, luck of the start, comebacks. |
-| `node tests/lucky_studio_browser.js` | Chromium runs eight parts, two at a time. Run one by appending `play`, `show`, `sizes`, `ending`, `boost`, `robust`, `wager` or `classic`. `SHOTS=/dir` saves pictures. |
+| `node tests/lucky_studio_browser.js` | Chromium runs nine parts, two at a time. Run one by appending `play`, `show`, `sizes`, `ending`, `boost`, `robust`, `wager`, `edit` or `classic`. `SHOTS=/dir` saves pictures. |
 | `BASE=… node tests/ui.js lucky` | The app's own play-through on a simulated phone. |
 
 ## Not proven
