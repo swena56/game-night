@@ -41,12 +41,13 @@ UI.rapids = (() => {
     const stage = $('rpStage');
     Kit.fit(stage);  // landscape: the stage takes the window's height
     stage.addEventListener('pointerdown', (e) => {
-      drag = { x: e.clientX, y: e.clientY, at: performance.now(), moved: false };
+      if (drag) return;               // a second finger doesn't take over (or end) the first one's steering
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), moved: false };
       try { stage.setPointerCapture(e.pointerId); } catch {}
       showStick(e.clientX, e.clientY, 0);
     });
     stage.addEventListener('pointermove', (e) => {
-      if (!drag) return;
+      if (!drag || drag.id !== e.pointerId) return;
       let dx = e.clientX - drag.x;
       drag.lx = e.clientX; drag.ly = e.clientY;
       if (Math.abs(dx) > 5 || Math.abs(e.clientY - drag.y) > 5) drag.moved = true;
@@ -54,8 +55,8 @@ UI.rapids = (() => {
       showStick(drag.x, drag.y, dx);
       setSteer(dx / STICK_PX);
     });
-    const up = () => {
-      if (!drag) return;
+    const up = (e) => {
+      if (!drag || (e && drag.id !== e.pointerId)) return;
       // (#1164) a quick, still tap paddles (and only if that's switched on): a micro-steer never burns a charge
       if (tapPaddle && !drag.moved && performance.now() - drag.at < 220 && Math.hypot(drag.lx - drag.x, drag.ly - drag.y) <= 5) paddle();
       drag = null; $('rpStick').hidden = true;
@@ -382,6 +383,8 @@ UI.rapids = (() => {
       if (on & 8) suck(b[1]); if (on & 16) warm(); if (on & 32) draftCue(b[1]);
       lastFlags = f; }
     if (d.st !== 'race' && braced) { braced = false; holdAt = 0; }
+    if (was === 'race' && d.st !== 'race' && drag) { drag = null; steer = 0; if ($('rpStick')) $('rpStick').hidden = true; }
+    if (was === 'countdown' && d.st === 'race') goUntil = performance.now() + 700;
   }
 
   function showFlash(text, ms = 1400) { flash = { text, until: performance.now() + ms }; }
@@ -480,7 +483,7 @@ UI.rapids = (() => {
     return [b[0] + b[2] * t, b[1] + b[3] * t];
   }
 
-  let sinkWarned = false;
+  let sinkWarned = false, goUntil = 0;
   function loop(now) {
     raf = requestAnimationFrame(loop);
     if ((S?.paused || document.hidden) && bedOn) river(0);
@@ -490,13 +493,14 @@ UI.rapids = (() => {
     const cd = snap.st === 'countdown' ? snap.go - el : 0;
     let text = '';
     if (S.phase === 'playing' && snap.st === 'countdown') text = cd > 0 ? String(Math.ceil(cd)) : 'GO!';
+    if (S.phase === 'playing' && snap.st === 'race' && now < goUntil) text = 'GO!';
     const c = S.phase === 'playing' && snap.st === 'countdown' ? Math.ceil(cd) : 0;
     if (c !== lastCd) { if (c > 0 && c <= 3) ctx.sfx?.('tick'); lastCd = c; }
     $('rpBanner').hidden = !text; $('rpBanner').textContent = text;
     const mine = v.me != null ? snap.b[v.me] : null;
     let small = flash && now < flash.until ? flash.text : '';
     if (!small && mine && snap.st === 'race' && mine[5] > 0) small = `🧻 Refolding ${Math.max(0, mine[5] - el).toFixed(1)}`;
-    if (!small && snap.st === 'race' && snap.gr >= 0 && mine && !mine[9]) small = `⏳ ${Math.ceil(Math.max(0, snap.gr - el))} s to finish`;
+    const grace = snap.st === 'race' && snap.gr >= 0 && mine && !mine[9] ? ` · ⏳ ${Math.ceil(Math.max(0, snap.gr - el))} s to finish` : '';   // beside the clock, so no callout hides it
     if (mine && snap.st === 'race' && !mine[5] && !mine[9]) {
       if (mine[4] >= 85) {   // #2177.16 nearly sunk
         if (!small) small = '⚠️ About to sink! Find ☀️ sun or a dry fold';
@@ -511,7 +515,7 @@ UI.rapids = (() => {
     $('rpFlash').hidden = !small; $('rpFlash').textContent = small;
     const rt = snap.st === 'race' ? snap.rt + el : snap.st === 'countdown' ? 0 : snap.rt;
     drawRiverMap(now, rt);
-    $('rpClock').textContent = `${v.races > 1 ? `Race ${snap.race}/${v.races} · ` : ''}⏱ ${clock(rt)}`;
+    $('rpClock').textContent = `${v.races > 1 ? `Race ${snap.race}/${v.races} · ` : ''}⏱ ${clock(rt)}${grace}`;
     const ranked = order();
     $('rpPlace').textContent = mine ? `${ord(mine[9] || ranked.indexOf(v.me) + 1)} / ${ranked.length}` : '👀 Watching';
     // the sog meter

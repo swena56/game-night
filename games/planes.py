@@ -275,10 +275,6 @@ class Planes(Game):
         if goal == "far":
             ang = rng.uniform(-0.9, 0.9) if rng.random() < 0.6 else ang      # more often a tail wind for the long throw
         self.wind = (round(sp * math.cos(ang), 2), round(sp * math.sin(ang), 2))
-        # one or two grills, somewhere down the park
-        self.vents = []
-        for _ in range(rng.choice((1, 2)) if goal != "air" else 2):
-            self.vents.append((round(rng.uniform(8, 26), 2), round(rng.uniform(-6, 6), 2), round(rng.uniform(2.2, 3.6), 2)))
         t = {}
         if goal == "hoop":
             t["hoop"] = (round(rng.uniform(9, 16), 2), round(rng.uniform(1.4, 2.6), 2), round(rng.uniform(-3, 3), 2))
@@ -292,6 +288,16 @@ class Planes(Game):
                 rings.append((gx + rng.uniform(-0.6, 0.6), round(2.4 - 0.45 * k + rng.uniform(-0.3, 0.3), 2), round(z, 2)))
             t["rings"] = [tuple(round(v, 2) for v in q) for q in rings]
         self.targets = t
+        # one or two grills, somewhere down the park: their warm air never touches a gate or the blanket, nor each other's
+        keep = [(q[0], q[-1], r) for q, r in [(t[k], rad) for k, rad in (("hoop", HOOP_R), ("blanket", BLANKET[1])) if k in t]
+                + [(q, RING_R) for q in t.get("rings", ())]]
+        self.vents = []
+        for _ in range(rng.choice((1, 2)) if goal != "air" else 2):
+            for _ in range(40):
+                x, z = rng.uniform(8, 26), rng.uniform(-6, 6)
+                if all(math.hypot(x - a, z - b) > VENT_R + rad for a, b, rad in keep) and all(math.hypot(x - v[0], z - v[1]) > VENT_R * 1.5 for v in self.vents):
+                    self.vents.append((round(x, 2), round(z, 2), round(rng.uniform(2.2, 3.6), 2)))
+                    break
         # 🌬 #2180.19 a breeze some time into the round, forecast a few seconds before it blows
         if self.wind_set[1] > 0:
             ang2 = rng.uniform(-math.pi, math.pi)
@@ -459,6 +465,13 @@ class Planes(Game):
             self.stage = "play"
             r.deadline = self.t0 + CLOCK
             return
+        if self.stage == "play":
+            # a plane thrown just before the whistle still gets to land
+            flying = max((o.g.busy_until for o in self.present()), default=0)
+            if flying > time.time():
+                self.stage = "settle"
+                r.deadline = flying + SETTLE_PAD
+                return
         if self.stage in ("play", "settle"):
             return self.end_round()
         return self.after_round()
@@ -474,7 +487,7 @@ class Planes(Game):
             return r.finish(None, "Everyone left.")
         if self.stage == "play" and all(o.g.left <= 0 for o in self.present()):
             self.stage = "settle"
-            r.deadline = time.time() + SETTLE_PAD
+            r.deadline = max([time.time()] + [o.g.busy_until for o in self.present()]) + SETTLE_PAD
 
     # -- bots: try a handful of throws per fold in their head (the wind they can see, no gusts) and throw the best
     # with a hand as steady as theirs
@@ -498,7 +511,8 @@ class Planes(Game):
                     ya, lo, hi = aims[k % len(aims)]
                     cands.append((fold, rng.uniform(lo, hi), max(-YAW, min(YAW, ya + rng.gauss(0, 2.5))), rng.uniform(0.3, 1.0)))
                 else:
-                    cands.append((fold, rng.uniform(-2, 35), rng.uniform(-20, 20), rng.uniform(0.3, 1.0)))
+                    low = 3 if self.goal in ("far", "air") and level != "easy" else -2   # no nose dives when distance or time counts
+                    cands.append((fold, rng.uniform(low, 35), rng.uniform(-20, 20), rng.uniform(0.3, 1.0)))
         best, best_v = None, -math.inf
         for c in cands:
             v = self.judge(c, wind)

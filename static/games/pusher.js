@@ -230,6 +230,7 @@ UI.pusher = (() => {
           shown[f.own] = (shown[f.own] || 0) + (f.k === 1 ? 3 : 1);
           trayPile[f.own] = (trayPile[f.own] || 0) + 1;
           SN.tray(f.k === 1, pan, f.own === me() ? 1 : 0.55);
+          if (f.own === me()) ctx.buzz?.(f.k === 1 ? 30 : 12);
           if (f.k === 1) popText(`⭐ +3 ${f.own === me() ? 'for you!' : nameOf(f.own)}`);
         } else SN.gutter(pan);
       }
@@ -247,7 +248,7 @@ UI.pusher = (() => {
     if (t >= anim.dur + 0.5) {
       const g2 = anim.gain || [];
       if (g2[me()] >= 5) { ctx.sfx?.('win'); popText(`🎰 +${g2[me()]}!`); }
-      snap(anim.end.coins); shown = anim.end.points; anim = null; idle = { phase: 0.5, at: now };
+      snap(anim.end.coins); shown = anim.end.points; idle = { phase: 0.5, at: now, strength: anim.strength }; anim = null;
       renderSide();
     }
   }
@@ -596,7 +597,9 @@ UI.pusher = (() => {
     function draw(now, dt) {
       place(dt);
       const ph = shelfPhase(now), gp = g0.gapY;
-      shelf.position.z = faceAt(ph, anim?.strength ?? 1);
+      // after a shallow or deep drop the shelf eases back to its usual stroke
+      const ease = Math.min(1, (now - idle.at) / 2400), restS = (idle.strength ?? 1) + (1 - (idle.strength ?? 1)) * ease;
+      shelf.position.z = faceAt(ph, anim?.strength ?? restS);
       nk[0] = nk[1] = nk[2] = 0;
       for (const [id, c] of disp) {
         const th = c.k === 2 ? 1.5 : 1;

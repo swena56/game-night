@@ -82,7 +82,9 @@ UI.planes = (() => {
     stage.addEventListener('pointermove', (e) => {
       if (!swipe || e.pointerId !== swipe.id) return;
       const r = stage.getBoundingClientRect(), dx = e.clientX - swipe.x, dy = swipe.y - e.clientY;
-      yaw = clamp(30 * dx / Math.max(80, r.width * 0.4), -30, 30);      // looking down the park, +z is to your right
+      // a straight flick keeps the heading set with ◀ ▶; past a few pixels sideways, the swipe aims (+z is to your right)
+      if (Math.abs(dx) > 12) swipe.aims = true;
+      if (swipe.aims) yaw = clamp(30 * dx / Math.max(80, r.width * 0.4), -30, 30);
       power = clamp(dy / Math.max(120, r.height * 0.6), 0, 1);
       swipe.moved = Math.max(swipe.moved || 0, dy);
       swipe.hist.push([e.timeStamp, e.clientY]); if (swipe.hist.length > 12) swipe.hist.shift();
@@ -93,8 +95,11 @@ UI.planes = (() => {
       const ok = (swipe.moved || 0) > 24;
       if (!ok) { yaw = swipe.a; power = swipe.p; }
       else power = Math.max(power, flick(swipe.hist, e));
+      const weak = ok && power < 0.12;   // a nudge, not a throw: it would only waste a plane at your feet
+      if (weak) power = swipe.p;
       swipe = null; controls(); gauge();
-      if (ok) fire();
+      if (weak) ctx.toast?.('Swipe a bit further to throw.');
+      else if (ok) fire();
     });
     stage.addEventListener('pointercancel', () => { if (swipe) { yaw = swipe.a; power = swipe.p; } swipe = null; gauge(); });
     keyFn = (e) => {
@@ -195,7 +200,9 @@ UI.planes = (() => {
     const now = performance.now();
     if (V !== lastV) {
       lastV = V;
-      goAt = V.stage === 'count' ? now + V.startIn * 1000 : 0;
+      if (V.stage === 'count') goAt = now + V.startIn * 1000;
+      else if (V.stage === 'play' && goAt > now) goAt = now;      // the whistle: "GO!" still gets its moment
+      else if (V.stage === 'between') goAt = 0;
       endAt = V.stage === 'play' || V.stage === 'settle' ? now + V.timeLeft * 1000 : 0;
       if (V.busyIn) busyAt = Math.max(busyAt, now + V.busyIn * 1000 - 300);
       if (V.stage === 'play' || V.stage === 'settle') roundAt = now - (V.elapsed || 0) * 1000;
@@ -204,7 +211,12 @@ UI.planes = (() => {
     if (key !== roundKey) {
       // a new round: what's already happened isn't replayed
       roundKey = key; anims = [];
-      seen = new Set(V.seats.flatMap((pid) => (V.fliers[pid]?.shots || []).map((sh) => sh.id)));
+      seen = new Set();
+      for (const pid of V.seats) for (const sh of V.fliers[pid]?.shots || []) {
+        seen.add(sh.id);
+        const ago = (V.elapsed || 0) - sh.at;          // joined or reloaded while it was in the air: pick up its flight
+        if (V.elapsed && ago < sh.t) anims.push({ shot: sh, pid, t0: now - Math.max(0, ago) * 1000, done: false, gates: new Set() });
+      }
       yaw = 0; clip = false;
     }
     let stagger = 0;
@@ -325,9 +337,10 @@ UI.planes = (() => {
     if ($('plHint').textContent !== t) $('plHint').textContent = t;
   }
 
+  const bullseye = (sh) => (V.goal === 'blanket' || V.goal === 'drift') && sh.off != null && sh.off <= V.geo.blanket[0];
   function pop(sh) {
     const el = $('plPop'); if (!el) return;
-    const big = (V.goal === 'hoop' && sh.hoop) || (V.goal === 'blanket' && sh.pts === 50) || (V.goal === 'rings' && sh.pts >= 80);
+    const big = (V.goal === 'hoop' && sh.hoop) || bullseye(sh) || (V.goal === 'rings' && sh.pts >= 80);
     el.textContent = `${big ? '🎉 ' : ''}${what(sh)}${sh.pts && V.goal !== 'hoop' && V.goal !== 'blanket' && V.goal !== 'rings' ? ` · ${sh.pts} pts` : ''}`;
     el.style.color = big ? '#ffd23f' : sh.pts ? '#fff' : '#ffb0b0';
     el.hidden = false; el.classList.remove('pl-pop-in'); void el.offsetWidth; el.classList.add('pl-pop-in');
@@ -390,7 +403,7 @@ UI.planes = (() => {
     if (me) {
       ctx.buzz?.(sh.pts >= 50 ? [30, 30, 50] : 12);
       pop(sh);
-      if ((V.goal === 'hoop' && sh.hoop) || (V.goal === 'blanket' && sh.pts >= 50) || (V.goal === 'rings' && sh.pts >= 80)) SND.cheer();
+      if ((V.goal === 'hoop' && sh.hoop) || bullseye(sh) || (V.goal === 'rings' && sh.pts >= 80)) SND.cheer();
     }
     (gl || flat)?.impact?.(sh, colorOf(a.pid), me);
   }
@@ -640,6 +653,7 @@ UI.planes = (() => {
     }
     const paperMat = (col) => new T.MeshStandardMaterial({ color: new T.Color(col).lerp(new T.Color(0xffffff), 0.2), roughness: 0.85, side: T.DoubleSide, emissive: new T.Color(col), emissiveIntensity: 0.18, vertexColors: true });
     const planes = new Map();       // shot id -> { mesh, trail, line }
+    const shadowGeo = new T.CircleGeometry(0.35, 12);
     function planeFor(sh, col) {
       let p = planes.get(sh.id);
       if (p) return p;
@@ -647,7 +661,7 @@ UI.planes = (() => {
       const pts = sh.path.map((q) => new T.Vector3(q[1], q[2], q[3]));
       const lg = new T.BufferGeometry().setFromPoints(pts);
       const line = new T.Line(lg, new T.LineBasicMaterial({ color: col, transparent: true, opacity: 0.85 }));
-      const shadow = new T.Mesh(new T.CircleGeometry(0.35, 12), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false })); shadow.rotation.x = -Math.PI / 2;
+      const shadow = new T.Mesh(shadowGeo, new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false })); shadow.rotation.x = -Math.PI / 2;
       scene3.add(mesh, line, shadow);
       p = { mesh, line, shadow, n: pts.length };
       planes.set(sh.id, p);
@@ -758,7 +772,13 @@ UI.planes = (() => {
         // the stunt rolls a little as it banks; everyone wobbles in the air
         p.mesh.rotateX((f.shot.fold === 'stunt' ? -0.5 : 0) + Math.sin(now / 120 + f.shot.id) * 0.08);
         let k = 1; while (k < f.shot.path.length && f.shot.path[k][0] <= f.tp) k++;
-        p.line.geometry.setDrawRange(0, k); p.line.visible = true; p.line.material.opacity = f.me ? 0.95 : 0.6;
+        // the trail runs right up to the plane: its last point rides along, and goes back where it was once passed
+        const lp = p.line.geometry.attributes.position;
+        if (p.tip != null && p.tip !== k) { const q = f.shot.path[p.tip]; lp.setXYZ(p.tip, q[1], q[2], q[3]); }
+        p.tip = k < p.n ? k : null;
+        if (p.tip != null) lp.setXYZ(k, x, y, z);
+        lp.needsUpdate = true;
+        p.line.geometry.setDrawRange(0, Math.min(p.n, k + 1)); p.line.visible = true; p.line.material.opacity = f.me ? 0.95 : 0.6;
         p.shadow.visible = true; p.shadow.position.set(x, 0.03, z); p.shadow.scale.setScalar(1 + y * 0.12); p.shadow.material.opacity = Math.max(0.06, 0.3 - y * 0.02);
       }
       for (const f of sc.landed) {
@@ -766,6 +786,7 @@ UI.planes = (() => {
         const path = f.shot.path, a = path[Math.max(0, path.length - 2)], b = path[path.length - 1];
         pose(p.mesh, b[1], 0.04, b[3], b[1] - a[1], 0, b[3] - a[3]);
         p.mesh.rotateX(0.25);
+        if (p.tip != null) { const q = path[p.tip]; p.line.geometry.attributes.position.setXYZ(p.tip, q[1], q[2], q[3]); p.line.geometry.attributes.position.needsUpdate = true; p.tip = null; }
         p.line.geometry.setDrawRange(0, p.n); p.line.visible = !low; p.line.material.opacity = 0.25;
         p.shadow.visible = false;
       }
@@ -779,7 +800,7 @@ UI.planes = (() => {
         marked.add(f.pid);
       }
       for (const [pid, m] of markers) if (!marked.has(pid)) m.visible = false;
-      for (const [id, p] of planes) if (!live.has(id)) { scene3.remove(p.mesh, p.line, p.shadow); p.line.geometry.dispose(); p.line.material.dispose(); p.mesh.material.dispose(); p.shadow.geometry.dispose(); p.shadow.material.dispose(); planes.delete(id); }
+      for (const [id, p] of planes) if (!live.has(id)) { scene3.remove(p.mesh, p.line, p.shadow); p.line.geometry.dispose(); p.line.material.dispose(); p.mesh.material.dispose(); p.shadow.material.dispose(); planes.delete(id); }
       // the aim guide and a plane in your hand
       const pv = sc.preview;
       dots.forEach((d, k) => { d.visible = !!pv && k < pv.length; if (d.visible) d.position.set(...pv[k]); });
@@ -807,9 +828,11 @@ UI.planes = (() => {
       if (view !== 'stand') mineFly = null;
       let want, look;
       if (mineFly) {
-        const [x, y, z, dx, , dz] = at(mineFly.shot.path, mineFly.tp), h = Math.hypot(dx, dz) || 1;
-        want = new T.Vector3(x - (dx / h) * 6, Math.max(1.5, y + 2.2), z - (dz / h) * 6);
-        look = new T.Vector3(x + (dx / h) * 4, y * 0.7, z + (dz / h) * 4);
+        const [x, y, z, dx, dy, dz] = at(mineFly.shot.path, mineFly.tp), flat3 = Math.hypot(dx, dz);
+        // straight up or down in a loop there is no heading: keep the last one, so the camera doesn't whip round
+        if (flat3 > 0.25 * Math.hypot(dx, dy, dz) || cam.hId !== mineFly.shot.id) { cam.hx = dx / (flat3 || 1); cam.hz = dz / (flat3 || 1); cam.hId = mineFly.shot.id; }
+        want = new T.Vector3(x - cam.hx * 6, Math.max(1.5, y + 2.2), z - cam.hz * 6);
+        look = new T.Vector3(x + cam.hx * 4, y * 0.7, z + cam.hz * 4);
         cam.hold = now + 1300; cam.last = [want.clone(), look.clone()];
       } else if (cam.last && now < cam.hold) { [want, look] = cam.last; }
       else {

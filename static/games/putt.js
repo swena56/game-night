@@ -686,7 +686,15 @@ UI.putt = (() => {
       el.textContent = text;
     }
   }
+  // what the ball ran into, heard in the 3D and the flat view alike
+  function hitSound(kind, speed = 0) {
+    if (kind === 'splash') splashSound();
+    else if (kind === 'land') knock(160, Math.min(0.12, 0.03 + speed * 0.03));
+    else if (kind === 'bumper') boing(Math.min(0.2, 0.05 + speed * 0.04));
+    else knock(kind === 'post' ? 760 : kind === 'rock' ? 240 : kind === 'mill' ? 420 : 330, Math.min(0.14, 0.02 + speed * 0.03));
+  }
   function resetReplay() {
+    lastAnnounced = '';
     anim = null;
     queue = [];
     primed = false;
@@ -1004,6 +1012,7 @@ UI.putt = (() => {
       if (d.played != null) {
         parts.push(`${d.played} played`);
         if (d.water) parts.push(`+${d.water} water`);
+        if (d.late) parts.push(`+${d.late} out of time`);
         if (d.adjustment) parts.push(`${d.adjustment > 0 ? '+' : ''}${d.adjustment} ${d.status}`);
       }
       if (d.discount) parts.push('−1 Long Shot');
@@ -1018,6 +1027,7 @@ UI.putt = (() => {
   const COURSE_LABELS = {
     classic: 'Classic', mixed: 'Surprise each hole', water: 'Water hazards',
     obstacles: 'Obstacle alley', hills: 'Hills and bowls', practice: 'Practice hole',
+    open_meadow: 'Open meadow', dogleg_links: 'Dogleg links', gauntlet_peaks: 'Gauntlet peaks', daily: 'Daily course',
   };
 
   function playerBaselineHoles(p, i) {
@@ -1330,7 +1340,7 @@ UI.putt = (() => {
       if (!replayPaused) anim.frame += dt * 30 * replaySpeed;
       const f = anim.frame;
       // (advance the index outside gl?.effect(): an optional call skips its arguments, which froze the flat view)
-      while (anim.hi < anim.hits.length && anim.hits[anim.hi][0] <= f) { const h = anim.hits[anim.hi++]; (gl || flat)?.effect?.(h); }
+      while (anim.hi < anim.hits.length && anim.hits[anim.hi][0] <= f) { const h = anim.hits[anim.hi++]; hitSound(h[3], h[4]); (gl || flat)?.effect?.(h); }
       if (!anim.ended && f >= anim.frames.length - 1) {
         anim.ended = true;
         if (anim.outcome?.length) showResult(anim.by, anim.outcome.join(' · '));
@@ -2278,10 +2288,9 @@ UI.putt = (() => {
       if (kind === 'splash') {  // into the water: rings spreading out and a spray of drops
         for (let i = 0; i < 3; i++) ripple(x, y, 0xdff6ff, i * 0.18, 5 + i * 2, 1.1);
         burst(x, y, 0xbfe9ff, 26, 0.9);
-        splashSound();
         return;
       }
-      if (kind === 'land') { burst(x, y, 0xd8c3a5, 10, 0.5); knock(160, Math.min(0.12, 0.03 + speed * 0.03)); return; }
+      if (kind === 'land') { burst(x, y, 0xd8c3a5, 10, 0.5); return; }
       if (kind === 'bumper') {  // a squash, a bright flash, a shockwave and sparks, and a boing
         if (bumperMeshes.length) {
           const b = bumperMeshes.reduce((best, o) => (Math.hypot(o.x - x, o.y - y) < Math.hypot(best.x - x, best.y - y) ? o : best));
@@ -2289,7 +2298,6 @@ UI.putt = (() => {
           ripple(b.x, b.y, 0xff9fc6, 0, 4 + speed, 0.5, 0.02);
         }
         burst(x, y, 0xff70a6, 8, 0.45);
-        boing(Math.min(0.2, 0.05 + speed * 0.04));
       }
       const color = kind === 'bumper' ? 0xff70a6 : kind === 'post' ? 0xffd166 : kind === 'rock' ? 0xb0b0b0 : 0xffffff;
       const m = new T.Mesh(new T.RingGeometry(0.04, 0.06, 24), new T.MeshBasicMaterial({ color, transparent: true, side: T.DoubleSide, depthWrite: false }));
@@ -2297,7 +2305,6 @@ UI.putt = (() => {
       scene.add(m);
       const big = 2 + Math.min(4, speed * 1.4);
       effects.push({ t: 0, dur: 0.45, step(k) { m.scale.setScalar(1 + k * big); m.material.opacity = 0.9 * (1 - k); }, done() { scene.remove(m); m.geometry.dispose(); m.material.dispose(); } });
-      if (kind !== 'bumper') knock(kind === 'post' ? 760 : kind === 'rock' ? 240 : kind === 'mill' ? 420 : 330, Math.min(0.14, 0.02 + speed * 0.03));
     }
     // (#1124) one pool of spark points for every burst: no new geometry, material or meshes per knock
     const SPARKS = 160, spPos = new Float32Array(SPARKS * 3), spCol = new Float32Array(SPARKS * 3), spVel = new Float32Array(SPARKS * 3), spLife = new Float32Array(SPARKS);
@@ -2641,7 +2648,7 @@ UI.putt = (() => {
         if (e.t >= e.dur) { e.done(); effects.splice(k, 1); }
       }
       const me = p.me;
-      ring.visible = me != null && !(p.holed[me] && !rolling());
+      ring.visible = me != null && !((p.holed[me] || p.out?.[me]) && !rolling());
       if (ring.visible) {
         const at = ballPos(me, now);
         ring.position.copy(W(at[0], at[1])).setY(groundH(at[0], at[1]) + 0.006);

@@ -253,7 +253,12 @@ class Pusher(Game):
             row += 1
         rng.shuffle(spots)
         front = sorted(spots, key=lambda q: -q[1])[:START_COINS + START_STARS]
-        stars = set(rng.sample(range(12, min(30, len(front))), START_STARS))
+        # a prize in each third of the machine, so no one tray starts with all of them
+        pool, third = list(range(12, min(30, len(front)))), 2 * HW / START_STARS
+        stars = set()
+        for k in range(START_STARS):
+            here = [q for q in pool if q not in stars and -HW + third * k <= front[q][0] <= -HW + third * (k + 1)]
+            stars.add(rng.choice(here or [q for q in pool if q not in stars]))
         for k, (x, y) in enumerate(front):
             self.add_coin(x, y, R_COIN, 1 if k in stars else 0)
         self.turns = 0
@@ -510,6 +515,7 @@ class Pusher(Game):
         # turns left; a mega coin or a shake is worth about a coin or so either way
         left = self.left[i]
         bell_v = (0.4 if self.guard[i] > 0 else 0.9) * (1.0 if left > 2 else 0.6)
+        last = left <= 1 and not self.practice     # the last handful: only what falls now counts
         best, best_v = None, -math.inf
         for k in range(tries):
             st = 1
@@ -536,10 +542,10 @@ class Pusher(Game):
                 # value pushing the pile toward my tray: coins teetering at my edge are next turn's points
                 # (#1113: normal bots weigh them too, a little less than hard ones)
                 edge_w = 0.15 if level == "hard" else 0.08
-                for c in coins:
+                for c in coins if not last else ():
                     if lo <= c[1] <= hi and c[2] > EDGE - 1.0:
                         v += edge_w * (3 if c[4] == 1 else 1) * (0.5 + 0.5 * (c[2] - (EDGE - 1.0)))
-                if rang:
+                if rang and not last:
                     v += bell_v
             v += random.uniform(0, 0.05)
             if v > best_v:

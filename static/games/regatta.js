@@ -126,7 +126,9 @@ UI.regatta = (() => {
     if (nav.upwind) {
       const side = Math.sign(wrap(m.h - from)) || 1;
       h = wrap(from + side * (nogo + 0.14));
-      if (nav.tackNow && now - autoTackAt > 3000) { autoTackAt = now; ctx.input({ tack: true }, true); SND.luff(); goal = null; sentHead = null; return; }
+      // hold this tack until the other one (nearly) points at the buoy: tacking any sooner only zigzags up the middle
+      const off = wrap(nav.bt - from), fetch = off * -side > (nogo + 0.14) * 0.85;
+      if (fetch && now - autoTackAt > 3000) { autoTackAt = now; ctx.input({ tack: true }, true); SND.luff(); goal = null; sentHead = null; return; }
     }
     // (#1185) give Black Jack's guns a wide berth, and slip out of a rival's wind shadow by bearing off a little
     const np = snap.np, R = (V().cannon?.[6] || 28) + 6;
@@ -761,7 +763,7 @@ UI.regatta = (() => {
         const s = sea(b.x, b.y, t); b.g.position.y = s.h * 0.9; b.g.rotation.x = -s.gz * 0.6; b.g.rotation.z = s.gx * 0.6;
         b.foam.rotation.z = t * 0.2; b.foam.material.opacity = 0.6 + 0.2 * Math.sin(t * 2 + n);
       });
-      const nm = v.course.marks[myMark];
+      const F = v.course.finish, nm = v.course.marks[myMark] || (sc.m && [(F[0][0] + F[1][0]) / 2, F[0][1]]);    // after the last buoy: the finish line
       beacon.visible = zone.visible = !!nm && !!sc.m && !sc.m.place;
       if (nm) { beacon.position.copy(W(nm[0], nm[1], 15)); zone.position.copy(W(nm[0], nm[1], lift)); beacon.material.opacity = 0.18 + 0.1 * Math.sin(now / 300); }
       for (const b of sc.bs) {
@@ -772,7 +774,9 @@ UI.regatta = (() => {
         // the sails swing out to the side away from the wind, further the more the wind is behind; torn sails luff
         const ang = clamp(twa / 2, 0.12, 1.4) * (off > 0 ? -1 : 1);
         const flap = b.irons || b.stun > 0 ? Math.sin(now / 60 + b.i) * 0.35 : 0;
-        m.boomPivot.rotation.y = ang + flap; m.jibPivot.rotation.y = ang * 0.8 + flap;
+        // the boom swings across in a moment when the boat tacks or gybes, instead of jumping
+        m.sail = m.sail == null ? ang : m.sail + (ang - m.sail) * Math.min(1, (now - (m.sailAt || now)) / 160); m.sailAt = now;
+        m.boomPivot.rotation.y = m.sail + flap; m.jibPivot.rotation.y = m.sail * 0.8 + flap;
         const bz = ang >= 0 ? 1 : -1, fl = b.irons || b.stun > 0 ? 0.25 : 1;   // the belly fills on the lee side; a luffing sail goes slack
         m.main.scale.z = bz * fl; m.jib.scale.z = bz * fl;
         // heel: lean away from the wind, most on a close reach at speed; and ride the swell (slope along / across the hull)

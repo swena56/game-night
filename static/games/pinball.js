@@ -2157,9 +2157,11 @@
         g.pulls.delete(source(e));
         release(source(e));
       });
-      on(element, 'pointercancel', () => clearControls(g, true));
+      // one finger lost to the system lets go of its own control only; the other thumb keeps its flipper up
+      const drop = (e) => { if (g.pulls.has(source(e)) || g.sources.get(source(e)) === 4) clearControls(g, true); else release(source(e)); };
+      on(element, 'pointercancel', drop);
       on(element, 'lostpointercapture', (e) => {
-        if (g.sources.has(source(e))) clearControls(g, true);
+        if (g.sources.has(source(e))) drop(e);
       });
     };
     bindPointer(stage, (e, key) => {
@@ -2247,7 +2249,7 @@
     g.find('pull').hidden = !g.enabled || !g.row[STAGED] || !!(g.held & 4);
     // the plunger hint names the lane lit for the skill shot
     const lanes = g.geo?.lanes?.length || 0, li = g.row[STATS]?.skill_lane;
-    const lane = !lanes || li == null ? null : lanes === 3 ? ['left', 'middle', 'right'][li] : `#${li + 1}`;
+    const lane = !lanes || li == null ? null : lanes === 3 ? ['left', 'middle', 'right'][li] : lanes === 2 ? ['left', 'right'][li] : `#${li + 1}`;
     setText(g.find('pull'), lane ? `Pull ↓ ⭐ ${lane} lane` : 'Pull ↓');
     for (const button of g.root.querySelectorAll('button[data-control]')) {
       const control = Number(button.dataset.control);
@@ -2272,7 +2274,7 @@
     g.scoreTarget = row[SCORE];
     if (g.scoreShown === undefined || g.scoreShown > row[SCORE]) g.scoreShown = row[SCORE];
     setText(find('score'), Math.round(g.scoreShown).toLocaleString());
-    setText(find('balls'), g.mode === 'practice' || g.mode === 'timeattack' ? '∞' : row[BALLS]);
+    setText(find('balls'), g.mode === 'practice' || g.mode === 'timeattack' || g.table === 'custom' ? '∞' : row[BALLS]);
     find('nudges').classList.toggle('warn', !row[TILT] && row[NUDGES] >= 2);
     find('nudges').classList.toggle('urgent', g.mode === 'timeattack' && row[BALLS] > 0 && (row[STATS]?.clock ?? 99) <= 10);
     const nextExtra = (g.extra || []).find((v) => v > row[SCORE]);
@@ -2304,7 +2306,8 @@
       row[OTHERS]?.length ? 'Multiball · Jackpot lit' : row[JACKPOT] ? `Jackpot · ${row[JACKPOT]}s` : '');
     const [skillStart, skillEnd] = g.skill;
     const inBand = !!row[STAGED] && row[CHARGE] >= skillStart && row[CHARGE] <= skillEnd;
-    const skillLane = ['left', 'middle', 'right'][row[STATS]?.skill_lane] || 'lit';
+    const litLane = row[STATS]?.skill_lane, litOf = g.geo?.lanes?.length || 0;
+    const skillLane = litLane == null || !litOf ? 'lit' : litOf === 3 ? ['left', 'middle', 'right'][litLane] : litOf === 2 ? ['left', 'right'][litLane] : `#${litLane + 1}`;
     const launchCue = inBand ? `Release for skill shot · ${skillLane} lane` : row[CHARGE] > skillEnd ? 'Release to launch' :
       row[CHARGE] ? 'Aim for the gold band' : 'Pull plunger or hold Launch';
     const feedback = performance.now() < g.flashAt ? label(row[EVENT], row) : '';
@@ -2558,7 +2561,7 @@
     g.viewer = viewer;
     if (!prior || prior[BALLS] !== row[BALLS] || prior[STAGED] !== row[STAGED] || ['recovery', 'save'].includes(row[EVENT]) &&
         prior[EVENT_ID] !== row[EVENT_ID]) g.ball = null;
-    if (prior && prior[BALLS] !== row[BALLS]) clearControls(g);
+    if (prior && prior[BALLS] > row[BALLS]) clearControls(g);      // (not for an extra ball: a held flipper stays up)
     // the final seconds of a jackpot or hurry-up window tick down
     if (prior && viewer === g.me && !g.ctx.readOnly && !row[STAGED]) {
       const ending = (now, before) => now > 0 && now <= 3 && before > now;

@@ -345,6 +345,13 @@ class Pinball(Game):
         table.reset_controls()
         self.complete()
 
+    def meta(self, p):
+        t = getattr(self, "tables", {}).get(p.id)
+        if not t:
+            return ""
+        balls = "" if t.mode in ("practice", "timeattack") or getattr(self, "table", None) == "custom" else f" · ⚪ {t.balls}"
+        return f"{t.score:,}{balls}"
+
     def final_scores(self):
         return {pid: table.score for pid, table in self.tables.items() if not table.departed}
 

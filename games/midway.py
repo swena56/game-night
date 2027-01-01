@@ -386,6 +386,7 @@ class Midway(Game):
     family = None
     howto = [
         "Everyone plays the same carnival booth at the same time, each in your own copy. If the throw clock is on, roll or throw before it runs out.",
+        "In untimed Basketball, tap Finish to vote to close the booth. Tap again to undo your vote. When everyone agrees, the last balls roll back before the scores appear.",
         "In Ring Toss and Can Slam, swipe up to throw. A longer swipe throws farther or higher. Ring Toss and Can Slam also have on-screen buttons.",
         "🎳 Skee Roll: drag sideways to aim, pull back and hold to charge, then release. Pockets pay 10–50, and the corner cups pay 100.",
         "⭕ Ring Toss: green 30, blue 50, red 80. 🥫 Can Slam: 10 a can, +50 for clearing the stack.",
@@ -492,6 +493,7 @@ class Midway(Game):
         self.round_no += 1
         kind = self.kind
         self.stage = "count"
+        self.ready = set()
         self.t0 = time.time() + COUNT
         r.deadline = self.t0
         self.jack_by = None
@@ -520,7 +522,7 @@ class Midway(Game):
             g.stacks = 0
             g.ringed, g.cup_last, g.zones, g.token_got, g.booth_src = set(), None, [], False, {}
             g.last_at = 0.0
-            g.next_at = self.t0 + random.uniform(0.6, 1.8)
+            g.next_at = self.t0 + self.rng.uniform(0.6, 1.8)
         format_hint = ("Free play, no time limit" if self.clock == 0 else f"{self.clock} seconds to score") if kind == "hoops" else f"{THROWS[kind]} throws each"
         scoring_hint = "One point per basket."
         if self.hoop_combos:
@@ -742,7 +744,7 @@ class Midway(Game):
             self.room.deadline = now + SETTLE
 
     def tell(self, p, shot):
-        nm, kind, at = p.name, shot["k"], time.time() + shot["t"]
+        nm, kind, at = p.name, shot["k"], time.time() + (shot.get("landAt") or shot["t"])   # a slow floater lands later
         if kind == "skee":
             what = {"short": "falls short", "cup": "sinks a corner cup", "gutter": "rolls into the 10"}.get(shot["where"], f"rolls into the {shot['where']}")
         elif kind == "rings":
@@ -782,15 +784,42 @@ class Midway(Game):
     def ranking(self, ps):
         return sorted(ps, key=lambda o: (o.g.tickets, o.g.jackpots), reverse=True)
 
+    @staticmethod
+    def slim(shots, keep=6):
+        """The shots for the browsers: only the last few, still in the air for somebody, carry their flight path."""
+        old = [{k: v for k, v in s.items() if k != "path"} if "path" in s else s for s in shots[:-keep]]
+        return old + shots[-keep:]
+
+    def free_play(self):
+        return self.stage == "play" and self.kind == "hoops" and not self.clock
+
     def vote_next(self, p):
-        """#997: between booths, everyone still here can skip the rest of the standings."""
-        if self.stage != "between":
+        """#997: between booths, everyone still here can skip the rest of the standings. Basketball without a clock has no
+        end of its own, so there the same vote closes the booth."""
+        if self.stage != "between" and not self.free_play():
             raise GameError("Not right now.")
         self.ready = getattr(self, "ready", set()) ^ {p.id}
-        need = [o.id for o in self.present() if not o.bot]
-        if need and all(i in self.ready for i in need):
-            self.ready = set()
+        self.check_votes()
+
+    def check_votes(self):
+        need = {o.id for o in self.present() if not o.bot}
+        self.ready = getattr(self, "ready", set()) & need
+        if self.ready != need:
+            return
+        self.ready.clear()
+        if self.stage == "between":
             self.after_round()
+        elif self.free_play():
+            self.close_booth()
+
+    def close_booth(self):
+        last_throw = max((o.g.last_at for o in self.present()), default=0)
+        last_return = last_throw + (HOOP_SETTLE if self.kind == "hoops" else SETTLE)
+        if time.time() < last_return:
+            self.stage = "settle"
+            self.room.deadline = last_return
+        else:
+            self.end_round()
 
     def end_round(self):
         r = self.room
@@ -843,13 +872,8 @@ class Midway(Game):
             if self.clock == 0:
                 r.deadline = None
                 return
-            last_throw = max((o.g.last_at for o in self.players()), default=0)
-            last_return = last_throw + (HOOP_SETTLE if self.kind == "hoops" else SETTLE)
-            if time.time() < last_return:
-                self.stage = "settle"
-                r.deadline = last_return
-                return
-        if self.stage in ("play", "settle"):
+            return self.close_booth()
+        if self.stage == "settle":
             return self.end_round()
         return self.after_round()
 
@@ -862,6 +886,8 @@ class Midway(Game):
             return r.finish(left[0], f"🏳️ Everyone else left — {left[0].name} wins!")
         if not left:
             return r.finish(None, "Everyone left.")
+        if self.stage == "between" or self.free_play():
+            return self.check_votes()
         if self.stage == "play" and self.kind != "hoops" and all(o.g.left <= 0 for o in self.present()):
             self.stage = "settle"
             r.deadline = time.time() + SETTLE
@@ -994,7 +1020,7 @@ class Midway(Game):
         for o in self.players():
             g = o.g
             booths[o.id] = {"tickets": g.tickets, "jackpots": g.jackpots, "left": None if self.kind == "hoops" else g.left, "streak": g.streak,
-                            "pts": g.booth_pts, "shots": g.shots, "cans": g.cans, "stacks": g.stacks, "out": o.eliminated,
+                            "pts": g.booth_pts, "shots": self.slim(g.shots), "cans": g.cans, "stacks": g.stacks, "out": o.eliminated,
                             "bestStreak": g.best_streak, "prize": prizes.get(o.id),
                             "tokens": getattr(g, "tokens", 0), "sources": getattr(g, "booth_src", {}), "allSources": getattr(g, "sources", {})}
         kind = self.kind
@@ -1018,7 +1044,7 @@ class Midway(Game):
                                 "bankPower": HOOP_BANK_LOFT / BB_MAP[1]}
         jb = r.players.get(self.jack_by) if self.jack_by else None
         return {"midway": {
-            "seats": self.seats, "me": p.id if p.id in self.seats else None,
+            "seats": list(booths), "me": p.id if p.id in booths else None,
             "round": self.round_no, "rounds": self.total, "order": self.order, "kind": kind, "name": NAMES[kind],
             "throws": THROWS.get(kind), "stage": self.stage, "clock": self.clock,
             "hoopElapsed": max(0.0, now - self.t0) if kind == "hoops" else None,

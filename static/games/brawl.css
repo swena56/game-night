@@ -41,3 +41,14 @@
 .brw-risk { color: var(--danger); }
 /* #2376 combat log */
 .brw-log { margin: .3rem 0 0; padding-left: 1.2rem; font-size: .85rem; display: grid; gap: .2rem; }
+/* 🥊 fighters: the pick before the first turn, and the glow on dice that make a special */
+.brw.picking .ya-tray, .brw.picking .brw-actions { display: none; }
+.brw-roster { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.brw-pickme { display: grid; justify-items: center; align-content: start; gap: 4px; padding: 10px 8px; border: 2px solid transparent; border-radius: var(--radius); background: var(--panel); color: var(--text); }
+.brw-pickme .big-icon { font-size: 32px; line-height: 1.1; }
+.brw-pickme small { color: var(--muted); line-height: 1.3; font-weight: 500; white-space: normal; }
+.brw-pickme.on { border-color: var(--accent); box-shadow: 0 0 0 3px #ffd16644; }
+.brw-bar i.over { background: linear-gradient(90deg, #06d6a0, #ffd166); }
+.brw-die.glow { box-shadow: 0 0 0 3px #ffd166, 0 0 18px #ffd166cc, 0 4px 0 #b9b0cc; animation: brwGlow 1s ease-in-out infinite alternate; }
+@keyframes brwGlow { to { box-shadow: 0 0 0 3px #ffd166, 0 0 30px #ffb703, 0 4px 0 #b9b0cc; } }
+@media (prefers-reduced-motion: reduce) { .brw-die.glow { animation: none; } }

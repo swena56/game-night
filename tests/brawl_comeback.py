@@ -23,6 +23,7 @@ def table(n=2, guard_break=False):
     r = server.Room("TEST")
     ps = [r.add_player(x) for x in ("Ann", "Bo", "Cy")[:n]]
     r.switch_game("brawl")
+    r.settings["fighters"] = False
     if guard_break:
         r.change_settings(ps[0], {"mode": "guard_break"})
     r.start()

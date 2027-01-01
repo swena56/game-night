@@ -220,6 +220,15 @@ class MeteorShot(Game):
         self.stars, self.rocks, self.route = [], [], None
         # #1708: only a route that really reaches the ring (within a metre of its plane) can carry the stars
         routes = [r for r in routes if r[0] < 1.0]
+        if not routes:   # a strong crosswind or odd gravity can beat the lucky dip: look through every launch in turn
+            for a2 in range(20, 70, 2):
+                for p2 in range(32, 81):
+                    t = self.target[1] / (p2 / 4 * math.cos(math.radians(a2)))
+                    aim = math.degrees(math.atan((self.target[0] - self.wind * t * t * 0.8) / self.target[1]))
+                    miss = abs(fly(a2, p2 / 4, aim, self.target, self.wind, self.gravity)[1] - RING_Y)
+                    if AIM[0] <= aim <= AIM[1] and miss < 1.0:
+                        routes.append((miss, float(a2), p2 / 4, aim))
+        self.gates, self.bonus_ring = [], None   # never the last round's
         if not routes:
             return
         _, angle, power, aim = min(routes)
@@ -261,8 +270,14 @@ class MeteorShot(Game):
                     break
             side = self.rng.choice((-1, 1))
             bx = self.target[0] + side * self.rng.uniform(2.6, 3.2)
-            if abs(bx) > 4.2:
-                bx = self.target[0] - side * self.rng.uniform(2.6, 3.2)
+            # it must hang where the launcher can still turn to, wind and all: otherwise, the other side
+            def turn(x):
+                return min(abs(math.degrees(math.atan((x - self.wind * k * k * 0.8) / self.target[1]))) for k in (0.8, 1.1, 1.5))
+            if abs(bx) > 4.2 or turn(bx) > AIM[1] - 2:
+                other = self.target[0] - side * self.rng.uniform(2.6, 3.2)
+                bx = min((bx, other), key=turn)
+                if turn(bx) > AIM[1] - 2:      # close in with the main ring off to one side: bring it in to the edge of the turn
+                    bx = math.copysign(self.target[1] * math.tan(math.radians(AIM[1] - 2)), bx)
             self.bonus_ring = [round(bx, 2), round(RING_Y + self.rng.uniform(-0.6, 0.9), 2)]
 
     def round_elapsed(self):

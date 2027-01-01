@@ -3,7 +3,7 @@
 // then hold to reel while the fish rests and let go when it lunges. Schools drift on seeded paths that the page works
 // out from the server's numbers; the fight meters run the server's own fight model on the reel times it recorded.
 UI.pond = (() => {
-  let S, ctx, V, gl = null, flat = null, raf = 0, ro = null, keyFn = null, keyUp = null;
+  let S, ctx, V, gl = null, flat = null, raf = 0, ro = null, keyFn = null, keyUp = null, blurFn = null, lastTick = -1;
   let recvAt = 0, holding = false, lastNote = {}, popT = 0, lastDraw = 0, lastCount = '', lastBite = '', reelTick = 0, historyKey = '';
   // #180 readability: sonar pings where a hole would do well, nibbles while the line waits, the lure under the ice
   let pings = [], pingAt = 0, nibAt = -1e9, nibLam = 0, quietFor = 0, lastLoop = 0, sonar = null;
@@ -21,7 +21,9 @@ UI.pond = (() => {
   const line = () => me()?.line ?? { st: 'idle' };
   const myHoles = () => (V ? V.holes.map((h, k) => ({ ...h, k })).filter((h) => V.me && !h.frozen && h.o === V.anglers[V.me].seat) : []);
   const myDepth = () => me()?.depth || 'mid';
-  const playing = () => S?.phase === 'playing' && !S.paused && V?.me && T() >= 0 && T() < V.end;
+  const playing = () => S?.phase === 'playing' && !S.paused && V?.me && T() >= 0 &&
+    (T() < V.end || (line().st === 'fight' && (V.overtimeEnd == null || T() < V.overtimeEnd)));
+  const canAdjust = () => playing() && T() < V.end && !['bite', 'fight'].includes(line().st);
   const squall = (t) => (V?.squalls || []).some(([a, b]) => t >= a && t < b);
   const FISHCOL = { perch: [0x7a9a3a, 0x2a3a1a], trout: [0xc8c0c8, 0xd87a8a], pike: [0x5a7a4a, 0xc8d090], char: [0xffc83a, 0xff8a2a], muskie: [0x8a9a6a, 0x3a4a2a], mystery: [0x9a6aff, 0x4a2a8a] };
   // #2159.19 bobbers: cosmetic, unlocked on this device by species milestones
@@ -52,9 +54,10 @@ UI.pond = (() => {
     side.innerHTML = '<div class="panel"><h3>🎣 Anglers</h3><div id="fpRace" class="fp-race"></div><div id="fpGoal" class="fp-goal" hidden></div><div id="fpEnd"></div><h3>📖 Catch log</h3><div id="fpCatchLog" class="fp-catch-log" aria-live="polite"></div><div class="fp-bobbers"><b>Bobber</b> <span id="fpBobbers"></span></div></div>';
     const go = $('fpGo');
     // one big button: drop / HOOK / hold to reel
-    go.addEventListener('pointerdown', (e) => { e.preventDefault(); press(true); });
+    // (captured, so a thumb that drifts off the button keeps reeling)
+    go.addEventListener('pointerdown', (e) => { e.preventDefault(); try { go.setPointerCapture(e.pointerId); } catch {} press(true); });
     go.addEventListener('pointerup', () => press(false));
-    go.addEventListener('pointerleave', () => { if (holding) press(false); });
+    go.addEventListener('lostpointercapture', () => { if (holding) press(false); });
     go.addEventListener('pointercancel', () => press(false));
     go.addEventListener('contextmenu', (e) => e.preventDefault());
     $('fpDrill').addEventListener('click', () => drillPing());
@@ -108,7 +111,11 @@ UI.pond = (() => {
       if (e.key === ' ' || e.key === 'Enter') { if (e.target.closest?.('button') && e.target.id !== 'fpGo') return; e.preventDefault(); if (!e.repeat) press(true); }
       else if ((e.key === 'd' || e.key === 'D') && !e.repeat) cycleDepth();
       else if ((e.key === 'l' || e.key === 'L') && !e.repeat) cycleLure();
+      else if ((e.key === 'n' || e.key === 'N') && !e.repeat) drillPing();
+      else if (/^[1-9]$/.test(e.key) && !e.repeat) { const h = myHoles()[+e.key - 1]; if (h && playing()) tapIce([h.x, h.y]); }
     };
+    blurFn = () => { if (holding) press(false); };          // a switched tab never leaves the reel running
+    window.addEventListener('blur', blurFn); document.addEventListener('visibilitychange', blurFn);
     keyUp = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault?.(); press(false); } };
     window.addEventListener('keydown', keyFn); window.addEventListener('keyup', keyUp);
     ro = window.ResizeObserver ? new ResizeObserver(() => (gl || flat)?.resize()) : null;
@@ -122,12 +129,13 @@ UI.pond = (() => {
     sonar = null;
     cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); gl?.dispose(); gl = null; flat = null;
     if (keyFn) window.removeEventListener('keydown', keyFn); if (keyUp) window.removeEventListener('keyup', keyUp); keyFn = keyUp = null;
+    if (blurFn) { window.removeEventListener('blur', blurFn); document.removeEventListener('visibilitychange', blurFn); blurFn = null; }
     window.Snd?.bed('fp.wind').set(0);
   }
 
   // #2159.4 lures
   function cycleLure() {
-    if (!V?.me || S?.phase !== 'playing' || ['bite', 'fight'].includes(line().st)) return;
+    if (!canAdjust()) return;
     const order = Object.keys(V.lures || { plain: 1 }), cur = me()?.lure || 'plain';
     ctx.quiet(ctx.act('lure', { lure: order[(order.indexOf(cur) + 1) % order.length] }));
   }
@@ -142,14 +150,14 @@ UI.pond = (() => {
   }
   function practiceTick(now) {
     const b = $('fpPractice'); if (!b) return;
-    const show = !!V?.me && S.phase === 'playing' && (T() < 0 || (!myHoles().length && !(me()?.n)));
+    const show = !!V?.me && S.phase === 'playing' && T() < V.end && (T() < 0 || (!myHoles().length && !(me()?.n)));
     b.hidden = !show; if (!show) { practice = null; return; }
     if (practice && now >= practice.at && !practice.lit) { practice.lit = true; b.textContent = '❗ STRIKE! Tap!'; b.classList.add('strike'); SND.bite(0); ctx.buzz?.([40, 30, 40]); }
     if (practice && now - practice.at > 2500) { practice = null; b.classList.remove('strike'); b.textContent = '⏱ Missed it. Again?'; }
   }
   const pinchLen = (m) => { const [a, b] = [...m.values()]; return a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 1; };
   function cycleDepth() {
-    if (!V?.me || S?.phase !== 'playing') return;
+    if (!canAdjust()) return;
     const order = ['shallow', 'mid', 'deep'], next = order[(order.indexOf(myDepth()) + 1) % 3];
     ctx.quiet(ctx.act('depth', { depth: next }));
   }
@@ -191,6 +199,7 @@ UI.pond = (() => {
       SND.plop(0); ctx.quiet(ctx.act('drop', { hole: near.k }));
       return;
     }
+    if (V.holes.some((h) => !h.frozen && !mine.some((m) => m.x === h.x && m.y === h.y) && Math.hypot(h.x - x, h.y - y) < 1.1)) return ctx.toast?.("That hole is someone else's: drill a little way off.");
     if (Math.hypot(x, y) > V.R + 1) return;
     if (Math.hypot(x, y) > V.R - 0.8) return ctx.toast?.('Too close to the shore: drill out on the ice.');
     if (mine.some((h) => h.at > T())) return ctx.toast?.('Wait for this hole to go through (2 s).');
@@ -313,7 +322,7 @@ UI.pond = (() => {
   }
   // #2159.19 the bobber picker
   function bobbers() {
-    const box = $('fpBobbers'); if (!box || !V?.me) { if (box) box.parentElement.hidden = true; return; }
+    const box = $('fpBobbers'); if (!box || !V?.me || T() >= V.end) { if (box) box.parentElement.hidden = true; return; }
     box.parentElement.hidden = false;
     const cur = me()?.bobber || 'red', key = cur + Object.keys(BOBBERS).map(unlocked).join('');
     if (box.dataset.k === key) return; box.dataset.k = key; box.textContent = '';
@@ -337,7 +346,7 @@ UI.pond = (() => {
 
   function race() {
     const box = $('fpRace'); box.innerHTML = '';
-    const rows = V.seats.map((pid) => ({ pid, ...V.anglers[pid] })).sort((a, b) => b.points - a.points);
+    const rows = V.seats.filter((pid) => V.anglers[pid]).map((pid) => ({ pid, ...V.anglers[pid] })).sort((a, b) => b.points - a.points);
     const top = Math.max(1, ...rows.map((r) => r.points));
     for (const r of rows) {
       const row = ctx.el(!V.me ? 'button' : 'div', 'fp-row' + (r.pid === V.me ? ' on' : '') + (r.out ? ' out' : '') + (focusPid === r.pid ? ' focus' : ''));
@@ -375,6 +384,7 @@ UI.pond = (() => {
   function hint() {
     const ln = line(), t = T(), mine = myHoles(), drilling = mine.some((h) => h.at > t), left = V.geo.holes - mine.length;
     const txt = S.phase !== 'playing' ? '' : !V.me ? 'Watch the anglers.' : t < 0 ? 'Get ready: drill a hole → drop your line → wait for a nibble → reel when it strikes.'
+      : t >= V.end && ln.st !== 'fight' ? 'Lines up! Waiting for the last fish to come in.'
       : ln.st === 'fight' ? 'Hold to reel while it rests; let go when it lunges!'
         : ln.st === 'bite' ? 'STRIKE! Tap the button (or Space) now to hook it!'
           : drilling ? `Drilling takes ${V.geo.drill} s. Your line goes in by itself if it isn't in a hole yet.`
@@ -400,7 +410,8 @@ UI.pond = (() => {
     let txt = '🎣', cls = '', dis = !playing();
     const mine = myHoles(), dr = mine.find((h) => h.at > t), du = dr ? clamp(1 - (dr.at - t) / V.geo.drill, 0, 1) : 0;
     let step = 0;
-    if (ln.st === 'bite') { txt = '❗ STRIKE! Tap now'; cls = 'bite'; step = 3; go.style.setProperty('--u', clamp((ln.until - t) / V.geo.window, 0, 1).toFixed(3)); }
+    if (t >= V.end && ln.st !== 'fight') { txt = 'Lines up'; dis = true; }
+    else if (ln.st === 'bite') { txt = '❗ STRIKE! Tap now'; cls = 'bite'; step = 3; go.style.setProperty('--u', clamp((ln.until - t) / V.geo.window, 0, 1).toFixed(3)); }
     else if (ln.st === 'fight') { txt = holding ? '🌀 Reeling…' : '✊ Hold to reel'; cls = holding ? 'reel' : 'fight'; step = 3; }
     else if (ln.st === 'wait') { txt = performance.now() - nibAt < 700 ? '〰 Nibble… wait for it' : '〰 Waiting for a strike…'; dis = true; step = 2; }
     else if (ln.st === 'retie') { txt = dr ? `⛏ Drilling… ${Math.round(du * 100)}%` : '🪝 Baiting…'; dis = true; step = dr ? 0 : 2; }
@@ -411,20 +422,20 @@ UI.pond = (() => {
       else { txt = pings.length ? '⛏ Drill here' : '⛏ Tap the ice to drill'; dis = dis || !pings.length; cls = pings.length ? 'drill' : ''; }
     }
     if (go.textContent !== txt) go.textContent = txt;
-    go.disabled = dis && ln.st !== 'fight' && ln.st !== 'bite';
+    go.disabled = dis;
     go.className = `fp-go ${cls}`;
     // the loop, with where you are in it
-    const steps = $('fpSteps').children, on = V.me && S.phase === 'playing' ? step * 2 : -1;
+    const steps = $('fpSteps').children, on = playing() ? step * 2 : -1;
     for (let k = 0; k < steps.length; k += 2) { steps[k].classList.toggle('on', k === on); steps[k].classList.toggle('done', on >= 0 && k < on); }
     // a second way to drill while the line is in: at the best ping
     const db = $('fpDrill'), showDb = !!V.me && canDrill() && pings.length > 0 && (ln.st !== 'idle' || mine.length > 0);
     db.hidden = !showDb;
     if (showDb) { const n = V.geo.holes - mine.length, lt = n > 0 ? `⛏ New hole · ${n} left` : '⛏ Move: new hole'; if (db.textContent !== lt) db.textContent = lt; }
     const db2 = $('fpDepth'); db2.hidden = !V.me; const dl = DEPTH_LABEL[myDepth()]; if (db2.textContent !== dl) db2.textContent = dl;
-    db2.disabled = !(V.me && S.phase === 'playing') || ['bite', 'fight'].includes(ln.st);
+    db2.disabled = !canAdjust();
     const lb = $('fpLure'); lb.hidden = !V.me; const ll = V.lures?.[me()?.lure || 'plain'] || '🪝 Plain hook'; if (lb.textContent !== ll) lb.textContent = ll;
     lb.disabled = db2.disabled;
-    const up = $('fpUp'), tk = me()?.tokens || 0; up.hidden = !V.me || !tk || S.phase !== 'playing'; if (up.hidden) $('fpUpBox').hidden = true;
+    const up = $('fpUp'), tk = me()?.tokens || 0; up.hidden = !V.me || !tk || S.phase !== 'playing' || t >= V.end; if (up.hidden) $('fpUpBox').hidden = true;
     else { const ut = `🛠 Upgrade${tk > 1 ? ` ×${tk}` : ''}`; if (up.textContent !== ut) up.textContent = ut; const u = me().ups || {}; $('fpUpReel').disabled = u.reel >= (V.rules?.upMax ?? 2); $('fpUpLine').disabled = u.line >= (V.rules?.upMax ?? 2); }
     $('fpState').textContent = ln.st === 'wait' ? '〰 line in' : ln.st === 'bite' ? '❗ BITE' : ln.st === 'fight' ? `${V.fish[ln.kind].icon} on the line` : '';
     fightBox.hidden = ln.st !== 'fight';
@@ -580,17 +591,19 @@ UI.pond = (() => {
       for (const sc of schools(t)) {
         const dx = sc.x - h.x, dy = sc.y - h.y, dist = Math.hypot(dx, dy);
         if (dist > span + 1) continue;
+        // which side it's on: eased through the middle, so a school crossing under the line doesn't jump from side to side
+        const lr = clamp(dx / 0.8, -1, 1);
         const near = dist < reach, n = Math.min(sc.s.n, 4), col = sc.s.kind === 'mystery' ? '#b08aff' : sc.s.kind === 'muskie' ? '#c8d8a0' : sc.s.kind === 'char' ? '#ffc83a' : sc.s.kind === 'pike' ? '#9fd08a' : sc.s.kind === 'trout' ? '#f0b8c4' : '#b8d878';
         // #1094: is the school coming toward your line or leaving it? (how its distance changes over the next second)
         const [nx, ny] = schoolXYp(sc.s, t + 1), closing = dist - Math.hypot(nx - h.x, ny - h.y);
         if (Math.abs(closing) > 0.08) {
-          const ax = X(Math.sign(dx || 1) * dist), ay = Y(deepOf(sc.s)) - 12, toward = closing > 0, side = Math.sign(dx || 1);
+          const ax = X(lr * dist), ay = Y(deepOf(sc.s)) - 12, toward = closing > 0, side = Math.sign(dx || 1);
           const dir = toward ? -side : side;            // toward: point at the line (the middle); away: point outward
           g.fillStyle = toward ? '#6dff9a' : '#ff8a7a'; g.globalAlpha = 1;
           g.beginPath(); g.moveTo(ax + dir * 6, ay); g.lineTo(ax - dir * 3, ay - 4); g.lineTo(ax - dir * 3, ay + 4); g.closePath(); g.fill();
         }
         for (let j = 0; j < n; j++) {
-          const fx = X(Math.sign(dx || 1) * dist + Math.cos(j * 2.4 + t * 0.6) * 0.6), fy = Y(deepOf(sc.s) + Math.sin(j * 1.7 + t) * 0.35);
+          const fx = X(lr * dist + Math.cos(j * 2.4 + t * 0.6) * 0.6), fy = Y(deepOf(sc.s) + Math.sin(j * 1.7 + t) * 0.35);
           const sz = sc.s.kind === 'pike' ? 9 : sc.s.kind === 'trout' ? 6.5 : 5;
           g.globalAlpha = near ? 1 : 0.5; g.fillStyle = col;
           g.beginPath(); g.ellipse(fx, fy, sz, sz * 0.42, 0, 0, 7); g.fill();
@@ -671,14 +684,23 @@ UI.pond = (() => {
     if (S.phase === 'playing' && t < 0) { const s = String(Math.ceil(-t)); if (cnt.textContent !== s) { cnt.textContent = s; ctx.sfx?.('tick'); } cnt.hidden = false; }
     else if (!cnt.hidden && t < 0.8 && S.phase === 'playing') { if (cnt.textContent !== 'GO!') { cnt.textContent = 'GO!'; SND.horn(); } }
     else cnt.hidden = true;
-    const left = Math.max(0, V.end - Math.max(0, t)), ck = `⏱ ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+    const left = Math.max(0, V.end - Math.max(0, t));
+    const ck = V.overtimeEnd != null && S.phase === 'playing'
+      ? `Overtime ${Math.max(0, Math.ceil(V.overtimeEnd - t))}s`
+      : `⏱ ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
     if ($('fpClock').textContent !== ck) $('fpClock').textContent = ck;
     $('fpClock').classList.toggle('low', left < 15 && S.phase === 'playing');
+    // the last five seconds tick, and the horn calls lines up
+    if (S.phase === 'playing' && !S.paused && t > 0) {
+      const sec = Math.ceil(left);
+      if (sec <= 5 && sec !== lastTick) { if (sec > 0) ctx.sfx?.('tickfast'); else if (lastTick > 0) SND.horn(); lastTick = sec; }
+      else if (sec > 5) lastTick = -1;
+    }
     const sq = squall(t); $('fpSquall').hidden = !sq;
     if (popT && now > popT) { popT = 0; $('fpPop').hidden = true; }
     // #1089: the strike window ran out on our clock: say so now, not when the server's next update arrives
     const lnNow = line();
-    if (lnNow.st === 'bite' && V.me && t > lnNow.until + 0.05) {
+    if (lnNow.st === 'bite' && V.me && t < V.end && t > lnNow.until + 0.05) {
       const k = `${lnNow.h}:${lnNow.at}`;
       if (missKey.k !== k) { missKey = { k, at: now }; SND.whiff(); ctx.buzz?.(30); pop('⏱ Too slow!', '#ffd0d0'); }
     }
@@ -1215,7 +1237,7 @@ UI.pond = (() => {
     };
   }
 
-  const turnText = (s) => (s.phase === 'playing' && s.pond ? '🎣 Everyone fishing' : null);
+  const turnText = (s) => (s.phase === 'playing' && s.pond ? (s.pond.overtimeEnd != null ? '🎣 Last fish on the line' : '🎣 Everyone fishing') : null);
   const myMove = (s) => s.phase === 'playing' && !!s.pond?.me && ['bite', 'fight'].includes(s.pond.anglers[s.pond.me]?.line?.st);
   // the pond shows its own clock: the room's deadline here is only the next bite or lunge
   const ownTimer = () => true;

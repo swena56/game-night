@@ -118,6 +118,7 @@ UI.midway = (() => {
       </div>
       <div class="mw-basket-toast" id="mwBasketToast" role="status"></div>
       <p id="mwHint" class="hint"></p>
+      <button class="mw-finish" id="mwFinish" type="button" title="Done shooting: go to the results" hidden>🏁 Finish</button>
       <button id="mwShow" class="ghost-btn mw-show" type="button" hidden>❔ Show me a throw</button></div>`;
     $('mwShow').onclick = () => (demo ? endDemo() : startDemo());
     $('mwDemoSkip').onclick = () => endDemo();
@@ -205,6 +206,7 @@ UI.midway = (() => {
       get maxAspect() { return this.fill ? 1.9 : 1.2; },
     });
     $('mwReady').addEventListener('click', () => ctx.quiet(ctx.act('next')));   // #997
+    $('mwFinish').addEventListener('click', () => ctx.quiet(ctx.act('next')));  // a booth with no clock ends when everyone says so
     stage.style.touchAction = 'none';
     stage.addEventListener('pointerdown', (e) => {
       if (demo && !e.target.closest('button')) endDemo();   // a real touch takes over at once
@@ -547,6 +549,9 @@ UI.midway = (() => {
       (gl || flat)?.resize();
     }
     const helper = $('mwHint'), toastSlot = $('mwBasketToast');
+    const show = $('mwShow');
+    if (basketball && show.parentElement !== toastSlot) toastSlot.append(show);
+    if (!basketball && show.parentElement === toastSlot) $('mwFinish').after(show);
     if (basketball && stage.previousElementSibling !== helper) stage.before(helper);
     if (!basketball && toastSlot.nextElementSibling !== helper) toastSlot.after(helper);
     const pop = $('mwPop'), toastParent = basketball ? toastSlot : stage;
@@ -612,6 +617,11 @@ UI.midway = (() => {
     if (V.jackBy && prevJackBy === null && V.jackBy !== ctx.player(V.me)?.name && V.kind !== 'hoops') SND.jackLost();
     prevJackBy = V.jackBy ?? null;
     const rd = $('mwReady'), need = V.readyNeed || [], ready = V.ready || [];
+    const fin = $('mwFinish');
+    fin.hidden = !(V.stage === 'play' && V.kind === 'hoops' && !V.clock && V.me && need.includes(V.me) && !ctx.readOnly);
+    fin.setAttribute('aria-pressed', String(ready.includes(V.me)));
+    fin.title = ready.includes(V.me) ? 'Undo your vote to finish' : need.length > 1 ? 'Vote to finish when everyone agrees' : 'Finish after the last ball returns';
+    fin.textContent = need.length > 1 && ready.length ? `🏁 Finish ${ready.length}/${need.length}${ready.includes(V.me) ? ' ✓' : ''}` : '🏁 Finish';
     if (rd) {
       rd.hidden = !(V.stage === 'between' && V.me && need.includes(V.me));
       rd.textContent = ready.includes(V.me) ? `⏳ Waiting ${ready.length}/${need.length}` : `▶ Ready${ready.length ? ` ${ready.length}/${need.length}` : ''}`;
@@ -844,6 +854,8 @@ UI.midway = (() => {
 
   function hint() {
     const t = S.phase !== 'playing' ? '' : V.stage === 'count' ? 'Get ready…'
+      : V.stage === 'settle' ? 'Waiting for the last throws to finish…'
+      : V.stage === 'play' && V.kind === 'hoops' && !V.clock && V.ready?.includes(V.me) ? 'Waiting for everyone to finish. Tap Finish again to undo your vote.'
       : V.stage === 'between' ? '' : !V.me ? 'Tap a name to watch their booth.'
         : !hasShots(V) ? 'Out of throws: tap a name to watch a rival.'
           : { skee: 'Drag sideways to aim. Pull back and hold to charge, then release to roll. Aim for 50, 40 or 30, or the corner 100s.',
@@ -1387,7 +1399,10 @@ UI.midway = (() => {
     }
     const score = $('mwScore');
     if (sc.kind === 'hoops') setLed(score, 'SCORE', String(sc.pts).padStart(4, '0'));
-    else if (score.textContent) { score.textContent = ''; delete score.dataset.led; }
+    else {
+      const text = sc.kind === 'skee' ? '' : `This booth: ${sc.pts}`;      // (Skee-Ball has its own board)
+      if (score.textContent !== text || score.dataset.led) { score.textContent = text; delete score.dataset.led; }
+    }
     if (sc.kind === 'skee') {
       const roundScore = $('mwSkeeScore');
       const value = String(sc.pts);

@@ -901,6 +901,7 @@ class Putt(Game):
         self.strokes = [0] * n
         self.played_strokes = [0] * n
         self.water_penalties = [0] * n
+        self.late_penalties = [0] * n       # strokes added by the turn clock, kept apart from the water ones
         self.holed = [False] * n
         self.picked = [False] * n   # picked up (no stroke limit only)
         self.pickup_notice = None
@@ -952,10 +953,11 @@ class Putt(Game):
             status = "left the hole"
         played = getattr(self, "played_strokes", [None] * len(self.seats))[i]
         water = getattr(self, "water_penalties", [None] * len(self.seats))[i]
+        late = getattr(self, "late_penalties", [0] * len(self.seats))[i]
         discount = int(self.hole_no in getattr(self, "long_shots", [{}] * len(self.seats))[i])
         score = self.strokes[i] if status == "playing" else self.hole_score(i)
-        return {"status": status, "played": played, "water": water, "discount": discount, "score": score,
-                "adjustment": score - played - water + discount if played is not None else None}
+        return {"status": status, "played": played, "water": water, "late": late, "discount": discount, "score": score,
+                "adjustment": score - played - water - late + discount if played is not None else None}
 
     def next_turn(self, after):
         n = len(self.seats)
@@ -1297,9 +1299,7 @@ class Putt(Game):
                 self.room.add_log(f"🙈 {name} reaches the stroke limit and scores {score}.", "question")
             else:
                 self.room.add_log(f"🙈 {name} reaches the {SAFETY_CAP}-stroke stop and picks up automatically: {score} for the hole.", "question")
-                if not hasattr(self, "auto_picked"):
-                    self.auto_picked = [{} for _ in self.seats]
-                self.auto_picked[i][self.hole_no] = True
+                self.mark_auto_pick(i)
         elif result not in ("water", "cup"):
             self.room.add_log(f"🏌️ {name} putts ({self.strokes[i]}).", "question")
         bump = [h for h in hits if h[3] == "ball"]
@@ -1344,13 +1344,21 @@ class Putt(Game):
         t0 = time.time()
         others = self.blockers(i, (bx, by)) if self.s.get("contact") else ()
         best, best_score = (0.0, 0.25), float("inf")
+        # gentle putts only, unless a ramp is on the way: that takes a firm one to clear the stream behind it
+        ramp = any(self.hole.get("kinds", {}).get(f"{c[0]},{c[1]}") == "ramp" for c in path)
         for a in angles:
-            for pw in (0.18, 0.35, 0.5, 0.65):
+            for pw in (0.18, 0.35, 0.5, 0.65, 0.85, 1.0) if ramp else (0.18, 0.35, 0.5, 0.65):
                 end, result, _ = simulate(course, (bx, by), a, pw, record=False, t0=t0, others=others)
                 score = -100 if result == "cup" else 100 if result == "water" else self.path_distance(*end)
                 if score < best_score:
                     best, best_score = (a, pw), score
         return best
+
+    def mark_auto_pick(self, i):
+        """(#394) This hole ended at the safety stop. (Rounds saved earlier may hold sets here.)"""
+        picks = getattr(self, "auto_picked", None) or [{} for _ in self.seats]
+        self.auto_picked = [q if isinstance(q, dict) else dict.fromkeys(q, True) for q in picks]
+        self.auto_picked[i][self.hole_no] = True
 
     def on_timeout(self):
         r = self.room
@@ -1361,13 +1369,13 @@ class Putt(Game):
         mode = self.s.get("timeout_mode", "autoputt")
         if mode == "penalty":
             self.strokes[i] += 1
-            self.water_penalties[i] += 1
+            if not hasattr(self, "late_penalties"):       # a round saved before they were counted apart
+                self.late_penalties = [0] * len(self.seats)
+            self.late_penalties[i] += 1
             limit = self.cap or SAFETY_CAP
             if self.strokes[i] >= limit:
                 if not self.cap:
-                    if not hasattr(self, "auto_picked"):
-                        self.auto_picked = [set() for _ in self.seats]
-                    self.auto_picked[i].add(self.hole_no)
+                    self.mark_auto_pick(i)
                 r.add_log(f"⏰ {name} ran out of time (+1 penalty · capped at {self.hole_score(i)}).", "power")
             else:
                 r.add_log(f"⏰ {name} ran out of time (+1 penalty stroke).", "power")
