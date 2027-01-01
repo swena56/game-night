@@ -85,7 +85,7 @@ if __name__ == "__main__":
         good.append(band("wins by whoever starts puzzle 1", mean(x["starter"] for x in R), .22, .5))
         good.append(band("puzzles nobody solved", sum(x["nobody"] for x in R) / max(1, sum(x["puzzles"] for x in R)), 0, .12))
         if mode == "show":
-            good.append(band("Bonus Rounds won", mean(bool(x["bonus"]) for x in R if x["bonus"] is not None), .24, .6))
+            good.append(band("Bonus Rounds won", mean(bool(x["bonus"]) for x in R if x["bonus"] is not None), .24, .7))
             good.append(band("the finale changes the leader", mean(x["flip"] for x in R), .04, .35))
             good.append(band("last before the last puzzle, first at the end", mean(x["back"] for x in R), .06, .35))
         paid = collections.defaultdict(list)

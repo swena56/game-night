@@ -6,9 +6,10 @@ TOSS_PRIZE = 1000                      # a Toss-Up, and the first spin after it
 POT_START, POT_STEP, POT_BOOST = 1000, 150, 750   # the Jackpot Round's pot: it opens with, each spin adds, a Boost adds
 ROUND_SAFE, ROUND_WIN = 750, 2500      # the Mystery Round: take this, or open it for that (or lose the round bank)
 TRIP_EACH = 500                        # what a letter pays on the Vacation wedge, on top of the card
+FREE_EACH = 500                        # what a letter pays on the Free Spin wedge, before the next spin
 FREE_AGAIN = 500                       # a second ticket pays cash: you hold one at a time
 GRAND = (10000, 1000, 2000)            # the finale of a big show: the prize, what each letter costs, the least it pays
-BONUS_PICKS = (2, 1)                   # the Bonus Round: consonants and vowels the winner adds to R S T L N E
+BONUS_PICKS = (3, 1)                   # the Bonus Round: consonants and vowels the winner adds to R S T L N E (and one more letter after a Wild)
 STAKES_MIN = 2000                      # what a solve pays at least in a High Stakes Round (1,000 elsewhere)
 
 # key -> (name, one line of rules). The line is on the round's title card and in the wheel guide.
@@ -17,28 +18,28 @@ KINDS = {
     "classic": ("Classic Round", "Spin, call a consonant, and solve the puzzle to keep what you've won."),
     "jackpot": ("Jackpot Round", f"The pot grows with every spin, and by {POT_BOOST:,} on a Boost wedge. Whoever solves takes it all."),
     "mystery": ("Mystery Round", f"Call right on a Mystery wedge, then take {ROUND_SAFE} or open it: {ROUND_WIN:,}, or your round bank is gone."),
-    "speed": ("Speed Round", "One spin sets the value for everyone. One letter a turn, vowels are free, and the clock is short."),
+    "speed": ("Speed Round", "One spin sets the value for everyone. One letter a turn, and vowels are free."),
     "prize": ("Prize Puzzle", "There's a prize on the table. Solve the puzzle and it's yours, on top of the cash."),
-    "stakes": ("High Stakes Round", f"The biggest money on any wheel, at least {STAKES_MIN:,} for a solve, and three Bankrupts."),
+    "stakes": ("High Stakes Round", f"The biggest money on any wheel, at least {STAKES_MIN:,} for a solve."),
     "race": ("Race Round", "The board fills itself in and the prize shrinks every second. One guess each."),
     "grand": ("Grand Finale", "One private answer each. Every letter that turns over cuts the prize."),
     "wager": ("Final Wager", "Bet up to your winnings on one last puzzle, then one guess each."),
-    "bonus": ("Bonus Round", "The winner spins for a prize, adds three letters, and has 30 seconds to solve it."),
+    "bonus": ("Bonus Round", "R, S, T, L, N and E are given. The winner adds 3 consonants and a vowel, plus any one letter if they landed on Wild, and has 30 seconds to solve it."),
 }
 
-# The show's wheels have 24 wedges, one Top Dollar among them, and two Bankrupts (three for High Stakes). The Speed and
+# The show's wheels have 24 wedges, one Top Dollar among them, and two Bankrupts. The Speed and
 # Bonus Rounds have 16, all cash. Cash is before the rising stakes. No two specials sit side by side, so a near miss is
 # always a miss by something.
 WHEELS = {
     "classic": [500, "free", 300, 700, "bust", 2500, 400, "wild", 600, 250, "skip", 800,
-                "jackpot", 350, "trip", 900, 700, "bust", 450, "steal", 600, "mystery", 800, 400],
+                "jackpot", 350, "trip", 900, 700, "bust", 450, 650, 600, "mystery", 800, 400],
     "jackpot": [500, "boost", 300, 700, "bust", 2000, "boost", 600, 350, "skip", 800, 450,
                 "boost", 250, "free", 900, 400, "bust", 700, "boost", 600, "trip", 500, 800],
     "mystery": [500, "mystery", 300, 700, "bust", 2000, "mystery", 600, "free", 350, "mystery", 800,
                 "skip", 450, "mystery", 900, 400, "bust", 700, "mystery", 600, "trip", 500, 800],
     "prize": [500, "trip", 300, 700, "bust", 2000, 400, "trip", 600, 350, "wild", 800,
-              "skip", 450, "trip", 900, 250, "bust", 700, "free", 600, "steal", 500, 800],
-    "stakes": [1500, "bust", 3500, 900, 1200, "steal", 800, 2000, "bust", 1000, 1400, "buzz",
+              "skip", 450, "trip", 900, 250, "bust", 700, "free", 600, 650, 500, 800],
+    "stakes": [1500, 1000, 3500, 900, 1200, 1100, 800, 2000, "bust", 1000, 1400, 1100,
                900, 1200, "skip", 2500, "trip", 1000, "bust", 1500, "jackpot", 900, 2000, "free"],
     "speed": [400, 700, 500, 900, 600, 800, 400, 1000, 500, 700, 600, 900, 400, 800, 500, 1000],
     "bonus": [3000, 4000, 2500, 5000, 3500, 7500, 2500, 4500, 3000, 6000, 2500, 4000, 3500, 10000, 3000, 5000],

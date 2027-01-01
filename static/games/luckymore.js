@@ -88,9 +88,9 @@ const LuckyMore = (() => {
   function wedgeText(v, L) {
     const [win, lose, safe] = L.mystery || [];
     return { number: L.stakes > 1 || L.stake > 1 ? `Call a consonant: this much for each one on the board. Cash pays ×${L.stake} in this puzzle.` : 'Call a consonant: this much for each one on the board.',
-      bust: 'Your round bank is gone, with any vacation card, and so is your turn.', skip: 'Your turn ends. The bank stays yours.', wild: 'A letter turns over by itself, and pays 250 each. You keep the wheel.',
-      steal: 'Call right: 300 a letter, and 500 out of the leader\'s bank.', jackpot: `Call right and the jackpot is yours: ${num(L.jackpot)} now. It grows until somebody wins it.`, vowel: 'Call a vowel for nothing. It pays 100 each.', peek: 'A letter turns over. No cash, but you keep the wheel.',
-      mystery: `Call right, then take ${num(safe)} or open it: ${num(win)} more, or ${lose == null ? 'your whole round bank is gone' : `${num(lose)} less`}.`, buzz: 'Everybody may solve for six seconds. One guess each.', free: 'A ticket that saves your turn once, after a Skip, a wrong letter or a wrong answer.',
+      bust: 'Your round bank is gone, with any vacation card, and so is your turn.', skip: 'Your turn ends. The bank stays yours.', wild: `A letter turns over by itself, and pays 250 each. You keep the wheel.${L.rundown?.parts?.includes('bonus') ? ' Win the show and you add one more letter in the Bonus Round.' : ''}`,
+      jackpot: `Call right and the jackpot is yours: ${num(L.jackpot)} now. It grows until somebody wins it.`, vowel: 'Call a vowel for nothing. It pays 100 each.', peek: 'A letter turns over. No cash, but you keep the wheel.',
+      mystery: `Call right, then take ${num(safe)} or open it: ${num(win)} more, or ${lose == null ? 'your whole round bank is gone' : `${num(lose)} less`}.`, free: 'Call a letter for 500 each, then spin again, right or wrong. After a right one you keep the ticket: it saves your turn once.',
       trip: 'Call right for 500 a letter and a vacation card worth 1,550 to 2,500. Solve this puzzle and it is yours.', boost: 'Call right for 500 a letter, and 750 goes into the pot.' }[v] || '';
   }
   function guide(box) {

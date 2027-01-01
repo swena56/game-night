@@ -148,7 +148,7 @@ UI.lucky = (() => {
 
   // ---------- the clock: a bar that empties while something is due, for everyone at the table
   let clockFrom = 0, clockLeft = null, clockMax = 1, clockStage = '', lastSecond = 0;
-  const TIMED = new Set(['spin', 'letter', 'vowel', 'mystery', 'risk', 'buzz', 'rapid', 'vote', 'wager', 'final', 'grand', 'bonus_spin', 'bonus_pick', 'bonus']);
+  const TIMED = new Set(['spin', 'letter', 'vowel', 'mystery', 'risk', 'rapid', 'vote', 'wager', 'final', 'grand', 'bonus_spin', 'bonus_pick', 'bonus']);
   function tickClock(t) {
     const bar = $('lkClock'), L = S?.lucky;
     if (!bar || !L) return;
@@ -376,14 +376,14 @@ UI.lucky = (() => {
     if (S.phase !== 'playing' || L.author || !L.seats.includes(me) || S.me?.eliminated) return null;
     if (L.stage === 'grand') return L.grand?.mine ? null : 'grand';
     if (L.stage === 'final') return L.final?.guessed?.includes(me) ? null : 'final';
-    if (L.stage === 'speed' || L.stage === 'buzz') return L.buzzer === me ? 'solve' : null;
+    if (L.stage === 'speed') return L.buzzer === me ? 'solve' : null;
     if (L.stage === 'bonus') return L.bonus?.p === me ? 'solve' : L.bonus?.along.includes(me) ? null : 'along';
     if (ctx.myTurn) return L.stage === 'spin' || L.stage === 'rapid' ? 'solve' : null;
     return L.locks?.can ? 'lock' : null;
   }
   // nobody should have to press Solve when solving is all there is to do
   const mustSolve = (L) => { const k = solveKind(L); return k === 'grand' || k === 'final' || (k === 'solve' && (L.stage === 'bonus' || L.buzzer === S.me?.id)); };
-  const canBuzz = (L) => { const me = S.me?.id; return S.phase === 'playing' && (L.stage === 'speed' || L.stage === 'buzz') && !L.buzzer && L.seats.includes(me) && !S.me?.eliminated && !L.author && !(L.speed?.locked ?? L.buzzLocked ?? []).includes(me); };
+  const canBuzz = (L) => { const me = S.me?.id; return S.phase === 'playing' && L.stage === 'speed' && !L.buzzer && L.seats.includes(me) && !S.me?.eliminated && !L.author && !(L.speed?.locked ?? []).includes(me); };
   function buzz() { if (canBuzz(S.lucky)) { LuckySound.cue('press'); send('buzz'); } }
   function openSolve() {
     const kind = solveKind();
@@ -458,22 +458,26 @@ UI.lucky = (() => {
     if (!allowed(L, ch)) return nudge(L.stage === 'vowel' ? 'Call a vowel: A, E, I, O or U.' : 'Call a consonant. Vowels are bought.');
     return send('letter', { letter: ch });
   }
-  // the Bonus Round's own letters: two consonants and a vowel, changed as often as you like until you lock them in
+  // the Bonus Round's own letters: three consonants and a vowel (and one of either after a Wild), changed as often as you like
   function choose(ch) {
-    const L = S.lucky, [nc, nv] = L.bonus.need, vowel = VOW.includes(ch);
+    const L = S.lucky, [nc, nv, more] = L.bonus.need, vowel = VOW.includes(ch), isV = (c) => VOW.includes(c);
     if (L.called.includes(ch)) return nudge(`${ch} is up already.`);
     if (picks.includes(ch)) picks = picks.filter((c) => c !== ch);
-    else { const same = picks.filter((c) => VOW.includes(c) === vowel); if (same.length >= (vowel ? nv : nc)) picks = picks.filter((c) => c !== same[0]); picks.push(ch); }
+    else {
+      const same = picks.filter((c) => isV(c) === vowel), others = picks.length - same.length, spare = more - Math.max(0, others - (vowel ? nc : nv));
+      if (same.length >= (vowel ? nv : nc) + spare) picks = picks.filter((c) => c !== same[0]);
+      picks.push(ch);
+    }
     LuckySound.cue('type'); draw();
   }
-  const picked = (L) => L.bonus && picks.length === L.bonus.need[0] + L.bonus.need[1];
+  const picked = (L) => L.bonus && picks.length === L.bonus.need.reduce((a, b) => a + b, 0);
   function paintKeys() {
     const L = S.lucky, typing = !!sv?.open, call = calling(L), own = picking(L), mask = maskOf(L);
     for (const b of $('lkKeys').querySelectorAll('.lk-key')) {
       const ch = b.dataset.ch, gone = typing || L.stage === 'final' ? !canType(ch) : L.called.includes(ch), hit = gone && mask.includes(ch), guess = !typing && L.pick?.can && !gone && !VOW.includes(ch);
       const live = typing || own ? !gone : guess || (call && !gone && allowed(L, ch)), on = (guess && ch === L.pick.mine) || (own && picks.includes(ch));
       b.disabled = !live;
-      for (const [c, v] of [['live', live], ['gone', gone && !hit], ['hit', hit], ['predict', !!guess], ['chosen', on]]) b.classList.toggle(c, !!v);
+      for (const [c, v] of [['live', live], ['gone', gone], ['predict', !!guess], ['chosen', on]]) b.classList.toggle(c, !!v);
       if (guess || own) b.setAttribute('aria-pressed', String(!!on)); else b.removeAttribute('aria-pressed');
       b.ariaLabel = `${guess ? 'Predict ' : ''}${ch}${hit ? ', on the board' : gone ? ', called, not there' : ''}`;
     }
@@ -538,13 +542,13 @@ UI.lucky = (() => {
           <div id="lkPicks" class="lk-picks" hidden></div>
           ${btn('lkSpin', 'gold big', '', 'SPIN', '<small>hold for power</small>')}
           ${btn('lkBuzz', 'red big', 'buzz', 'BUZZ IN')}
-          ${btn('lkBuy', '', 'vowel', '')}
+          ${btn('lkBuy', '', 'vowel', 'Vowel', '<small></small>')}
           ${btn('lkSolveBtn', '', 'solve', 'Solve', '<small id="lkWorth"></small>')}
           ${btn('lkRiskGo', 'gold', 'cash', '')}${btn('lkRiskNo', '', '', 'Pass')}
           ${btn('lkTake', '', 'cash', '', '<small>the sure thing</small>')}${btn('lkFlip', 'gold', 'mystery', 'Open it', '<small></small>')}
           ${btn('lkLock', 'violet', 'lock', 'Lock it in', '<small id="lkLockN"></small>')}
           ${btn('lkCancel', '', '', 'Not yet')}${btn('lkSubmit', 'gold', '', '')}
-          ${btn('lkChoose', 'gold', '', 'Turn them over')}
+          ${btn('lkChoose', 'gold', '', 'Reveal')}
         </div>
         <div id="lkKeys" class="lk-pad" role="group" aria-label="Letters"></div>
         <div id="lkSum" class="lk-over lk-sum" hidden></div><div id="lkVote" class="lk-over" hidden></div><div id="lkFinal" class="lk-over" hidden></div>
@@ -693,7 +697,7 @@ UI.lucky = (() => {
     plate(L);
     const me = S.me?.id, mine = ctx.myTurn, st = L.stage, on = S.phase === 'playing', seat = L.seats.includes(me), typing = !!sv?.open, kind = solveKind(L), who = nameOf(S.turn);
     const spinNow = on && mine && spinStage(L) && !typing, bank = L.bank[me] ?? 0, champ = L.bonus?.p, vowels = [...VOW].some((v) => !L.called.includes(v)), w = L.spin && L.wedge != null && L.wedge !== 'bought' ? L.wedges[L.spin.wedge] : null;
-    const locked = (L.speed?.locked ?? L.buzzLocked ?? []).includes(me), last = L.last;
+    const locked = (L.speed?.locked ?? []).includes(me), last = L.last;
     let name = '', say = '';
     if (!on) say = last?.answer ? 'What a show!' : '';
     else if (S.paused) say = 'Paused.';
@@ -701,7 +705,7 @@ UI.lucky = (() => {
       name = L.buzzer === me ? 'You buzzed in' : kind === 'lock' ? 'Lock it in' : kind === 'along' ? 'Play along' : 'Solve it';
       say = kind === 'lock' ? 'Fill in the blanks. Being wrong costs nothing.' : kind === 'grand' || kind === 'final' ? 'You get one guess.' : kind === 'along' ? 'What would you have said?' : 'Fill in the blanks.';
     } else if (st === 'vote') say = 'Vote for the next category.';
-    else if (st === 'speed' || st === 'buzz') { name = L.buzzer ? nameOf(L.buzzer) : ''; say = L.buzzer ? 'buzzed in…' : locked ? 'You had your guess. The others are still in it.' : seat ? 'Know it? Buzz in!' : 'Who gets there first?'; }
+    else if (st === 'speed') { name = L.buzzer ? nameOf(L.buzzer) : ''; say = L.buzzer ? 'buzzed in…' : locked ? 'You had your guess. The others are still in it.' : seat ? 'Know it? Buzz in!' : 'Who gets there first?'; }
     else if (st === 'wheel') { name = mine ? 'Your spin' : who; say = mine ? 'Round and round it goes…' : 'spins…'; }
     else if (st === 'solved') { name = last?.pid ? nameOf(last.pid) : ''; say = last?.pid ? 'solved it!' : 'Nobody got it.'; }
     else if (st === 'results') say = L.bonus ? `${nameOf(champ)} wins the show, and goes on to the Bonus Round.` : 'The answers are in.';
@@ -710,7 +714,7 @@ UI.lucky = (() => {
     else if (st === 'final') say = kind ? 'One guess at the final puzzle.' : 'Your guess is in.';
     else if (champ && st.startsWith('bonus')) {
       name = champ === me ? 'Bonus Round' : nameOf(champ);
-      say = champ === me ? { bonus_spin: 'Spin for your prize.', bonus_pick: `Choose ${L.bonus.need[0]} consonants and ${L.bonus.need[1] === 1 ? 'a vowel' : `${L.bonus.need[1]} vowels`}.`, bonus: 'As many guesses as you like!' }[st]
+      say = champ === me ? { bonus_spin: 'Spin for your prize.', bonus_pick: L.bonus.need[2] ? `${L.bonus.need[0]} consonants, a vowel, +1 for Wild` : `Choose ${L.bonus.need[0]} consonants and a vowel.`, bonus: 'As many guesses as you like!' }[st]
         : { bonus_spin: 'spins for the prize…', bonus_pick: 'chooses the letters…', bonus: L.bonus.along.includes(me) ? 'is thinking. Your own answer is in.' : 'is thinking…' }[st];
     } else if (mine) {
       name = 'Your turn';
@@ -725,7 +729,7 @@ UI.lucky = (() => {
     const spinB = $('lkSpin'); show(spinB, spinNow); spinB.disabled = L.consLeft === false && st === 'spin';
     show($('lkBuzz'), canBuzz(L));
     const buy = $('lkBuy'); show(buy, spinNow && st === 'spin' && !!L.buy); buy.disabled = bank < (L.buy ?? 0) || !vowels;
-    set(buy.querySelector('span'), vowels ? `Vowel −${num(L.buy)}` : 'No vowels left'); buy.title = !vowels ? 'Every vowel has been called.' : bank < (L.buy ?? 0) ? `A vowel costs ${num(L.buy)} from this round's money.` : `Buy a vowel for ${num(L.buy)} from this round's money`;
+    set(buy.querySelector('small'), vowels ? `costs ${num(L.buy)}` : 'none left'); buy.title = !vowels ? 'Every vowel has been called.' : bank < (L.buy ?? 0) ? `A vowel costs ${num(L.buy)} from this round's money.` : `Buy a vowel for ${num(L.buy)} from this round's money`;
     const solveB = $('lkSolveBtn'); show(solveB, !typing && !!kind && kind !== 'lock'); set($('lkWorth'), kind === 'solve' && mine && L.worth ? `wins ${num(L.worth)}` : ''); solveB.classList.toggle('gold', !!kind && !spinNow);
     set(solveB.querySelector('span'), kind === 'along' ? 'Play along' : 'Solve');
     const risk = on && mine && st === 'risk', pass = risk || (on && mine && !typing && ((st === 'rapid' && L.chance) || (st === 'spin' && L.consLeft === false && (!vowels || bank < (L.buy || Infinity)))));
@@ -738,7 +742,10 @@ UI.lucky = (() => {
     set($('lkSubmit').lastElementChild, todo ? `${todo} letter${todo === 1 ? '' : 's'} to go` : kind === 'lock' ? `Lock it in: +${num(L.locks?.bonus)}` : 'That\'s my answer');
     // your own letters in the Bonus Round
     const own = picking(L); show($('lkPicks'), own); show($('lkChoose'), own); $('lkChoose').disabled = !picked(L);
-    if (own) { const [nc, nv] = L.bonus.need, c = picks.filter((x) => !VOW.includes(x)), v = picks.filter((x) => VOW.includes(x)), box = $('lkPicks'); box.innerHTML = ''; for (let i = 0; i < nc; i++) box.append(ctx.el('i', c[i] ? 'on' : '', c[i] || '')); for (let i = 0; i < nv; i++) box.append(ctx.el('i', 'vowel' + (v[i] ? ' on' : ''), v[i] || '')); }
+    if (own) {
+      const [nc, nv, more] = L.bonus.need, c = picks.filter((x) => !VOW.includes(x)), v = picks.filter((x) => VOW.includes(x)), box = $('lkPicks'), slot = (cls, ch) => box.append(ctx.el('i', cls + (ch ? ' on' : ''), ch || ''));
+      box.innerHTML = ''; for (let i = 0; i < nc; i++) slot('', c[i]); for (let i = 0; i < nv; i++) slot('vowel', v[i]); if (more) slot('wild', c[nc] || v[nv]);
+    }
     // when there is nothing to press, the row says what the wheel gave or what you can do meanwhile
     const lockMine = L.locks?.mine, predict = !typing && L.pick?.can;
     const rides = on && mine && st === 'wheel', prizes = rides && champ ? L.wedges.map((x) => x.value).filter((v) => typeof v === 'number') : [];
@@ -757,13 +764,13 @@ UI.lucky = (() => {
     $('lkDesk').classList.toggle('idle', !!card && !mine);
     const can = canSpin(); $('lkStage').classList.toggle('can-spin', can); show($('lkFlick'), can && LuckyMore.counts().flicks < 2 && st === 'spin');
     // the wedge it stopped on stays named on the wheel while it matters
-    if (!anim) { const keep = on && w && ['letter', 'vowel', 'buzz', 'mystery'].includes(st); show($('lkResult'), !!keep && $('lkMarquee').hidden); if (keep) { set($('lkResult'), A.wordOf(w)); $('lkResult').classList.remove('live'); lit = L.spin.wedge; } keepLit = !!keep; dirty = true; }
+    if (!anim) { const keep = on && w && ['letter', 'vowel', 'mystery'].includes(st); show($('lkResult'), !!keep && $('lkMarquee').hidden); if (keep) { set($('lkResult'), A.wordOf(w)); $('lkResult').classList.remove('live'); lit = L.spin.wedge; } keepLit = !!keep; dirty = true; }
   }
   // what the wedge is worth, in a few words
   function deal(L, w) {
     const each = `${num(L.value)} for each one on the board`;
-    return L.wedge === 'bought' ? 'Choose the vowel you bought.' : ({ jackpot: `${each}, plus the jackpot of ${num(L.jackpot)}!`, steal: `${each}, and up to 500 from the leader`, mystery: `Get it right, then take ${num(L.mystery[2])} or open it`, trip: `${each}, and a vacation card`,
-      boost: `${each}, and 750 more in the pot`, vowel: `${num(L.value)} for each one`, buzz: 'Anyone may solve now' })[w?.value] || each;
+    return L.wedge === 'bought' ? 'Choose the vowel you bought.' : ({ jackpot: `${each}, plus the jackpot of ${num(L.jackpot)}!`, free: `${each}. Then spin again, right or wrong`, mystery: `Get it right, then take ${num(L.mystery[2])} or open it`, trip: `${each}, and a vacation card`,
+      boost: `${each}, and 750 more in the pot`, vowel: `${num(L.value)} for each one` })[w?.value] || each;
   }
 
   // ---------- the contestants. Round money big and lit, the total below it, what they hold in words when you tap
@@ -807,8 +814,8 @@ UI.lucky = (() => {
       for (const [c, v] of [['now', acting && S.phase === 'playing'], ['hot', id === S.turn && L.hits >= 3], ['sealed', sealed], ['out', p.eliminated], ['me', id === S.me?.id], ['solving', L.attempt === id], ['away', p.online === false || p.away]]) d.classList.toggle(c, !!v);
       set(d.querySelector('.lk-pn'), `${L.teams ? 'ABC'[L.teams[id]] + ' · ' : ''}${plain(p.name)}${id === S.me?.id && (L.seats.length < 5 || innerWidth > 1000) ? ' (you)' : ''}`);   // (a narrow podium has room for the name only; its glow says it's yours)
       d.querySelector('.lk-pn').classList.toggle('lead', best > 0 && (L.total[id] ?? 0) === best);
-      set(d.querySelector('.lk-state'), p.eliminated ? 'Left' : p.standin ? 'Autopilot' : p.away || p.online === false ? 'Away' : L.grand && sealed ? 'Answer in' : L.final && sealed ? 'Ready' : L.speed?.locked?.includes(id) || L.buzzLocked?.includes(id) ? 'Had a guess' : '');
-      const hold = [L.locks?.in?.includes(id) && 'lock', L.tickets?.includes(id) && 'free', L.trips?.[id] && 'trip', L.streak?.by === id && L.streak.n >= 2 && 'flame'].filter(Boolean), tk = d.querySelector('.lk-tokens');
+      set(d.querySelector('.lk-state'), p.eliminated ? 'Left' : p.standin ? 'Autopilot' : p.away || p.online === false ? 'Away' : L.grand && sealed ? 'Answer in' : L.final && sealed ? 'Ready' : L.speed?.locked?.includes(id) ? 'Had a guess' : '');
+      const hold = [L.locks?.in?.includes(id) && 'lock', L.tickets?.includes(id) && 'free', L.wilds?.includes(id) && 'wild', L.trips?.[id] && 'trip', L.streak?.by === id && L.streak.n >= 2 && 'flame'].filter(Boolean), tk = d.querySelector('.lk-tokens');
       if (tk.dataset.k !== hold.join()) { const had = (tk.dataset.k || '').split(','); tk.dataset.k = hold.join(); tk.innerHTML = ''; for (const h of hold) tk.append(A.icon(h, had.includes(h) ? '' : 'new')); }
       d.ariaLabel = `${plain(p.name)}: ${num(L.bank[id])} this round, ${num(L.total[id])} in all`;
     }
@@ -817,6 +824,7 @@ UI.lucky = (() => {
     const L = S.lucky, c = L.cast?.[id], out = [`${nameOf(id)}: ${num(L.bank[id])} this round (only a solve keeps it), ${num(L.total[id])} won so far.`];
     if (c) out.push(`${c[0]}, ${c[1]} computer player.`);
     if (L.tickets?.includes(id)) out.push('Holds a Free Spin: it saves one lost turn.');
+    if (L.wilds?.includes(id)) out.push('Landed on Wild: one more letter in the Bonus Round.');
     if (L.trips?.[id]) out.push(`Holds a vacation card (${L.trips[id][1]}, ${num(L.trips[id][3])}): solving wins it.`);
     if (L.locks?.in?.includes(id)) out.push('Has locked in an answer for this puzzle.');
     return out.join(' ');
@@ -874,7 +882,7 @@ UI.lucky = (() => {
       at += motion() ? GAP[e.k] ?? 120 : 0;
     }
   }
-  const HOW = { jackpot: 'JACKPOT!', steal: 'STOLEN!', trip: 'A VACATION!', pot: 'THE POT GROWS!' };
+  const HOW = { jackpot: 'JACKPOT!', trip: 'A VACATION!', pot: 'THE POT GROWS!' };
   function play(e, L) {
     const me = S.me?.id, p = e.p, board = $('lkBoard'), wheel = $('lkMark'), quick = !!L.fast?.includes(me) || L.pace === 'quick';
     LuckyHost.event(e, { L, S, me, quick, name: nameOf, bubble, player: ctx.player, signOff: ending(L) });
@@ -885,16 +893,15 @@ UI.lucky = (() => {
       case 'buzz': LuckySound.cue('buzz'); react(p, 'shock', 900); cue(p === me ? 'YOU\'RE IN!' : `${nameOf(p)} IS IN!`, 'red', 900); break;
       case 'late': LuckySound.cue('miss'); react(p, 'sad'); cue('TOO LATE', 'dim', 1000); break;
       case 'nobody': LuckySound.cue('nobody'); LuckySound.crowd('aww'); break;
-      case 'open': LuckySound.cue('open'); cue('EVERYONE CAN SOLVE', 'red', 1300); break;
       case 'spin': if (p !== me) LuckySound.cue('spin'); break;
       case 'bust': LuckySound.crowd('aww'); react(p, 'shock', 2200); cue('BANKRUPT', 'bad', 1500, e.n ? `−${num(e.n)}${e.trip ? ' and the vacation card' : ''}` : 'Nothing in the bank to lose'); if (e.n) sparks(pod(p), 16, ['#ff4d6d', '#8a1530', '#3a0d1c'], 60); if (p === me) ctx.buzz?.(120); break;
       case 'skip': react(p, 'sad'); cue('SKIP', 'dim', 900, `${nameOf(p)} loses the turn`); break;
-      case 'ticket': LuckySound.cue('ticket'); react(p, 'happy'); if (e.n) pay(p, `+${num(e.n)}`, wheel); cue('FREE SPIN', 'good', 1200, e.n ? `A second ticket: +${num(e.n)}` : 'It saves one lost turn'); break;
+      case 'ticket': LuckySound.cue('ticket'); react(p, 'happy'); if (e.n) pay(p, `+${num(e.n)}`, wheel); cue('FREE SPIN', 'good', 1200, e.n ? `A second ticket: +${num(e.n)}. Call a letter` : 'Call a letter, then spin again'); break;
       case 'saved': LuckySound.cue('ticket'); react(p, 'happy'); cue('SAVED!', 'good', 1200, 'The Free Spin ticket keeps the turn'); break;
       case 'second': LuckySound.cue('ticket'); cue('SECOND CHANCE', 'good', 1200, 'Last place gets one more go this round'); break;
       case 'risk': LuckySound.cue('coin'); break;
       case 'letter': letterCue(e, board, wheel, me); break;
-      case 'miss': LuckySound.cue('miss'); react(p, 'sad'); keyMark(e.ch); cue(e.again ? `${e.ch} WAS CALLED` : `NO ${e.ch}`, 'dim', 850); break;
+      case 'miss': LuckySound.cue('miss'); react(p, 'sad'); cue(e.again ? `${e.ch} WAS CALLED` : `NO ${e.ch}`, 'dim', 850); break;
       case 'vowel': LuckySound.cue('buy'); pay(p, `−${num(e.n)}`, pod(p), 'red'); break;
       case 'mystery': if (e.step === 'take') { LuckySound.cue('coin'); pay(p, `+${num(e.n)}`, wheel); react(p, 'happy'); break; }
         LuckySound.cue(e.step === 'win' ? 'jackpot' : 'bust'); LuckySound.crowd(e.step === 'win' ? 'cheer' : 'aww'); react(p, e.step === 'win' ? 'happy' : 'shock', 2200); gfx?.cue(e.step === 'win' ? 'jackpot' : 'bust');
@@ -909,7 +916,7 @@ UI.lucky = (() => {
       case 'final': LuckySound.cue('card'); break;
       case 'grand': LuckySound.cue('solve'); LuckySound.crowd('cheer'); gfx?.cue('solve'); for (const [id, won] of e.rows) if (won > 0) { react(id, 'happy', 3000); pay(id, `+${num(won)}`, board); } if (e.rows.some(([id, won]) => id === me && won > 0)) ctx.confetti?.(); break;
       case 'results': LuckySound.cue('win'); LuckySound.crowd('cheer'); gfx?.cue('solve'); react(p, 'happy', 4000); sparks(pod(p), 50, GOLD, 240); break;
-      case 'bonus': if (e.step === 'prize') { cue(num(e.n), 'gold', 1500, 'That\'s what it\'s for'); LuckySound.cue('jackpot'); } else if (e.step === 'letters') LuckySound.cue('attempt');
+      case 'bonus': if (e.step === 'prize') { sparks(wheel, 50, GOLD, 240); LuckySound.cue('jackpot'); } else if (e.step === 'letters') LuckySound.cue('attempt');
         else { LuckySound.cue(e.step === 'won' ? 'win' : 'nobody'); LuckySound.crowd(e.step === 'won' ? 'cheer' : 'aww'); react(p, e.step === 'won' ? 'happy' : 'sad', 4000); if (e.step === 'won') { gfx?.cue('solve'); ctx.confetti?.(); pay(p, `+${num(e.n)}`, board); } } break;
       case 'over': later(ending(L)[0], () => crown([e.p].flat().filter(Boolean), L)); break;
     }
@@ -917,16 +924,15 @@ UI.lucky = (() => {
   // “two T's at 700”: said on the board, then paid to the podium once the tiles have turned
   function letterCue(e, board, wheel, me) {
     const wait = motion() ? Math.max(0, Math.min(1100, flipping - now() - 250)) : 0, big = Object.keys(HOW).find((k) => e[k]);
-    react(e.p, 'happy'); LuckySound.crowd(e.n >= 3 || big || e.gain >= 2000 ? 'cheer' : 'clap', e.n); if (e.p === me) ctx.buzz?.(Array.from({ length: Math.min(6, e.n || 1) }, () => [14, 110]).flat().slice(0, -1)); gfx?.cue('hit'); keyMark(e.ch, true);
-    if (e.gain || e.steal) {
-      const sum = e.each && e.n > 1 ? `${num(e.each)} × ${e.n}` : ''; pay(e.p, `+${num(e.gain + (e.steal || 0))}`, board, 'gold', wait);
-      cue(big ? HOW[big] : `+${num(e.gain)}`, big ? 'gold' : 'good', big ? 1500 : 1050, big === 'jackpot' ? `+${num(e.gain)}` : big === 'steal' ? `${num(e.steal)} from ${nameOf(e.of)}` : big === 'trip' ? 'Solve the puzzle to win it' : big === 'pot' ? `+${num(e.pot)}` : sum || (e.how === 'wild' ? 'A free letter' : ''));
+    react(e.p, 'happy'); LuckySound.crowd(e.n >= 3 || big || e.gain >= 2000 ? 'cheer' : 'clap', e.n); if (e.p === me) ctx.buzz?.(Array.from({ length: Math.min(6, e.n || 1) }, () => [14, 110]).flat().slice(0, -1)); gfx?.cue('hit');
+    if (e.gain) {
+      const sum = e.each && e.n > 1 ? `${num(e.each)} × ${e.n}` : ''; pay(e.p, `+${num(e.gain)}`, board, 'gold', wait);
+      cue(big ? HOW[big] : `+${num(e.gain)}`, big ? 'gold' : 'good', big ? 1500 : 1050, big === 'jackpot' ? `+${num(e.gain)}` : big === 'trip' ? 'Solve the puzzle to win it' : big === 'pot' ? `+${num(e.pot)}` : sum || (e.how === 'wild' ? 'A free letter' : ''));
     } else if (e.how === 'peek') cue(`${e.ch} × ${e.n}`, 'cool', 950, 'A free look'); else cue(`${e.n} × ${e.ch}`, 'good', 850);
     if (e.n >= 3 || e.gain >= 2000) later(wait, () => {   // a call that pays: the board says so as well
       const w = $('lkWall'); w.classList.remove('surge'); void w.offsetWidth; w.classList.add('surge'); setTimeout(() => w.classList.remove('surge'), 1100);
       sparks(board, Math.min(60, 16 + Math.round((e.gain || 0) / 90)), GOLD, 200);
     });
-    if (big === 'steal') { react(e.of, 'shock', 1800); pay(e.of, `−${num(e.steal)}`, pod(e.of), 'red'); }
     if (big === 'jackpot') { LuckySound.cue('jackpot'); gfx?.cue('jackpot'); sparks(wheel, 60, GOLD, 240); ctx.confetti?.(); }
   }
   // ---------- the end of the show: first what the last puzzle brought, then the winner, then the app's card with the report.
@@ -955,7 +961,6 @@ UI.lucky = (() => {
     show(box, true); count(sum, 0, won, Math.min(1500, (end - at) / 2), 300); later(end - at, () => { ctx.showOver?.(); curtain(); });
     gfx?.cue('solve'); later(250, () => sparks(faces_, 60, [...GOLD, '#b07cff', '#ff5aa8', '#4fd8ff'], 260)); if (mine) ctx.confetti?.();
   }
-  function keyMark(ch, good = false) { const b = $('lkKeys').querySelector(`[data-ch="${ch}"]`); if (!b) return; const c = good ? 'yes' : 'nope'; b.classList.remove('yes', 'nope'); void b.offsetWidth; b.classList.add(c); setTimeout(() => b.classList.remove(c), 900); }
   function solved(e, L, me) {
     LuckySound.cue('solve'); LuckySound.crowd('cheer', 3); gfx?.cue('solve'); react(e.p, 'happy', 4000);
     cue(e.p === me ? 'YOU SOLVED IT!' : `${nameOf(e.p)} SOLVED IT!`, 'gold', 1700, `+${num(e.n)}`); pay(e.p, `+${num(e.n)}`, $('lkBoard'), 'gold', 350);
@@ -972,7 +977,7 @@ UI.lucky = (() => {
   function lights(L) {
     if (!gfx) return;
     const st = L.stage, over = S.phase !== 'playing', actor = L.buzzer || (sv?.open && ctx.myTurn ? S.me?.id : L.attempt) || null, champ = L.bonus?.p;
-    const name = over ? 'win' : st === 'solved' ? (L.last?.pid ? 'win' : 'dark') : st === 'results' ? 'win' : actor ? 'solve' : st === 'speed' || st === 'buzz' ? 'toss' : st === 'wheel' ? 'wheel' : ['grand', 'final', 'wager', 'bonus'].includes(st) ? 'final' : ['letter', 'vowel', 'mystery', 'rapid', 'bonus_pick'].includes(st) ? 'letter' : st === 'vote' ? 'open' : 'turn';
+    const name = over ? 'win' : st === 'solved' ? (L.last?.pid ? 'win' : 'dark') : st === 'results' ? 'win' : actor ? 'solve' : st === 'speed' ? 'toss' : st === 'wheel' ? 'wheel' : ['grand', 'final', 'wager', 'bonus'].includes(st) ? 'final' : ['letter', 'vowel', 'mystery', 'rapid', 'bonus_pick'].includes(st) ? 'letter' : st === 'vote' ? 'open' : 'turn';
     const id = over ? [S.winner].flat()[0] : st === 'solved' ? L.last?.pid : actor || champ || S.turn;
     gfx.mood(name, { who: id, color: id ? colorOf(id) : null }); dirty = true;
   }
@@ -983,7 +988,6 @@ UI.lucky = (() => {
     let t = '', big = '', small = '', secs = false;
     if (over) { t = 'THE WINNER'; big = [S.winner].flat().filter(Boolean).map(nameOf).join(' & ') || 'A TIE'; small = S.winner ? num(L.total[[S.winner].flat()[0]]) : ''; }
     else if (st === 'speed') { t = L.kind === 'tossup' ? 'TOSS-UP' : 'RACE'; big = L.buzzer ? nameOf(L.buzzer) : num(L.speed.value); small = L.buzzer ? 'has the answer?' : L.kind === 'tossup' ? 'and the first spin' : 'and falling'; }
-    else if (st === 'buzz') { t = 'BUZZ'; big = L.buzzer ? nameOf(L.buzzer) : ''; secs = !L.buzzer; small = L.buzzer ? 'has the answer?' : 'anyone can solve'; }
     else if (st === 'grand') { t = 'GRAND FINALE'; big = num(L.grand.mine?.[1] ?? L.grand.value); small = L.grand.mine ? 'if you\'re right' : 'less with every letter'; }
     else if (st === 'wager') { t = 'FINAL WAGER'; big = L.final.category; small = `${L.final.wagered.length} of ${L.seats.length} ready`; }
     else if (st === 'final') { t = 'FINAL WAGER'; secs = true; small = L.final.mine != null ? `your wager: ${num(L.final.mine)}` : 'seconds'; }
@@ -1038,7 +1042,7 @@ UI.lucky = (() => {
   }
 
   const turnText = (s) => s.phase !== 'playing' ? null
-    : ({ grand: 'Grand Finale', wheel: 'Spinning…', solved: 'Solved!', vote: 'Vote!', speed: s.lucky.kind === 'tossup' ? 'Toss-Up!' : 'Race!', buzz: 'Anyone can solve!', wager: 'Final Wager', final: 'Final puzzle', results: 'The results', bonus_spin: 'Bonus Round', bonus_pick: 'Bonus Round', bonus: 'Bonus Round' })[s.lucky.stage] ?? null;
+    : ({ grand: 'Grand Finale', wheel: 'Spinning…', solved: 'Solved!', vote: 'Vote!', speed: s.lucky.kind === 'tossup' ? 'Toss-Up!' : 'Race!', wager: 'Final Wager', final: 'Final puzzle', results: 'The results', bonus_spin: 'Bonus Round', bonus_pick: 'Bonus Round', bonus: 'Bonus Round' })[s.lucky.stage] ?? null;
   const ownTimer = (s) => ['grand', 'solved', 'speed', 'results', 'bonus', 'wheel'].includes(s.lucky.stage);   // those pauses aren't anyone's turn clock
   return { mount, render, unmount, turnText, ownTimer, ownSounds: true, overDelay: (v) => (motion() ? ending(v.lucky)[1] + 4000 : 0),   // (crown() brings the card itself; this is for a screen that missed it)
     gameResults: (L) => LuckyMore.results(L, S),

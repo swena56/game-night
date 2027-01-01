@@ -511,6 +511,9 @@ class Room:
             self.settings.setdefault("course", "301" if self.phase == "lobby" else "archery")
         if self.settings["game"] == "putt":
             self.settings.setdefault("drill", "full")
+        for old in (self.settings if self.settings["game"] == "lucky" else {}, self.saved.get("lucky", {})):
+            if old.pop("buzz", None) is not None and old.get("clock") == 15:   # from before the Buzz wedge went: 15 s was the default then, 30 s is now
+                old["clock"] = 30
         if self.settings["game"] == "lucky":
             for k, (_, _, d) in GAMES["lucky"].settings_schema.items():
                 self.settings.setdefault(k, d)

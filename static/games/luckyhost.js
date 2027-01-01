@@ -42,7 +42,6 @@ const LuckyHost = (() => {
     skip: ['Skip! Hold that thought, {p}.', 'No turn for {p}. The wheel moves on.'],
     jackpotwedge: ['The Jackpot wedge! One right letter wins {n}…', 'It\'s on the Jackpot! Deep breath, {p}.'],
     jackpotwin: ['THE JACKPOT! {p} takes {n}!', 'Would you believe it? {n} for {p}!', 'That\'s the big one! Well played, {p}.'],
-    steal: ['Light fingers! {n} moves from {o} to {p}.', 'Sorry, {o}. {p} will take that {n}.'],
     trip: ['{p} picks up a vacation card. Solve it and start packing!', 'Get the suitcase out, {p}. Now you only have to solve it.'],
     ticket: ['A Free Spin ticket for {p}. Keep it somewhere safe.', 'That ticket will save a turn one day, {p}.'],
     saved: ['And that\'s what the ticket is for!', 'Saved! {p} stays at the wheel.'],
@@ -124,7 +123,6 @@ const LuckyHost = (() => {
       case 'second': return go('second', { weight: 2 });
       case 'letter':
         if (e.jackpot) return go('jackpotwin', { n: num(e.gain), weight: 3 });
-        if (e.steal) return go('steal', { n: num(e.steal), weight: 2 });
         if (e.trip) return go('trip', { weight: 2 });
         return e.n >= 3 ? go('many', { k: ['', '', '', 'three', 'four', 'five', 'six', 'seven'][e.n] || e.n, weight: 2 }) : undefined;
       case 'hot': return go('hot', { weight: 2 });

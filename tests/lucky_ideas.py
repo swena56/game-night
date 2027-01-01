@@ -1,5 +1,4 @@
-"""Lucky Letters ideas #918–#937 (server side): wild letter in the view (#927), steal skips players who left
-(#928), a timed-out bought vowel is refunded (#929), leaving mid-turn (#930), the solve breakdown (#931), the
+"""Lucky Letters ideas #918–#937 (server side): wild letter in the view (#927), a timed-out bought vowel is refunded (#929), leaving mid-turn (#930), the solve breakdown (#931), the
 jackpot rules in the view (#932), a repeated wrong solve doesn't cost the turn (#933), hard bots' vowels (#934),
 cached candidates (#935), vowels-only warning (#936), more puzzles and tiers (#937).
 
@@ -64,18 +63,6 @@ g.bank[p.id] = 400
 g.act(p, {"type": "buy"})
 g.on_timeout()
 check("a timed-out bought vowel is refunded", g.bank[p.id] == 400)
-
-# #928 steal skips someone who left
-r, g, ps = game(n=4)
-p = r.players[r.turn]
-others = [x for x in ps if x.id != p.id]
-g.total[others[0].id] = 5000
-g.total[others[1].id] = 100
-others[0].eliminated = True
-g.wedge, g.value, g.stage = "steal", 300, "letter"
-ch = next(c for c in g.answer if c in L.CONSONANTS)
-g.call_letter(p, ch)
-check("steal takes from the leader still playing", g.total[others[0].id] == 5000 and g.total[others[1].id] == 0)
 
 # #930 leaving on your turn mid-wheel
 r, g, ps = game(n=3)

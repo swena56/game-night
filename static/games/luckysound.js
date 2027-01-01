@@ -82,7 +82,6 @@ const LuckySound = (() => {
     second: (K, t, o) => K.mode(to(K, 0.8), t, o.n <= 2 ? 1480 : 1110, 0.18, 0.03, { detune: 0 }),
     yours: (K, t) => chord(K, to(K), t, [76, 83], { gap: 0.11, vol: 0.15 }),
     buzz: (K, t) => { const d = to(K); for (const f of [148, 151, 297]) K.sweep(d, t, { f0: f, f1: f, dur: 0.42, vol: 0.13, type: 'square', attack: 0.004 }); K.burst(d, t, { f: 1300, vol: 0.3, tau: 0.02 }); },
-    open: (K, t) => { const d = to(K); for (let i = 0; i < 5; i++) { K.mode(d, t + i * 0.085, 1568, 0.16, 0.12, { detune: 0 }); K.mode(d, t + i * 0.085, 1568 * 2.7, 0.05, 0.05); } },
     miss: (K, t) => { const d = to(K, 0.9); K.sweep(d, t, { f0: 262, f1: 247, dur: 0.2, vol: 0.26, type: 'triangle' }); K.sweep(d, t + 0.19, { f0: 208, f1: 180, dur: 0.36, vol: 0.3, type: 'triangle' }); },
     wrong: (K, t) => { const d = to(K); for (const [k, f] of [[0, 196], [0.2, 185], [0.4, 165]]) brass(K, d, t + k, [12 * Math.log2(f / 440) + 69], k === 0.4 ? 0.5 : 0.18, 0.13); },
     nobody: (K, t) => { const d = to(K); [67, 66, 65, 64].forEach((m, i) => brass(K, d, t + i * 0.24, [m - 12], i === 3 ? 0.8 : 0.22, 0.125)); },
