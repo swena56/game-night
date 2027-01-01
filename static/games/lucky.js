@@ -152,7 +152,7 @@ UI.lucky = (() => {
     const due = S.phase === 'playing' && clockLeft != null && (TIMED.has(L.stage) || (L.stage === 'speed' && L.buzzer));
     bar.classList.toggle('off', !due);
     if (due) {
-      const left = Math.max(0, clockLeft - (S.paused ? 0 : (t - clockFrom) / 1000)), sec = Math.ceil(left);
+      const left = Math.max(0, clockLeft - (S.paused ? 0 : (t - clockFrom) / 1000)), sec = Math.min(Math.ceil(left), L.stage === 'bonus' ? 30 : Infinity);   // (the Bonus Round's first two seconds are for the letters to turn over)
       bar.firstElementChild.style.transform = `scaleX(${Math.min(1, left / Math.max(clockMax, 1))})`;
       bar.classList.toggle('last', left < 5);
       set($('lkSecs'), `${sec} s`);
@@ -684,7 +684,7 @@ UI.lucky = (() => {
       say = kind === 'lock' ? 'Fill in the blanks. Being wrong costs nothing.' : kind === 'grand' || kind === 'final' ? 'You get one guess.' : kind === 'along' ? 'What would you have said?' : 'Fill in the blanks.';
     } else if (st === 'vote') say = 'Vote for the next category.';
     else if (st === 'speed' || st === 'buzz') { name = L.buzzer ? nameOf(L.buzzer) : ''; say = L.buzzer ? 'buzzed in…' : locked ? 'You had your guess. The others are still in it.' : seat ? 'Know it? Buzz in!' : 'Who gets there first?'; }
-    else if (st === 'wheel') { name = mine ? 'Here it goes' : who; say = mine ? '…' : 'spins…'; }
+    else if (st === 'wheel') { name = mine ? 'Your spin' : who; say = mine ? 'Round and round it goes…' : 'spins…'; }
     else if (st === 'solved') { name = last?.pid ? nameOf(last.pid) : ''; say = last?.pid ? 'solved it!' : 'Nobody got it.'; }
     else if (st === 'results') say = L.bonus ? `${nameOf(champ)} wins the show, and goes on to the Bonus Round.` : 'The answers are in.';
     else if (st === 'wager') say = 'Place your wager.';
@@ -716,13 +716,16 @@ UI.lucky = (() => {
     show($('lkTake'), open); show($('lkFlip'), open); set($('lkTake').querySelector('span:not(.lk-icon)'), `Take ${num(safe)}`); set($('lkFlip').lastElementChild, `+${num(win)}, or ${lose == null ? 'lose your bank' : `−${num(lose)}`}`);
     show($('lkLock'), !typing && kind === 'lock'); set($('lkLockN'), `know it? +${num(L.locks?.bonus)}`); $('lkLock').title = `Fill in the answer now, while you wait. If it's right you win ${num(L.locks?.bonus)}, whoever solves the puzzle.`;
     show($('lkCancel'), typing && !mustSolve(L)); show($('lkSubmit'), typing); $('lkSubmit').disabled = !full();
-    set($('lkSubmit').lastElementChild, kind === 'lock' ? `Lock it in: +${num(L.locks?.bonus)}` : 'That\'s my answer');
+    const todo = typing ? sv.slots.filter((k) => !sv.fill[k]).length : 0;
+    set($('lkSubmit').lastElementChild, todo ? `${todo} letter${todo === 1 ? '' : 's'} to go` : kind === 'lock' ? `Lock it in: +${num(L.locks?.bonus)}` : 'That\'s my answer');
     // your own letters in the Bonus Round
     const own = picking(L); show($('lkPicks'), own); show($('lkChoose'), own); $('lkChoose').disabled = !picked(L);
     if (own) { const [nc, nv] = L.bonus.need, c = picks.filter((x) => !VOW.includes(x)), v = picks.filter((x) => VOW.includes(x)), box = $('lkPicks'); box.innerHTML = ''; for (let i = 0; i < nc; i++) box.append(ctx.el('i', c[i] ? 'on' : '', c[i] || '')); for (let i = 0; i < nv; i++) box.append(ctx.el('i', 'vowel' + (v[i] ? ' on' : ''), v[i] || '')); }
     // when there is nothing to press, the row says what the wheel gave or what you can do meanwhile
     const lockMine = L.locks?.mine, predict = !typing && L.pick?.can;
-    const card = !on || typing || spinNow || own || canBuzz(L) || open || risk || pass || (kind && kind !== 'lock') ? null
+    const rides = on && mine && st === 'wheel', prizes = rides && champ ? L.wedges.map((x) => x.value).filter((v) => typeof v === 'number') : [];
+    const card = rides ? (prizes.length ? [num(Math.max(...prizes)), `is the top prize. The smallest is ${num(Math.min(...prizes))}.`, 'pick'] : bank ? [num(bank), 'in your bank rides on this spin.', 'pick'] : ['0', 'in your bank: nothing to lose yet.', 'pick'])
+      : !on || typing || spinNow || own || canBuzz(L) || open || risk || pass || (kind && kind !== 'lock') ? null
       : (st === 'letter' || st === 'vowel') && mine ? [A.wordOf(w || { value: 'vowel', label: '' }), deal(L, w), w]
       : predict ? [L.pick.mine || '?', L.pick.mine ? `Your pick: +${L.pick.points} if ${who} calls it right. Tap to change.` : `Predict ${who}'s next letter: +${L.pick.points}`, 'pick']
       : lockMine && st !== 'solved' ? ['lock', `Your answer is in: ${lockMine.guess}. +${num(lockMine.bonus)} if it's right.`, 'lock']
@@ -939,7 +942,7 @@ UI.lucky = (() => {
     else if (st === 'bonus' || st === 'bonus_pick') { t = 'BONUS ROUND'; big = num(L.bonus.prize); small = st === 'bonus' ? 'for the right answer' : 'choose your letters'; }
     else if (st === 'results' && L.bonus) { t = 'THE WINNER'; big = nameOf(L.bonus.p); small = num(L.total[L.bonus.p]); }
     else if (st === 'results' || st === 'vote') { t = st === 'vote' ? 'YOUR CHOICE' : 'THE RESULTS'; big = st === 'vote' ? 'Vote!' : 'Finale'; }
-    show(box, !!t); if (!t) return;
+    show(box, !!t); $('lkStage').classList.toggle('screen', !!t); if (!t) return;
     show($('lkResult'), false); set($('lkMqT'), t); if (secs) $('lkPot').dataset.secs = 1; else { delete $('lkPot').dataset.secs; set($('lkPot'), big); } set($('lkProgress'), small); box.classList.toggle('long', big.length > 8); box.classList.toggle('xlong', big.length > 14);
   }
 
