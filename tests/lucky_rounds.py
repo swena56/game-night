@@ -106,8 +106,9 @@ for kind, wheel in R.WHEELS.items():
     if len(wheel) != (16 if kind in ("speed", "bonus") else 24) or "vowel" in wheel or "peek" in wheel or beside or any(w not in L.WEDGE_LABEL for w in wheel if isinstance(w, str)):
         fails.append(f"wheel {kind} {beside}")
 check("every show wheel: 24 wedges (16 where it is all cash), no vowel to spin for, no two special ones side by side", not [f for f in fails if f.startswith("wheel")])
-r, g, ps = game(bust=False, buzz=False, lineup="stakes")
-check("house rules reach the show's wheels", "bust" not in g.wedges and "buzz" not in g.wedges and len(g.wedges) == 24, g.wedges)
+check("two Bankrupts on every wheel that has them, and no Steal or Buzz anywhere", all(w.count("bust") == (0 if k in ("speed", "bonus") else 2) and not {"steal", "buzz"} & set(w) for k, w in {**R.WHEELS, "old": L.WEDGES}.items()))
+r, g, ps = game(bust=False, lineup="stakes")
+check("house rules reach the show's wheels", "bust" not in g.wedges and len(g.wedges) == 24, g.wedges)
 
 # -- 🔔 the Toss-Up
 r, g, ps = game(seed=3)
@@ -119,7 +120,7 @@ check("a letter turns over by itself", len(g.called) == 1 and kinds_of(g)[-1] ==
 g.act(b, {"type": "buzz"})
 check("the first buzzer has the floor", g.buzzer == b.id and "buzzed in first" in (err(g, a, type="buzz") or "") and "buzzed in first" in (err(g, a, type="solve", guess=hidden) or ""))
 n = len(g.called)
-check("…with time to fill it in", 9 <= r.deadline - time.time() <= 20.1)
+check("…with 30 s to fill it in", 29 <= r.deadline - time.time() <= 30.1)
 g.act(b, {"type": "solve", "guess": "NOPE"})
 check("a wrong answer frees the buzzer and locks that player out", g.buzzer is None and b.id in g.locked and "had your guess" in err(g, b, type="buzz") and len(g.called) == n)
 g.act(c, {"type": "buzz"})
@@ -152,9 +153,17 @@ check("the buzzer leaves: the board plays on", g.buzzer is None and g.stage == "
 # -- 🎟️ tickets
 r, g, ps = one_round("classic")
 p = land(g, "free")
-check("a Free Spin wedge gives a ticket and another spin", g.tickets == {p.id: 1} and g.stage == "spin" and r.turn == p.id and g.bank[p.id] == 0)
+check("a Free Spin wedge gives a ticket, and a letter to call first", g.tickets == {p.id: 1} and g.stage == "letter" and r.turn == p.id and g.bank[p.id] == 0 and err(g, p, type="spin"))
+ch = right(g)
+g.act(p, {"type": "letter", "letter": ch})
+paid = R.FREE_EACH * g.answer.count(ch)
+check("a right letter pays, and then you spin again with the ticket in hand", g.tickets == {p.id: 1} and g.stage == "spin" and r.turn == p.id and g.bank[p.id] == paid)
 land(g, "free")
-check("a second ticket pays 500", g.tickets == {p.id: 1} and g.bank[p.id] == R.FREE_AGAIN)
+check("a second ticket pays 500", g.tickets == {p.id: 1} and g.stage == "letter" and g.bank[p.id] == paid + R.FREE_AGAIN)
+g.total = {q.id: 0 for q in ps}
+g.act(p, {"type": "letter", "letter": wrong(g)})
+check("a wrong letter on Free Spin uses the ticket, and you still spin again", not g.tickets and g.stage == "spin" and r.turn == p.id)
+g.tickets = {p.id: 1}
 land(g, "bust")
 check("the ticket saves the turn, not the bank", r.turn == p.id and g.stage == "spin" and g.bank[p.id] == 0 and not g.tickets and kinds_of(g)[-1] == "saved")
 g.total = {q.id: 0 for q in ps}
@@ -258,7 +267,7 @@ r, g, ps = game(rounds=3, seed=2)
 g.opener = None
 g.round = 2
 g.new_round()
-check("High Stakes: three Bankrupts, the money's in the wheel (not multiplied again)", g.kind == "stakes" and g.wedges.count("bust") == 3 and g.stake() == 1 and max(w for w in g.wedges if isinstance(w, int)) == 3500)
+check("High Stakes: two Bankrupts, the money's in the wheel (not multiplied again)", g.kind == "stakes" and g.wedges.count("bust") == 2 and g.stake() == 1 and max(w for w in g.wedges if isinstance(w, int)) == 3500)
 g.round = 1
 g.new_round()
 check("rising stakes reach the round before it", g.stake() == 1.5)
@@ -368,12 +377,12 @@ g.act(champ, {"type": "spin", "power": 1})
 g.on_timeout()
 prize = g.bonus["prize"]
 check("the prize is what it lands on; R S T L N E go up", prize == g.wedges[g.spin["wedge"]] and g.called == set("RSTLNE") and g.stage == "bonus_pick")
-for bad in ("", "BC", "BCD", "BAE", "BBA", "RCA", "B!A", "BCDA", None, 7):
+for bad in ("", "BC", "BCA", "BCDF", "BCAE", "BBCA", "RCDA", "BC!A", "BCDFA", "BCAO", None, 7):
     if err(g, champ, type="choose", letters=bad) is None:
         fails.append(f"choose {bad!r}")
-check("two new consonants and a vowel, nothing else", g.stage == "bonus_pick" and not [f for f in fails if f.startswith("choose")])
-g.act(champ, {"type": "choose", "letters": "zqa"})
-check("then thirty seconds", g.stage == "bonus" and set("ZQA") <= g.called and 30 <= r.deadline - time.time() <= 32.1)
+check("three new consonants and a vowel, nothing else", g.stage == "bonus_pick" and not [f for f in fails if f.startswith("choose")])
+g.act(champ, {"type": "choose", "letters": "zqxa"})
+check("then thirty seconds", g.stage == "bonus" and set("ZQXA") <= g.called and 30 <= r.deadline - time.time() <= 32.1)
 g.act(champ, {"type": "solve", "guess": "NOT THIS"})
 check("a wrong try costs nothing", g.stage == "bonus" and g.bonus["tries"] == 1 and "tried that" in err(g, champ, type="solve", guess="not this"))
 check("the others play along in private", err(g, other, type="along", guess=g.answer) is None and "is in" in err(g, other, type="along", guess=g.answer)
@@ -423,15 +432,43 @@ r, g, ps = game(4, teams=True, lineup="classic", final="none")
 g.total = dict(zip((q.id for q in ps), (900, 2000, 1500, 100)))
 check("teams: the best of the winning team plays it", g.champion() is ps[2])
 
-# -- 🦊 a thief doesn't rob a partner
-r, g, ps = game(4, teams=True, lineup="classic")
-p = on(g)
-mate = next(q for q in ps if q is not p and g.team_of(q.id) == g.team_of(p.id))
-foe = next(q for q in ps if g.team_of(q.id) != g.team_of(p.id))
-g.total[mate.id], g.total[foe.id] = 5000, 900
-g.wedge, g.value, g.stage = "steal", 300, "letter"
-g.call_letter(p, right(g))
-check("Steal takes from the best rival, never a partner", g.total[mate.id] == 5000 and g.total[foe.id] == 400)
+# -- 🎁 a Wild in the show is one more letter in the Bonus Round
+for hit in (True, False):
+    r, g, ps = game(3, lineup="classic", final="none", rounds=1)
+    p = on(g)
+    if hit:
+        land(g, "wild")
+    g.total = {q.id: 9000 if q is p else 0 for q in ps}
+    g.end_show()
+    g.open_bonus()
+    g.do_spin(p)
+    g.resolve_spin()
+    need = g.view(p)["lucky"]["bonus"]["need"]
+    check(f"Wild {'seen' if hit else 'not seen'}: {'one more letter' if hit else 'the usual four'}", tuple(need) == (3, 1, int(hit)) and (err(g, p, type="choose", letters="ZQXA") is None) is not hit)
+    if hit:
+        check("…of either kind, but never five consonants or three vowels", all(err(g, p, type="choose", letters=bad) for bad in ("ZQXJK", "ZQAOU", "ZQXAA")) and err(g, p, type="choose", letters="ZQXAO") is None and g.stage == "bonus")
+r, g, ps = game(3, lineup="classic")
+check("nobody starts with a Wild", g.view(ps[0])["lucky"]["wilds"] == [])
+for who in ("easy", None):   # a computer player, and somebody who fell asleep
+    r, g, ps = game(3, lineup="classic", final="none", rounds=1)
+    p = on(g)
+    land(g, "wild")
+    p.bot = who
+    g.total = {q.id: 9000 if q is p else 0 for q in ps}
+    g.end_show()
+    g.open_bonus()
+    g.do_spin(p)
+    g.resolve_spin()
+    g.bot_turn(p) if who else g.on_timeout()
+    check(f"{who or 'the clock'} picks five letters after a Wild", len(g.bonus["picks"]) == 5, g.bonus["picks"])
+
+# -- a room saved while Steal and Buzz were on the wheel
+r, g, ps = game(3, lineup="classic")
+g.wedges[3], g.wedges[5], g.stage = "steal", "buzz", "buzz"
+r.settings.update(buzz=True, clock=15)
+back = pickle.loads(pickle.dumps(r))
+check("an old room plays on without them, with 30 s to guess", back.game.stage == "spin" and not {"steal", "buzz"} & set(back.game.wedges) and back.settings["clock"] == 30 and "buzz" not in back.settings)
+check("…and a chosen clock stays", pickle.loads(pickle.dumps(back)).settings["clock"] == 30)
 
 # -- what the events and the view may say: the answer never leaks, in any stage, to anyone
 random.seed(8)
@@ -468,9 +505,9 @@ for seed in range(24):
     pickle.loads(pickle.dumps(r))
 check("24 shows by computer players end, and no view gives the answer away", not leaks, leaks[:4])
 want = {"show", "round", "reveal", "buzz", "spin", "land", "letter", "miss", "vowel", "bust", "skip", "ticket", "saved", "wrong", "solve", "lock",
-        "attempt", "mystery", "grand", "results", "bonus", "over", "hot", "pick", "second", "final", "vote", "open"}
+        "attempt", "mystery", "grand", "results", "bonus", "over", "hot", "pick", "second", "final", "vote"}
 check("every kind of event turned up", want <= kinds, sorted(want - kinds))
-check("…and every stage", {"vote", "speed", "spin", "wheel", "letter", "vowel", "mystery", "rapid", "buzz", "solved", "wager", "final", "grand", "results", "bonus_spin", "bonus_pick", "bonus"} <= stages, sorted(stages))
+check("…and every stage", {"vote", "speed", "spin", "wheel", "letter", "vowel", "mystery", "rapid", "solved", "wager", "final", "grand", "results", "bonus_spin", "bonus_pick", "bonus"} <= stages, sorted(stages))
 
 # -- 📝 a pack of your own
 r, g, (a, b, c) = game(3, seed=60)

@@ -30,21 +30,22 @@ Lights, sounds, the host and the podiums all play from these, so nothing guesses
 Toss-Up, then the puzzles, a finale for everyone, and the Bonus Round for the winner. With 3 puzzles: Classic, a middle round
 (Mystery, Jackpot, Prize or Speed), High Stakes. Everybody gets 5 seconds before the Toss-Up's first letter, so the title is
 never in the way. The Classic format and "Classic rounds only" are the game as it was.
+Every wheel has two Bankrupts. Guesses get 30 seconds everywhere: a letter (the `clock` setting), a buzz, a Speed Round, the Bonus Round.
 
 | Round | What's special | A solve pays about |
 | --- | --- | --- |
 | 🔔 Toss-Up | Letters turn over by themselves; buzz in | 1,000 and the first spin |
-| 🎡 Classic | 24 wedges with a Top Dollar of 2,500, 🎟️ Free Spin tickets and a 🏝️ Vacation card | 2,900 |
-| ❓ Mystery | Four mystery wedges: take 750, or open for 2,500 against your round bank | 3,850 |
-| ⚡ Speed | One spin sets the value; one letter a turn; vowels free | 2,800 |
-| 🎁 Prize Puzzle | A named prize on the table, three 🏝️ Vacation wedges | 5,000 |
-| 💰 Jackpot | A pot that grows with every spin; the solver takes it | 4,700 |
-| 🔥 High Stakes | Cash up to 3,500, at least 2,000 for a solve, three Bankrupts | 5,700 |
+| 🎡 Classic | 24 wedges with a Top Dollar of 2,500, 🎟️ Free Spins (a letter, then another spin) and a 🏝️ Vacation card | 2,300 |
+| ❓ Mystery | Four mystery wedges: take 750, or open for 2,500 against your round bank | 2,250 |
+| ⚡ Speed | One spin sets the value; one letter a turn; vowels free | 2,650 |
+| 🎁 Prize Puzzle | A named prize on the table, three 🏝️ Vacation wedges | 5,150 |
+| 💰 Jackpot | A pot that grows with every spin; the solver takes it | 6,100 |
+| 🔥 High Stakes | Cash up to 3,500, at least 2,000 for a solve | 6,900 |
 | 🏆 Grand Finale | One private guess each, 10,000 falling by 1,000 a letter | |
-| 🌟 Bonus Round | Spin for 2,500 to 10,000, add 2 consonants and a vowel, 30 seconds | |
+| 🌟 Bonus Round | Spin for 2,500 to 10,000, R S T L N E plus 3 consonants and a vowel (and any one more after a 🎁 Wild), 30 seconds | |
 
-(The middle solve in 150 shows of three normal computer players. A show takes them 4.4 minutes; they win 39% of Bonus Rounds;
-16% of shows are won by whoever was last before the last puzzle. `tests/lucky_balance.py` measures this again.)
+(The middle solve in 150 shows of three normal computer players. A show takes them 3.7 minutes; they win 57% of Bonus Rounds;
+23% of shows are won by whoever was last before the last puzzle. `tests/lucky_balance.py` measures this again.)
 
 ## Fairness
 
@@ -60,7 +61,7 @@ never in the way. The Classic format and "Classic rounds only" are the game as i
 
 - **What to do now** stands in one place: the line under the board ("Your turn: spin, buy a vowel or solve"), with only the buttons
   that work. A press that isn't allowed says why, in the same place.
-- **Letters:** white can be called, gold is a vowel, green with a tick was right, dark was wrong. A new letter lights its panels one
+- **Letters:** white can be called, gold is a vowel, black has been called (right or wrong: the board shows which). A new letter lights its panels one
   after another; the next move never waits for that.
 - **The host** stands over the contestants and makes room when one of them speaks. On a phone, while the wheel is a screen (Toss-Up,
   vote, finales), he stands at the top, never in front of the number. The app's own messages show at the top too, off the buttons.

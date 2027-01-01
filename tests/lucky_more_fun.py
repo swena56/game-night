@@ -52,10 +52,10 @@ def land(g, wedge):
 
 # the wheel
 r, g, (a, b) = game()
-check("24 wedges with a free spin, a mystery and a buzz, and no vowel or peek", len(g.wedges) == 24 and all(w in g.wedges for w in ("free", "mystery", "buzz")) and not {"vowel", "peek"} & set(g.wedges))
+check("24 wedges with a free spin and a mystery, two Bankrupts, and no vowel, peek, steal or buzz", len(g.wedges) == 24 and all(w in g.wedges for w in ("free", "mystery")) and g.wedges.count("bust") == 2 and not {"vowel", "peek", "steal", "buzz"} & set(g.wedges))
 check("the view sends this game's wheel", len(g.view(a)["lucky"]["wedges"]) == len(g.wedges))
-r, g, _ = game(bust=False, buzz=False)
-check("low pressure: 24 wedges, none of them Bankrupt", len(g.wedges) == 24 and "bust" not in g.wedges and "buzz" not in g.wedges)
+r, g, _ = game(bust=False)
+check("low pressure: 24 wedges, none of them Bankrupt", len(g.wedges) == 24 and "bust" not in g.wedges)
 
 # #4 peek (only in rooms saved before the 24-wedge wheel)
 r, g, (a, b) = game()
@@ -72,22 +72,6 @@ g.act(p, {"type": "letter", "letter": ch})
 check("a right letter opens the choice, and pays nothing yet", g.stage == "mystery" and g.bank[p.id] == 600)
 g.act(p, {"type": "flip"})
 check("mystery pays +1500 or takes up to 500", g.bank[p.id] in (600 + L.MYSTERY_WIN, 100), g.bank[p.id])
-
-# #9 buzz
-r, g, (a, b) = game(seed=3)
-p = land(g, "buzz")
-o = b if p is a else a
-check("buzz opens solving to everyone", g.stage == "buzz" and r.turn == p.id)
-check("a wrong buzz locks that player out", err(g, o, {"type": "solve", "guess": "NOPE NOPE"}) is None and o.id in g.locked)
-check("one guess each", "guess" in (err(g, o, {"type": "solve", "guess": "AGAIN"}) or ""))
-g.act(p, {"type": "solve", "guess": g.answer})
-check("the spinner can buzz in too", g.stage == "solved" and g.total[p.id] >= L.SOLVE_MIN)
-r, g, (a, b) = game(seed=4)
-for q in (a, b):
-    q.bot = None
-p = land(g, "buzz")
-g.on_timeout()
-check("an empty buzz goes back to the spinner", g.stage == "spin" and r.turn == p.id)
 
 # #2 speed round, #1 vote
 r, g, (a, b) = game(seed=5, rounds=2, speed=True, mode="classic")

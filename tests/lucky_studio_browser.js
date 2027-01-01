@@ -62,10 +62,10 @@ g.kind, g.category, g.answer, g.called = "classic", "Everyday Sayings", "THE EAR
 g.wedges = g.wheel("classic"); r.begin_turn(p[0].id); g.stage = "spin"; g.spin = g.wedge = g.last_answer = None
 g.bank[p[0].id], g.total[p[0].id] = 1850, 2300; hold()\n`;
 const STAGES = {
-  spin: SPIN, letter: SPIN + 'land(900); hold()', mystery: SPIN + 'g.kind = "mystery"; g.wedges = g.wheel("mystery"); land("mystery"); g.call_letter(p[0], "S"); hold()',
+  spin: SPIN, letter: SPIN + 'land(900); hold()', free: SPIN + 'land("free"); hold()', mystery: SPIN + 'g.kind = "mystery"; g.wedges = g.wheel("mystery"); land("mystery"); g.call_letter(p[0], "S"); hold()',
   solved: SPIN + 'g.solve(p[0], g.answer); hold()', vote: 'g.open_vote(); hold()', wager: 'g.start_wager(); hold()',
   grand: 'g.start_grand(); g.grand_end = time.time() + 900; hold()',
-  bonus_pick: 'g.bonus = {"p": p[0].id, "prize": 0, "picks": [], "won": None, "tries": 0, "looks": 0, "along": {}, "right": []}; g.open_bonus(); land(10000); hold()',
+  bonus_pick: 'g.bonus = {"p": p[0].id, "prize": 0, "picks": [], "won": None, "tries": 0, "looks": 0, "along": {}, "right": [], "wild": True}; g.open_bonus(); land(10000); hold()',
 };
 
 async function open() {
@@ -212,11 +212,15 @@ const PARTS = {
     await p.click('#lkSpin'); await stage(p, 'wheel'); await p.waitForFunction(() => /rides on this spin/.test(document.querySelector('#lkCardT').textContent) && document.querySelector('#lkCard').offsetParent); assert.equal(await p.textContent('#lkCardW'), '1,850');
     await p.waitForFunction(() => window.__word > 5); await sleep(500); assert.equal(await L(p, () => { cancelAnimationFrame(window.__look); return window.__twice; }), 0); x.want(500); ok('what rides on a spin, and BANKRUPT said once');
     await x.cmd(SPIN); await see('lkSolveBtn'); await p.click('#lkSolveBtn'); const todo = (await mask(p)).split('_').length - 1; assert.equal(await p.textContent('#lkSubmit'), `${todo} letters to go`); await tap(p, 'E'); assert.equal(await p.textContent('#lkSubmit'), `${todo - 1} letters to go`); await p.keyboard.press('Escape'); ok('the answer button counts what is missing');
+    // a Free Spin: a letter first, then the wheel again; and a called letter is blacked out, with no mark on it
+    await x.cmd(SPIN + 'g.tickets = {}; land("free"); hold()'); await stage(p, 'letter'); assert.match(await p.textContent('#lkCardT'), /spin again/);
+    await tap(p, 'Z'); await stage(p, 'spin'); assert(await L(p, () => S.turn === S.me.id && !S.lucky.tickets.length), 'a wrong letter on a Free Spin keeps the turn');
+    await sleep(600);   // (the key fades from white)
+    assert.deepEqual(await L(p, () => ['T', 'Z'].map((c) => { const k = document.querySelector(`.lk-key[data-ch="${c}"]`), s = getComputedStyle(k); return [s.backgroundColor, s.textDecorationLine, getComputedStyle(k, '::after').content]; })), Array(2).fill(['rgb(5, 3, 15)', 'none', 'none'])); ok('a Free Spin, and called letters are blacked out');
     // the wedges that ask for a choice
     await x.cmd(STAGES.mystery); await see('lkTake', 'lkFlip'); const bank = await L(p, () => S.lucky.bank[S.me.id]); await p.click('#lkTake'); await stage(p, 'spin'); assert.equal(await L(p, () => S.lucky.bank[S.me.id]), bank + 750); ok('a mystery: take the sure thing');
     await x.cmd(SPIN + 'g.tickets = {}; g.total = {i: 5000 for i in g.total}; g.total[p[0].id] = 300; land("bust")'); await p.waitForFunction(() => S.turn !== S.me.id || S.lucky.stage === 'risk');
     assert.equal(await L(p, () => S.lucky.bank[S.me.id]), 0); ok('a Bust empties the round bank and keeps the total');
-    await x.cmd(SPIN + 'g.stage = "buzz"; r.turn = None; g.locked = set(); hold()'); await see('lkBuzz'); await p.keyboard.press('Space'); await p.waitForFunction(() => S.lucky.buzzer === S.me.id || UI.lucky._test.solving()?.open); ok('the Buzz wedge: anybody may solve');
     await x.cmd('g.buzzer = g.attempt = None\n' + STAGES.vote); await p.click('.lk-vbtn >> nth=0'); await p.waitForFunction(() => S.lucky.votes?.length || S.lucky.vote?.votes[S.me.id] || S.lucky.stage !== 'vote'); ok('the category vote');
     // the wager, then the finale, the Bonus Round and the report
     await x.cmd(STAGES.wager); await p.waitForSelector('#lkFinal input[type=range]'); await p.click('#lkFinal .lk-btn.gold'); await p.waitForFunction(() => S.lucky.final?.mine != null); ok('the final wager');
@@ -231,7 +235,7 @@ const PARTS = {
     await fillIn(p, await x.answer(), true); await p.keyboard.press('Enter'); await p.waitForFunction(() => S.lucky.grand?.mine);
     await x.cmd('g.final_guess.update({b.id: ("WRONG", 9000) for b in bots}); g.check_grand(True); hold()'); await stage(p, 'results'); assert.equal(await p.locator('#lkSum .lk-sum-r').count(), 3); await shot(p, 'show-results'); ok('the Grand Finale shows every answer');
     await x.cmd('g.open_bonus(); hold()'); x.want(10000); await see('lkSpin'); await p.click('#lkSpin'); await stage(p, 'bonus_pick'); await x.cmd('hold()'); const word = await x.answer();
-    const free = [...'DCMGPHBFWK'].filter((c) => !'RSTLNE'.includes(c)); await tap(p, free[0]); await tap(p, free[1]); await tap(p, 'A'); await p.click('#lkChoose'); await stage(p, 'bonus'); await shot(p, 'show-bonus');
+    const free = [...'DCMGPHBFWK'].filter((c) => !'RSTLNE'.includes(c)); for (const c of free.slice(0, 3)) await tap(p, c); await tap(p, 'A'); await p.click('#lkChoose'); await stage(p, 'bonus'); await shot(p, 'show-bonus');
     await p.waitForFunction(() => UI.lucky._test.solving()?.open || !S.lucky.board.includes('_')); await fillIn(p, word.replace(/[A-Z]/g, (c) => c), true); await p.keyboard.press('Enter'); await p.waitForFunction(() => S.phase === 'over', null, { timeout: 15000 });
     assert.equal(await L(p, () => S.lucky.bonus.prize), 10000); await p.waitForSelector('.lk-report'); assert.equal(await p.locator('.lk-finish').count(), 3); await sleep(400); await shot(p, 'show-over');
     const kept = await L(p, () => { const d = Profile.gameData('lucky'); return [d.counts.shows, d.counts.wins, d.counts.bonus, d.best.show > 10000]; }); assert.deepEqual(kept, [1, 1, 1, true]);
@@ -243,17 +247,17 @@ const PARTS = {
     await L(p, () => { LuckyHost.set('on', false); });
     const SIZES = SCREENS;
     for (const name of Object.keys(STAGES)) {
-      await x.cmd('g.final_stage = None; g.final_answer = ""; g.bonus = None; g.buzzer = None\n' + STAGES[name]); await stage(p, name);
+      await x.cmd('g.final_stage = None; g.final_answer = ""; g.bonus = None; g.buzzer = None\n' + STAGES[name]); await stage(p, name === 'free' ? 'letter' : name);
       for (const [width, height] of SIZES) {
         await p.setViewportSize({ width, height }); await sleep(170);
         const look = () => L(p, () => {
           const out = [], dock = document.querySelector('#dock')?.getBoundingClientRect(), W = innerWidth, end = dock?.height && dock.top > innerHeight / 2 ? dock.top : innerHeight, tiny = W < 360 ? 25 : 27;
-          for (const n of document.querySelectorAll('#lkRoot button, #lkRoot .lk-pn, #lkRoot .lk-pb, #lkRoot .lk-pt, #lkCat, #lkStatus, #lkLeft, #lkBoard .lk-tile, #lkFinal > *, #lkSum > *')) {
+          for (const n of document.querySelectorAll('#lkRoot button, #lkRoot .lk-pn, #lkRoot .lk-pb, #lkRoot .lk-pt, #lkCat, #lkStatus, #lkLeft, #lkBoard .lk-tile, #lkFinal > *, #lkSum > *, #lkCardW, #lkPicks i')) {
             if (!n.offsetParent || getComputedStyle(n).visibility === 'hidden' || n.closest('.lk-title, .lk-rcard')) continue;
             const r = n.getBoundingClientRect(), id = n.id || `${n.className} "${n.textContent.trim().slice(0, 24)}"`;
             if (r.left < -1 || r.right > W + 1 || r.top < -1 || r.bottom > end + 1) out.push(`${id} off screen`);
             if (n.tagName === 'BUTTON' && !n.matches('.lk-pod, .lk-tag') && (r.height < tiny || r.width < tiny)) out.push(`${id} only ${Math.round(r.width)}×${Math.round(r.height)}`);
-            if (n.matches('#lkCat, #lkStatus, .lk-btn, .lk-pb') && n.scrollWidth > n.clientWidth + 1 && W >= 360) out.push(`${id} cut off`);
+            if (n.matches('#lkCat, #lkStatus, .lk-btn, .lk-pb, #lkCardW') && n.scrollWidth > n.clientWidth + 1 && W >= 360) out.push(`${id} cut off`);
           }
           const tile = document.querySelector('.lk-tile'); if (tile && tile.getBoundingClientRect().width < 15) out.push(`panels ${tile.getBoundingClientRect().width} wide`);
           return [...new Set(out)].slice(0, 6);
