@@ -3,7 +3,10 @@
 Five combat dice, up to three rolls a turn (tap dice to hold them). Faces: 💀 skull, ⚔️ sword ×2,
 💥 smash, 🛡️ shield, ❤️ heart. Skulls lock where they land, and a third skull backfires: you lose 2
 health and your turn. Stop when you like: swords hit 1 and smashes 2 on the rival you pick (three or
-more 💥 hit everyone), shields guard you until your next turn, hearts heal. Last brawler standing wins."""
+more 💥 hit everyone), shields guard you until your next turn, hearts heal. Last brawler standing wins.
+
+With Fighters on, everyone first picks a fighter with a twist of their own, and sets of swords, shields and
+hearts do something special. hand() holds all of those rules; static/games/brawl.js mirrors it."""
 import time
 from collections import Counter
 from functools import lru_cache
@@ -19,6 +22,20 @@ BACKFIRE = 2
 GUARD_BREAK = 2
 LAST_STAND = 3   # 🩸 at this health or less you get a fourth roll: a comeback chance
 PARRY = 1        # 🛡️ a shield that soaks a whole hit bites back: the attacker loses this much health
+PICK_SECS = 20   # to choose a fighter; then one is chosen for you
+FLURRY, FORTRESS, WIND = 4, 3, 3   # swords, shields and hearts it takes for each special
+WIND_OVER = 3    # ❤️ Second Wind heals this far past the starting health
+FORT_PARRY = 2   # 🏯 what a parry costs the attacker while a Fortress stands
+KEEP_GUARD = 2   # 🏰 the Guardian's unspent guard that lasts into their next turn
+ALL = 99         # a pierce no guard survives
+FIGHTERS = {
+    "berserker": ("🪓", "Berserker", "Each locked 💀 adds 1 damage when you attack"),
+    "guardian": ("🏰", "Guardian", f"Keep up to {KEEP_GUARD} unspent 🛡️ when your turn comes round"),
+    "duelist": ("🗡️", "Duelist", "Hits on a single rival ignore 1 🛡️"),
+    "druid": ("🌿", "Druid", "Hearts you don't need become 🛡️"),
+    "gambler": ("🎰", "Gambler", "Once a game, reroll one locked 💀"),
+}
+SPECIALS = {"quake": "🌋 Quake", "flurry": "⚔️ Flurry", "fortress": "🏯 Fortress", "wind": "💗 Second Wind"}
 
 
 KINDS = (SKULL, SWORD, SMASH, SHIELD, HEART)
@@ -61,24 +78,55 @@ def tally(dice):
     }
 
 
-def outcome(dice, guards, target, missing):
+def hand(dice, fighter=None, specials=False):
+    """tally() plus what the fighter and the specials make of it: dmg, guard and pierce (guard a single-target
+    hit ignores), over (how far past full health hearts may go) and the names of the specials it makes."""
+    t = tally(dice)
+    swords = t["dmg"] - 2 * t["smash"]
+    quake = t["smash"] >= 3
+    t.update(guard=t["shield"], pierce=0, over=0, specials=["quake"] if quake else [])
+    if fighter == "berserker" and t["dmg"]:
+        t["dmg"] += t["skulls"]
+    if fighter == "duelist" and not quake:
+        t["pierce"] = 1
+    if specials:
+        if swords >= FLURRY:
+            t["pierce"] = ALL
+            t["specials"].append("flurry")
+        if t["shield"] >= FORTRESS:
+            t["guard"] += 1
+            t["specials"].append("fortress")
+        if t["heal"] >= WIND:
+            t["over"] = WIND_OVER
+            t["specials"].append("wind")
+    return t
+
+
+def healing(t, missing, fighter=None):
+    """(health healed, spare hearts the Druid turns into guard)."""
+    heal = min(t["heal"], max(0, missing + t["over"]))
+    return heal, t["heal"] - heal if fighter == "druid" else 0
+
+
+def outcome(dice, guards, target, missing, fighter=None, specials=False):
     """What fighting on these dice does: damage that sticks (on the target, or on every rival in a quake),
     guard raised and health healed; a third skull is a backfire instead."""
-    t = tally(dice)
+    t = hand(dice, fighter, specials)
     if t["skulls"] >= 3:
         return {"backfire": 1, "quake": 0, "dmg": 0, "guard": 0, "heal": 0}
     quake = t["smash"] >= 3
     hit = list(guards) if quake else [target] if t["dmg"] and target in guards else []
-    return {"backfire": 0, "quake": int(quake), "dmg": sum(max(0, t["dmg"] - guards[q]) for q in hit),
-            "guard": t["shield"], "heal": min(t["heal"], missing)}
+    heal, spare = healing(t, missing, fighter)
+    return {"backfire": 0, "quake": int(quake), "dmg": sum(max(0, t["dmg"] - max(0, guards[q] - t["pierce"])) for q in hit),
+            "guard": t["guard"] + spare, "heal": heal}
 
 
-def preview(dice, hold, guards, target, missing):
+def preview(dice, hold, guards, target, missing, fighter=None, specials=False):
     """⚔️ Combat preview for the player on turn: `now` is fighting on these dice; `reroll` averages every
     way the unheld dice can land (skulls always stay), with the chance of a backfire and of a quake.
     `guards` is each live rival's shield, `missing` the health a heart could still restore. The browser
     mirrors this (static/games/brawl.js) so it can follow the dice you tap and the rival you pick."""
-    now = outcome(dice, guards, target, missing)
+    now = outcome(dice, guards, target, missing, fighter, specials)
     free = [i for i, d in enumerate(dice) if d != SKULL and i not in hold]
     if not free:
         return {"now": now, "reroll": None}
@@ -88,7 +136,7 @@ def preview(dice, hold, guards, target, missing):
         d = list(dice)
         for i, f in zip(free, faces):
             d[i] = f
-        for k, v in outcome(d, guards, target, missing).items():
+        for k, v in outcome(d, guards, target, missing, fighter, specials).items():
             tot[k] += v
     return {"now": now, "reroll": {k: v / len(rolls) for k, v in tot.items()}}
 
@@ -97,6 +145,8 @@ class Brawl(Game):
     id = "brawl"
     solo_bots = 2
     max_rolls = ROLLS   # a turn's rolls (a last stand adds one); a class default so older saves still load
+    fighters = False    # the Fighters setting as this match started; matches saved before it had none
+    stage = "play"      # "pick" while everyone chooses a fighter
     category = "dice"
     howto = [
         "Roll five combat dice up to three times; tap dice to hold them between rolls.",
@@ -106,6 +156,8 @@ class Brawl(Game):
         "Before you bank a roll, the ⚔️ preview shows what fighting now does to your target, and what rerolling the dice you haven't held is likely to do — with the chance of a 💀 backfire and of a 🌋 quake.",
         "🩸 Down to 3 ❤️ or less? You get a fourth roll: a comeback chance. 🛡️ A shield that soaks a whole hit parries it: the attacker loses 1 ❤️.",
         "In Guard Break mode, spend two rolled shields to bypass up to two guard on a single-target hit.",
+        "🥊 With Fighters on, everyone first picks one: " + "; ".join(f"{e} {n} ({d[0].lower() + d[1:]})" for e, n, d in FIGHTERS.values()) + ".",
+        f"✨ Fighters also turns on specials. {FLURRY} ⚔️ is a Flurry that ignores 🛡️. {FORTRESS} 🛡️ is a Fortress: 1 more guard, and a parry costs the attacker {FORT_PARRY}. {WIND} ❤️ is a Second Wind: heal up to {WIND_OVER} past your starting health.",
         "Last brawler standing wins.",
     ]
     name = "Dice Brawl"
@@ -116,6 +168,7 @@ class Brawl(Game):
     badges = {**Game.badges, "quake": ("🌋", "Quake", "Hit everyone with three or more 💥")}
     settings_schema = {
         "mode": ("Mode", [("classic", "Classic"), ("guard_break", "Guard Break")], "classic"),
+        "fighters": ("Fighters & specials", [(True, "🥊 On: pick a fighter"), (False, "Off: classic dice")], True),
         "hp": ("Health", [(12, "12 ❤️"), (8, "8 ❤️ (quick)"), (18, "18 ❤️ (long)")], 12),
     }
 
@@ -126,10 +179,48 @@ class Brawl(Game):
             p.g.hp = self.s["hp"]
             p.g.guard = 0
             p.g.dealt = 0
+            p.g.fighter = None
+            p.g.fort = False
+            p.g.gamble = 0
+        self.fighters = bool(self.s.get("fighters"))
         self.last = None
         self.n = 0
         self.room.add_log(f"⚔️ Dice Brawl: {self.s['hp']} ❤️ each. Last one standing wins!", "big")
-        self.begin(rng.choice(seated).id)
+        if not self.fighters:
+            return self.begin(rng.choice(seated).id)
+        self.stage = "pick"
+        self.dice, self.held, self.rolls = [], [False] * DICE, 0
+        self.room.turn = None
+        self.room.deadline = time.time() + PICK_SECS
+        self.room.bot_at = time.time() + 1.0
+        self.room.add_log("🥊 Pick your fighter!", "question")
+
+    # -- picking a fighter: everyone at once
+
+    def fighter(self, p):
+        return getattr(p.g, "fighter", None) if self.fighters else None
+
+    def hand(self, p, dice):
+        return hand(dice, self.fighter(p), self.fighters)
+
+    def unpicked(self):
+        return [p for p in self.alive() if not self.fighter(p)]
+
+    def pick(self, p, name):
+        if not isinstance(name, str) or name not in FIGHTERS:
+            raise GameError("Pick one of the fighters.")
+        p.g.fighter = name
+        self.check_picks()
+
+    def check_picks(self):
+        r = self.room
+        if self.stage != "pick" or r.phase != "playing" or self.unpicked():
+            return
+        self.stage = "play"
+        for p in self.alive():
+            p.g.gamble = int(p.g.fighter == "gambler")
+            r.add_log(f"{FIGHTERS[p.g.fighter][0]} {p.name} fights as the {FIGHTERS[p.g.fighter][1]}.")
+        self.begin(self.rng.choice(self.alive()).id)
 
     def begin(self, pid):
         self.dice = []
@@ -138,7 +229,9 @@ class Brawl(Game):
         self.max_rolls = ROLLS
         p = self.room.players.get(pid)
         if p:
-            p.g.guard = 0   # your shields last until your own next turn
+            # your shields last until your own next turn (the Guardian keeps some)
+            p.g.guard = min(p.g.guard, KEEP_GUARD) if self.fighter(p) == "guardian" else 0
+            p.g.fort = False
             if 0 < p.g.hp <= LAST_STAND and len(self.alive()) > 1:
                 self.max_rolls = ROLLS + 1
                 self.moment(f"🩸 {p.name}: last stand! A fourth roll.", "gold", "good")
@@ -155,8 +248,16 @@ class Brawl(Game):
     def act(self, p, a):
         if p.id not in self.seats:
             raise GameError("You're not playing.")
-        self.require_turn(p)
         t = a.get("type")
+        if self.stage == "pick":
+            if t != "pick":
+                raise GameError("Pick your fighter first.")
+            if p.eliminated:
+                raise GameError("You're not playing.")
+            return self.pick(p, a.get("fighter"))
+        self.require_turn(p)
+        if t == "gamble":
+            return self.do_gamble(p)
         if t == "roll":
             hold = a.get("hold", [])
             if not (isinstance(hold, list) and all(isinstance(i, int) and not isinstance(i, bool) and 0 <= i < DICE for i in hold)):
@@ -182,6 +283,20 @@ class Brawl(Game):
         if tally(self.dice)["skulls"] >= 3:
             return self.backfire(p)
 
+    def do_gamble(self, p):
+        """🎰 The Gambler's one reroll of a skull that locked. It costs no roll."""
+        if not getattr(p.g, "gamble", 0):
+            raise GameError("You have no gamble left.")
+        locked = [i for i, d in enumerate(self.dice) if d == SKULL]
+        if not locked:
+            raise GameError("You have no locked skull to reroll.")
+        p.g.gamble -= 1
+        i = locked[0]
+        self.dice[i] = self.rng.randint(1, 6)
+        self.held[i] = self.dice[i] == SKULL
+        self.n += 1
+        self.moment(f"🎰 {p.name} gambles: 💀 → {FACES[self.dice[i]]}", "cool", "whoosh")
+
     def backfire(self, p):
         r = self.room
         p.g.hp = max(0, p.g.hp - BACKFIRE)
@@ -196,13 +311,13 @@ class Brawl(Game):
     def guard_break_available(self, t, rival):
         return (self.s.get("mode") == "guard_break" and rival and rival.g.guard > 0
                 and 0 < t["dmg"] and t["smash"] < 3 and t["shield"] >= GUARD_BREAK
-                and rival.g.guard < t["dmg"] + GUARD_BREAK)
+                and rival.g.guard > t.get("pierce", 0) and rival.g.guard < t["dmg"] + GUARD_BREAK + t.get("pierce", 0))
 
     def do_fight(self, p, target, guard_break=False):
         r = self.room
         if not self.dice:
             raise GameError("Roll first.")
-        t = tally(self.dice)
+        t = self.hand(p, self.dice)
         rivals = [q for q in self.alive() if q.id != p.id]
         quake = t["smash"] >= 3
         if t["dmg"] and not quake:
@@ -215,21 +330,25 @@ class Brawl(Game):
         if guard_break and not self.guard_break_available(t, hit[0] if hit else None):
             raise GameError("Guard Break needs two rolled shields and a single target whose guard you can pierce.")
         spent = GUARD_BREAK if guard_break else 0
+        pierce = spent + t["pierce"]
         hits, parried = {}, []
         for q in hit:
-            blocked = min(max(0, q.g.guard - spent), t["dmg"])
+            blocked = min(max(0, q.g.guard - pierce), t["dmg"])
             q.g.guard -= blocked
             dmg = t["dmg"] - blocked
             q.g.hp = max(0, q.g.hp - dmg)
             p.g.dealt += dmg
             hits[q.id] = [dmg, blocked]
             if blocked and not dmg:   # 🛡️ parry: the whole hit was soaked, and it stings
-                p.g.hp = max(0, p.g.hp - PARRY)
-                parried.append(q.name)
-                self.moment(f"🛡️ {q.name} parries {p.name}! −{PARRY} ❤️", "good", "tag")
-        healed = min(t["heal"], self.s["hp"] - p.g.hp)
+                bite = FORT_PARRY if getattr(q.g, "fort", False) else PARRY
+                p.g.hp = max(0, p.g.hp - bite)
+                parried.append((q, bite))
+                self.moment(f"🛡️ {q.name} parries {p.name}! −{bite} ❤️", "good", "tag")
+        healed, spare = healing(t, self.s["hp"] - p.g.hp, self.fighter(p))
         p.g.hp += healed
-        p.g.guard = t["shield"] - spent
+        kept = p.g.guard if self.fighter(p) == "guardian" else 0   # 🏰 what they kept adds to the new shields
+        p.g.guard = kept + t["guard"] + spare - spent
+        p.g.fort = "fortress" in t["specials"]
         parts = []
         if guard_break:
             parts.append("breaks guard")
@@ -250,8 +369,15 @@ class Brawl(Game):
             bits.append(f"Guard Break: spent {GUARD_BREAK} 🛡️ to ignore {GUARD_BREAK} guard")
         for i, (d, b) in hits.items():
             bits.append(f"{r.players[i].name} −{d} ❤️" + (f" ({b} absorbed by guard)" if b else "") + f" → {r.players[i].g.hp}")
-        for nm in parried:
-            bits.append(f"🛡️ {nm} parried the whole hit: {p.name} −{PARRY} ❤️")
+        for q, bite in parried:
+            bits.append(f"🛡️ {q.name} parried the whole hit: {p.name} −{bite} ❤️")
+        if hits and t["skulls"] and self.fighter(p) == "berserker":
+            bits.append(f"🪓 rage: +{t['skulls']} damage from 💀")
+        if spare:
+            bits.append(f"🌿 {spare} spare ❤️ became 🛡️")
+        for name in t["specials"]:
+            if name != "quake":
+                bits.append(SPECIALS[name])
         if healed:
             bits.append(f"❤️ healed {healed}")
         if p.g.guard:
@@ -260,8 +386,13 @@ class Brawl(Game):
         if quake:
             self.award(p, "quake")
             self.moment(f"🌋 {p.name} QUAKES the whole table for {t['dmg']}!", "gold", "boom")
+        for name, text in (("flurry", "ignores every shield"), ("fortress", f"parries cost {FORT_PARRY}"), ("wind", f"up to {self.s['hp'] + WIND_OVER} ❤️")):
+            if name in t["specials"]:
+                self.moment(f"{SPECIALS[name]}! {p.name}: {text}", "gold", "rise")
         self.last = {"by": p.id, "dice": list(self.dice), "backfire": False, "hits": hits, "heal": healed,
-                     "shield": p.g.guard, "quake": quake, "guardBreak": guard_break, "n": self.n}
+                     "shield": p.g.guard, "quake": quake, "guardBreak": guard_break, "n": self.n,
+                     "specials": t["specials"], "parried": {q.id: bite for q, bite in parried},
+                     "ko": [q.id for q in {x.id: x for x in [*hit, p]}.values() if q.g.hp <= 0]}
         self.n += 1
         for q in hit:
             if q.g.hp <= 0:
@@ -293,6 +424,11 @@ class Brawl(Game):
         self.begin(r.turn)
 
     def on_timeout(self):
+        if self.stage == "pick":
+            for p in self.unpicked():
+                p.g.fighter = self.rng.choice(list(FIGHTERS))
+                self.room.add_log(f"⏰ {p.name} gets the {FIGHTERS[p.g.fighter][1]}.", "power")
+            return self.check_picks()
         p = self.room.players.get(self.room.turn)
         if not p:
             return
@@ -312,6 +448,8 @@ class Brawl(Game):
             live = self.alive()
             if len(live) == 1:
                 return r.finish(live[0], f"🏳️ {p.name} left — {live[0].name} wins!")
+            if self.stage == "pick":
+                return self.check_picks()
             if was_turn:
                 self.next_turn()
             return
@@ -321,19 +459,22 @@ class Brawl(Game):
 
     def worth(self, p, dice, level):
         """How good stopping on these dice would be for p."""
-        t = tally(dice)
+        t = self.hand(p, dice)
         if t["skulls"] >= 3:
             return -BACKFIRE - (1.5 if p.g.hp <= BACKFIRE else 0)
         rivals = [q for q in self.alive() if q.id != p.id]
+        lands = [(t["dmg"] - max(0, q.g.guard - t["pierce"]), q.g.hp) for q in rivals] if t["dmg"] else []
         if t["smash"] >= 3:
-            dmg = sum(min(q.g.hp, max(0, t["dmg"] - q.g.guard)) for q in rivals)
-            kills = sum(1 for q in rivals if t["dmg"] - q.g.guard >= q.g.hp)
+            dmg = sum(min(hp, max(0, d)) for d, hp in lands)
+            kills = sum(1 for d, hp in lands if d >= hp)
         else:
-            best = max(((min(q.g.hp, max(0, t["dmg"] - q.g.guard)), t["dmg"] - q.g.guard >= q.g.hp) for q in rivals), default=(0, False))
+            best = max(((min(hp, max(0, d)), d >= hp) for d, hp in lands), default=(0, False))
             dmg, kills = best[0], int(best[1])
-        missing = self.s["hp"] - p.g.hp
-        heal = min(t["heal"], missing) * (1.2 if p.g.hp <= 4 else 1.0)
-        guard = min(t["shield"], 3) * (0.7 + 0.1 * min(3, len(rivals)))   # the next attack rarely tops 3
+        healed, spare = healing(t, self.s["hp"] - p.g.hp, self.fighter(p))
+        heal = healed * (1.2 if p.g.hp <= 4 else 1.0)
+        fort = "fortress" in t["specials"]
+        # the next attack rarely tops 3; a Fortress makes a bad one hurt, and a Guardian carries some over
+        guard = min(t["guard"] + spare, 4 if fort or self.fighter(p) == "guardian" else 3) * (0.7 + 0.1 * min(3, len(rivals))) + 0.4 * fort
         return dmg + 3 * kills + heal + guard
 
     def pick_target(self, p, level):
@@ -342,14 +483,28 @@ class Brawl(Game):
             return None
         if level == "easy":
             return self.rng.choice(rivals).id
-        dmg = tally(self.dice)["dmg"] if self.dice else 0
-        killable = [q for q in rivals if dmg - q.g.guard >= q.g.hp]
+        t = self.hand(p, self.dice)
+        dmg, guard = t["dmg"], lambda q: max(0, q.g.guard - t["pierce"])
+        killable = [q for q in rivals if dmg - guard(q) >= q.g.hp]
         if killable:
             return max(killable, key=lambda q: q.g.hp).id
         if level == "hard":
             # the most damage that sticks, and then the weakest
-            return max(rivals, key=lambda q: (min(q.g.hp, max(0, dmg - q.g.guard)), -q.g.hp)).id
+            return max(rivals, key=lambda q: (min(q.g.hp, max(0, dmg - guard(q))), -q.g.hp)).id
         return min(rivals, key=lambda q: q.g.hp).id
+
+    def bot_ready(self):
+        if self.stage == "pick":
+            return any(p.bot for p in self.unpicked())
+        return super().bot_ready()
+
+    def bot_tick(self):
+        if self.stage != "pick":
+            return super().bot_tick()
+        for p in self.unpicked():
+            if p.bot:
+                p.g.fighter = self.rng.choice(list(FIGHTERS))   # any of them: a table of bots shouldn't all look alike
+        self.check_picks()
 
     def bot_turn(self, p):
         r = self.room
@@ -357,6 +512,11 @@ class Brawl(Game):
         if not self.dice:
             self.do_roll(p)
             r.bot_at = time.time() + 1.0
+            return
+        # 🎰 two locked skulls are one from a backfire: that's when a gamble pays (easy bots throw it away early)
+        if getattr(p.g, "gamble", 0) and tally(self.dice)["skulls"] >= (1 if level == "easy" else 2):
+            self.do_gamble(p)
+            r.bot_at = time.time() + 1.2
             return
         free = [i for i in range(DICE) if self.dice[i] != SKULL]
         hold = None
@@ -383,11 +543,11 @@ class Brawl(Game):
     def bank_bot_roll(self, p, level):
         target = self.pick_target(p, level)
         rival = self.room.players.get(target)
-        t = tally(self.dice)
+        t = self.hand(p, self.dice)
         use_break = False
         if self.guard_break_available(t, rival):
-            normal = max(0, t["dmg"] - rival.g.guard)
-            piercing = max(0, t["dmg"] - max(0, rival.g.guard - GUARD_BREAK))
+            normal = max(0, t["dmg"] - max(0, rival.g.guard - t["pierce"]))
+            piercing = max(0, t["dmg"] - max(0, rival.g.guard - GUARD_BREAK - t["pierce"]))
             use_break = normal < rival.g.hp <= piercing or normal == 0 < piercing
         self.do_fight(p, target, use_break)
 
@@ -439,7 +599,8 @@ class Brawl(Game):
         hp = getattr(p.g, "hp", None)
         if hp is None:
             return ""
-        return "☠️ out" if hp <= 0 else f"❤️{hp}" + (f" 🛡️{p.g.guard}" if p.g.guard else "")
+        who = FIGHTERS[self.fighter(p)][0] + " " if self.stage == "play" and self.fighter(p) else ""
+        return "☠️ out" if hp <= 0 else f"{who}❤️{hp}" + (f" 🛡️{p.g.guard}" if p.g.guard else "")
 
     def final_scores(self):
         return {i: self.room.players[i].g.dealt for i in self.seats if i in self.room.players}
@@ -448,8 +609,16 @@ class Brawl(Game):
         r = self.room
         return {"brawl": {
             "seats": self.seats, "dice": self.dice, "held": self.held, "rolls": self.rolls, "maxRolls": getattr(self, "max_rolls", ROLLS),
-            "tally": tally(self.dice) if self.dice else None, "maxHp": self.s["hp"], "last": self.last, "n": self.n, "combat": getattr(self, "combat", []),
+            "tally": self.hand(self.room.players[r.turn], self.dice) if self.dice and r.turn in r.players else None, "maxHp": self.s["hp"], "last": self.last, "n": self.n, "combat": getattr(self, "combat", []),
             "guardBreakCost": GUARD_BREAK if self.s.get("mode") == "guard_break" else 0,
             "hp": {i: r.players[i].g.hp for i in self.seats if i in r.players},
             "guard": {i: r.players[i].g.guard for i in self.seats if i in r.players},
+            "stage": self.stage, "fighters": self.fighters,
+            # who fights as what stays hidden until everyone has picked
+            "fighter": {i: self.fighter(r.players[i]) for i in self.seats if i in r.players and (self.stage != "pick" or i == p.id)},
+            "picked": [i for i in self.seats if i in r.players and self.fighter(r.players[i])],
+            "fort": [i for i in self.seats if i in r.players and getattr(r.players[i].g, "fort", False)],
+            "gamble": getattr(p.g, "gamble", 0),
+            "roster": [{"id": k, "icon": e, "name": n, "text": d} for k, (e, n, d) in FIGHTERS.items()] if self.stage == "pick" else None,
+            "icons": {k: v[0] for k, v in FIGHTERS.items()} if self.fighters else {},
         }}

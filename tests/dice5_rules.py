@@ -161,7 +161,7 @@ check("squares forecast: a watcher gets none", g.view(watcher)["squares"]["forec
 
 # -- Dice Brawl
 check("brawl: swords and smashes add up", B.tally([2, 3, 4, 5, 6])["dmg"] == 4)
-r, g, (ann, bo) = room("brawl", hp=12)
+r, g, (ann, bo) = room("brawl", hp=12, fighters=False)
 a = r.players[r.turn]
 o = bo if a is ann else ann
 g.dice, g.rolls = [B.SMASH, B.SMASH, B.SWORD, B.SHIELD, B.HEART], 1
