@@ -163,6 +163,8 @@ UI.orbit = (() => {
       if (k === 'ArrowLeft' || k === 'ArrowRight') angle += (k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 0.25 : 1);
       else if (k === 'ArrowUp' || k === 'ArrowDown') power = clamp(power + (k === 'ArrowDown' ? -0.01 : 0.01) * (e.shiftKey ? 0.5 : 1), 0.03, 1);
       else if ((k === ' ' || k === 'Enter') && !e.target.closest?.('button')) fire();
+      else if (k === 'm' || k === 'M') { if (!$('ogMag').disabled) $('ogMag').click(); }
+      else if (k === 'h' || k === 'H' || k === 'f' || k === 'F') { cam.mode = k.toLowerCase() === 'h' ? 'home' : 'auto'; viewBtns(); }
       else return;
       e.preventDefault(); controls();
     };
@@ -284,7 +286,11 @@ UI.orbit = (() => {
       lastShot = V.shot.id;
       // only play shots that are still flying (a reload doesn't replay the last one)
       const ago = V.shot.t + 0.9 - V.readyIn;
-      if (ago < V.shot.t) anim = { shot: V.shot, t0: now - Math.max(0, ago) * 1000, ev: 0 };
+      if (ago < V.shot.t) {
+        anim = { shot: V.shot, t0: now - Math.max(0, ago) * 1000, ev: 0 };
+        // joined mid-flight: what already happened isn't played all at once
+        if (ago > 0.3) { const tp = ago * V.geo.play; while (anim.ev < V.shot.events.length && V.shot.events[anim.ev][0] < tp) anim.ev++; }
+      }
       replayShot = V.shot;   // #1035
       if (V.shot.o === V.me) myGhost = V.shot.path.map((q) => [q[1], q[2]]);   // #2181.5 my last stroke, to compare
     }
@@ -357,7 +363,9 @@ UI.orbit = (() => {
   }
 
   function card() {
-    const box = $('ogCard'); box.innerHTML = '';
+    const box = $('ogCard'), sig = JSON.stringify([V.hole, V.between, V.cards, V.strokes, V.done, V.pens, V.penNow, turnIdx(), V.seats.map(nameOf)]);
+    if (box.dataset.sig === sig) return;       // nothing on the card changed
+    box.dataset.sig = sig; box.innerHTML = '';
     const tbl = ctx.el('table', 'og-tbl'), head = ctx.el('tr');
     head.append(ctx.el('th', '', ''));
     for (let h = 1; h <= V.holes; h++) head.append(ctx.el('th', h === V.hole ? 'now' : '', `${h}`));
@@ -561,7 +569,9 @@ UI.orbit = (() => {
     raf = requestAnimationFrame(loop);
     if (!V) return;
     events(now);
-    if (anim && (now - anim.t0) / 1000 * V.geo.play > anim.shot.path[anim.shot.path.length - 1][0] + 0.5) { anim = null; done(); controls(); }
+    const over = anim ? (now - anim.t0) / 1000 * V.geo.play - anim.shot.path[anim.shot.path.length - 1][0] : 0;
+    // the half second it lingers must not hold up the next player's launch
+    if (anim && (over > 0.5 || (over > 0 && !anim.replay && now >= readyAt))) { anim = null; done(); controls(); }
     if (popT && now > popT) { popT = 0; $('ogPop').hidden = true; }
     if ($('ogGo').disabled === canLaunch()) controls();
     window.Snd?.bed('og.hum', humBed).set(S.phase === 'playing' && !S.paused ? 1 : 0);
@@ -754,9 +764,9 @@ UI.orbit = (() => {
     // #1020: where each probe came to rest on this hole, as small rings; #1027: rocks 0.75 s ahead, faint
     const restGeo = new T.RingGeometry(0.18, 0.26, 16), restMats = new Map(), rests = [];
     const aheadMat = new T.MeshBasicMaterial({ color: 0xffd8a8, transparent: true, opacity: 0.25, depthWrite: false }), aheadGeo = new T.SphereGeometry(V.geo.rock * 0.9, 10, 8), aheads = [];
-    const trailMax = 400, trailPos = new Float32Array(trailMax * 3), trailGeo = new T.BufferGeometry();
+    const trailMax = 1600, trailPos = new Float32Array(trailMax * 3), trailGeo = new T.BufferGeometry();
     trailGeo.setAttribute('position', new T.BufferAttribute(trailPos, 3));
-    const trail = new T.Line(trailGeo, new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 })); trail.frustumCulled = false; scene3.add(trail);
+    const trail = new T.LineSegments(trailGeo, new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));   // segments, so a wormhole leaves a gap trail.frustumCulled = false; scene3.add(trail);
     const dotMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false });
     const ghostGeo = new T.BufferGeometry(); ghostGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(600 * 3), 3));
     const ghostLine = new T.Line(ghostGeo, new T.LineBasicMaterial({ color: 0xff9ad5, transparent: true, opacity: 0.5, depthWrite: false }));
@@ -850,8 +860,10 @@ UI.orbit = (() => {
       // the trail of the shot in flight
       if (sc.fly) {
         let n = 0;
-        for (const q of sc.fly.path) { if (q[0] > sc.fly.tp || n >= trailMax - 1) break; if (q[3]) n = 0; trailPos.set([q[1], 0.35, -q[2]], n * 3); n++; }
-        trailPos.set([sc.fly.xy[0], 0.35, -sc.fly.xy[1]], n * 3); n++;
+        let from = null;
+        const seg = (x, y) => { if (from && n < trailMax - 1) { trailPos.set([from[0], 0.35, -from[1], x, 0.35, -y], n * 3); n += 2; } from = [x, y]; };
+        for (const q of sc.fly.path) { if (q[0] > sc.fly.tp) break; if (q[3]) from = null; seg(q[1], q[2]); }
+        seg(sc.fly.xy[0], sc.fly.xy[1]);
         trailGeo.setDrawRange(0, n); trailGeo.attributes.position.needsUpdate = true; trail.visible = true;
         trail.material.color.set(colorOf(sc.fly.o)); trail.material.opacity = 0.85;
         // #1034: crossing the tractor fence lights the edge it crossed

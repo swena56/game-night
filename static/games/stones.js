@@ -161,16 +161,16 @@ UI.stones = (() => {
       if (mySlide()) { try { stage.setPointerCapture(e.pointerId); } catch {} return sweepDown(e); }
       if (gl && !busy() && (!myTurn() || camMode === 'house' || camMode === 'head' || camMode === 'top')) {
         try { stage.setPointerCapture(e.pointerId); } catch {}
-        drag = { orbit: true, x: e.clientX, y: e.clientY, yaw: orbit.yaw, pitch: orbit.pitch };
+        drag = { id: e.pointerId, orbit: true, x: e.clientX, y: e.clientY, yaw: orbit.yaw, pitch: orbit.pitch };
         return;
       }
-      if (!myTurn() || busy()) return;
+      if (!myTurn() || busy() || drag) return;
       try { stage.setPointerCapture(e.pointerId); } catch {}
-      drag = { x: e.clientX, y: e.clientY, aim, weight, ix: iceAt(e), lock: null };
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, aim, weight, ix: iceAt(e), lock: null };
     });
     stage.addEventListener('pointermove', (e) => {
       if (pad.down) return sweepMove(e);
-      if (!drag) return;
+      if (!drag || drag.id !== e.pointerId) return;
       if (drag.orbit) {
         orbit.active = true;
         orbit.yaw = drag.yaw - (e.clientX - drag.x) * 0.008;
@@ -179,12 +179,13 @@ UI.stones = (() => {
       }
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!drag.lock && Math.hypot(dx, dy) > 9) drag.lock = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
-      if (drag.lock === 'x') { const ix = iceAt(e); if (ix != null && drag.ix != null) setAim(drag.aim + (ix - drag.ix) * 0.5); }
+      if (drag.lock === 'x') { const ix = iceAt(e); setAim(drag.aim + (ix != null && drag.ix != null ? (ix - drag.ix) * 0.5 : dx / Math.max(200, stage.clientWidth) * 2)); }   // above the horizon: by the screen
       else if (drag.lock === 'y') weight = Math.max(0, Math.min(1, drag.weight - dy / (stage.clientHeight * 2.2)));
       if (drag.lock) controls();
     });
     const stop = (e) => {
       if (pad.down) return sweepUp(e);
+      if (drag && drag.id !== e.pointerId) return;
       if (drag && !drag.orbit && !drag.lock) { const x = iceAt(e); if (x != null) { setAim(x); controls(); } }  // a tap: the broom goes there
       drag = null;
     };
@@ -223,7 +224,7 @@ UI.stones = (() => {
   }
 
   function throwNow() {
-    if (!myTurn() || busy()) return;
+    if (!myTurn() || busy() || performance.now() - thrownAt < 900) return;      // a double tap throws once
     thrownAt = performance.now();
     SND.push(true); ctx.buzz?.(15);
     ctx.quiet(ctx.act('throw', { aim: +aim.toFixed(3), weight: +weight.toFixed(3), curl, hack: +hack.toFixed(3) }));
@@ -503,7 +504,12 @@ UI.stones = (() => {
       let tr = sh.tracks.find((t) => t.k === k);
       if (!tr) { tr = { k, s, f: [] }; sh.tracks.push(tr); }
       for (let j = 0; j < fr.length; j++) tr.f[i0 + j] = fr[j];
-      for (let j = 0; j < tr.f.length; j++) if (!tr.f[j]) tr.f[j] = tr.f[j - 1] || fr[0];   // a gap from lost packets
+      for (let j = 0; j < tr.f.length; j++) if (!tr.f[j]) {       // a gap from lost packets: slide evenly across it
+        let b = j; while (b < tr.f.length && !tr.f[b]) b++;
+        const A = tr.f[j - 1], B = tr.f[b] || A || fr[0];
+        for (let q = j; q < b; q++) { const u = (q - j + 1) / (b - j + 1); tr.f[q] = A && Array.isArray(A) ? A.map((v, n) => (typeof v === 'number' && typeof B[n] === 'number' ? v + (B[n] - v) * u : B[n])) : B; }
+        j = b - 1;
+      }
       tr.flag = flag; if (flag === 2) tr.out = true;
     }
     if (head >= (sh.frames || 0)) { sh.frames = head; sh.rx = now; }
@@ -546,7 +552,7 @@ UI.stones = (() => {
   }
 
   // the thrown stone right now: its speed, which way it bends, how hard it's swept, and where it would stop
-  let proj = null, projAt = 0;
+  let proj = null, projAt = 0, projLvl = -1;
   function liveInfo(list, now) {
     if (!anim) return null;
     const sh = anim.shot, st = list[list.length - 1], P = ph(), shh = sheet();
@@ -556,8 +562,8 @@ UI.stones = (() => {
     const lvl = Math.max(mine ? myLevel() : 0, sh.live ? (sh.sw || 0) : (sh.sweep || 0));
     const zone = st.y > P.from && st.y < shh.back;
     const hit = sh.tracks.length > 1;   // after a hit the stop marker would be a guess
-    if (!hit && sp > 0.05 && now - projAt > 90) {
-      projAt = now;
+    if (!hit && sp > 0.05 && (now - projAt > 90 || lvl !== projLvl)) {
+      projAt = now; projLvl = lvl;
       const g = glide(st.x, st.y, st.vx, st.vy, sh.curl, zone || st.y < P.from ? lvl : 0, 1e9);
       proj = { x: g.x, y: g.y, out: g.out };
     }
@@ -681,7 +687,8 @@ UI.stones = (() => {
       let rate = 1;
       if (sh.live) {
         const head = (sh.frames || 0) + ((now - (sh.rx || now)) / 1000) * FPS, want = head - (ph().lag || 0.45) * FPS;
-        rate = Math.max(0.5, Math.min(1.6, 1 + (want - anim.f) * 0.05));
+        const behind = want - anim.f;            // well behind (a switched tab): catch up briskly rather than trail for seconds
+        rate = Math.max(0.5, Math.min(behind > 30 ? 6 : 1.6, 1 + behind * 0.05));
         anim.f = Math.min(anim.f + dtp * FPS * rate, head - 1);
       } else anim.f += dtp * FPS * (anim.f < sh.frames - 90 ? 2 : 1);   // a late joiner catches up
       const f = anim.f;

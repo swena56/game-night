@@ -166,10 +166,11 @@ r, g, ps = game(3, rounds=3)
 for _ in range(3):
     g.on_timeout()          # whistle
     for p in ps:
-        for _ in range(2):
+        for _ in range(g.throws):
             throw(g, p, "glider", 8, 0, random.random())
     json.dumps(g.view(ps[0]))
     g.on_timeout()          # settle → between
+    check("the round is settled before the standings", g.stage == "between", g.stage)
     g.on_timeout()          # between → next / end
 check("three rounds end the game", r.phase == "over", r.phase)
 

@@ -76,7 +76,7 @@ assert game.view(host)["putt"]["preview"] is None
 with patch.object(putt, "simulate", return_value=(game.hole["cup"], "cup", [game.hole["cup"]])):
     game.putt(0, math.pi / 2, 0.5)
 detail = game.view(host)["putt"]["scoreHistory"][0][0]
-assert detail == {"status": "holed", "played": 2, "water": 1, "discount": 1, "score": 2, "adjustment": 0}
+assert detail == {"status": "holed", "played": 2, "water": 1, "late": 0, "discount": 1, "score": 2, "adjustment": 0}
 room, host = lobby()
 room.change_settings(host, {"course_code": "P1-mixed-3-00000003"})
 room.change_settings(host, {"strokes": 6})
@@ -248,7 +248,7 @@ for tmode, expected_label in (("autoputt", "Conservative auto-putt"), ("penalty"
     if tmode == "autoputt":
         assert tg.strokes[0] == 1 and tg.balls[0] != start_ball
     elif tmode == "penalty":
-        assert tg.strokes[0] == 1 and tg.balls[0] == start_ball and tg.water_penalties[0] == 1
+        assert tg.strokes[0] == 1 and tg.balls[0] == start_ball and tg.late_penalties[0] == 1 and tg.water_penalties[0] == 0
     else:
         assert tg.strokes[0] == 0 and tg.balls[0] == start_ball
     assert tr.turn == tp2.id

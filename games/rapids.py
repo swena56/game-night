@@ -418,7 +418,7 @@ class Rapids(Game):
         return False
 
     def move(self, dt, now):
-        cv = self.cv
+        cv, home = self.cv, []
         for i, b in enumerate(self.boats):
             if not self.active(i):
                 continue
@@ -544,6 +544,8 @@ class Rapids(Game):
                             b.bump_until = now + 0.7
                             self.soak(i, ROCK_SOAK, now)
                             self.event(now, "rock", i, round(rs, 2), round(rx, 2))
+            half = cv.width(b.s) / 2 - BOAT_R      # a rock or a log never shoves a boat up the bank
+            b.x = max(-half, min(half, b.x))
             b.sog = min(100.0, b.sog + SOG_SEEP * dt) if b.sog < 100 else b.sog
             if b.sog >= 100 and not b.sunk_until:
                 self.sink(i, now)
@@ -557,8 +559,11 @@ class Rapids(Game):
                         self.event(now, "clean", i)
                 b.seg_at, b.seg_sog = k, 0.0
             if b.s >= cv.L and not b.sunk_until:
-                self.finish_boat(i, now)
+                home.append(((cv.L - old) / max(1e-6, b.s - old), i))
             b.spin *= 1 - min(1.0, dt * (0.6 if b.flags & 8 else 2.0))
+
+        for _, i in sorted(home):       # two home in the same step: whoever crossed the line first in it
+            self.finish_boat(i, now)
 
     def soak(self, i, amt, now):
         b = self.boats[i]
@@ -575,6 +580,8 @@ class Rapids(Game):
         b.sinks += 1
         b.vs = b.vx = 0.0
         b.paddles = max(b.paddles, 1)
+        if b.refill_at:
+            b.refill_at += SINK_SECS      # no charges build up under water
         self.event(now, "sink", i, round(b.s, 2), round(b.x, 2))
         self.room.add_log(f"🧻 {self.name_of(i)}'s boat went soggy and sank!")
 
@@ -803,7 +810,7 @@ class Rapids(Game):
                 if "ledge" in h and b.s < h["ledge"] < s1 + 4:
                     gap = next((gp for gp in h["gaps"] if abs(x - gp[0]) <= gp[1] - 0.3), None)
                     if gap is None:
-                        sc -= 10
+                        sc -= 24          # a ledge stops the boat dead: worse than any rock or current
                     elif gap[2]:
                         sc += 2.0 if style == "smart" and b.sog < 40 else -3 - 4 * soggy
                 if "band" in h and h["band"][0] <= x <= h["band"][1]:

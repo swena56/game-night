@@ -21,7 +21,7 @@ class Table(GoldenHour):
 
 
 def launch(charge):
-    table = Table()
+    table = Table(rng=random.Random(charge))      # the same scatter off the slings and bumpers every time
     table.input(4, 0, 0)
     for tick in range(charge):
         if tick % 24 == 0:

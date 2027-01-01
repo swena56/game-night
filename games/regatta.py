@@ -224,10 +224,12 @@ class Regatta(Game):
         rng = self.rng
         self.course = make_course(rng, LENGTHS.get(self.s.get("course", "normal"), 3))
         n = len(self.boats)
-        # boats line up behind the start line, sailing across the wind
+        # boats line up behind the start line, all sailing across the wind the same way (so nobody starts bow to bow)
+        reach = rng.choice((75, -75))
+        self.behind, self.shaded = {}, {}
         for i in range(n):
             b0 = self.boats[i]
-            b = Boat(-22 + 44 * (i + 0.5) / n, -8.0, math.radians(90 + rng.choice((75, -75))))
+            b = Boat(-22 + 44 * (i + 0.5) / n, -8.0, math.radians(90 + reach))
             b.pts, b.wins = b0.pts, b0.wins
             b.v = 1.5
             self.boats[i] = b
@@ -415,6 +417,8 @@ class Regatta(Game):
         if self.guns:
             self.cannons(dt, now)
         self.steps += 1
+        if self.steps % 8 == 0:
+            self.wind_thieves(now)
         if self.race_over(now):
             self.end_race(now)
             return True
@@ -464,7 +468,9 @@ class Regatta(Game):
             off = wrap(b.h - (to + math.pi))           # heading relative to straight into the wind
             twa = math.degrees(abs(off))
             side = 1 if off > 0 else -1
-            if b.side and side != b.side and twa < 90:
+            # drifting to and fro across the wind while stalled is not a tack
+            if b.side and side != b.side and twa < 90 and b.v > 1.0 and now - getattr(b, "tacked_at", 0) > 1.5:
+                b.tacked_at = now
                 b.v *= TACK_LOSS
                 b.tacks = getattr(b, "tacks", 0) + 1
                 self.event(now, "tack", i)
@@ -497,7 +503,7 @@ class Regatta(Game):
             if math.hypot(b.x - mx, b.y - my) < MARK_R:
                 b.mark += 1
                 b.legs = getattr(b, "legs", []) + [round(now - self.go_at, 2)]
-                ahead = sum(1 for o in self.boats if o.mark >= b.mark and o is not b)
+                ahead = sum(1 for j, o in enumerate(self.boats) if o.mark >= b.mark and o is not b and self.active(j))
                 self.leads[i].append(ahead == 0)
                 self.event(now, "mark", i, b.mark)
                 if ahead == 0 and b.mark == 1:
@@ -637,6 +643,8 @@ class Regatta(Game):
         else:
             o = self.boats[j]
             tx, ty, vx, vy = o.x, o.y, math.cos(o.h) * o.v, math.sin(o.h) * o.v
+            if o.irons:                       # stalled: it drifts downwind
+                vx, vy = vx + math.cos(self.wind_to()) * 0.6, vy + math.sin(self.wind_to()) * 0.6
         T = math.hypot(tx - sx, ty - sy) / BALL_V
         for _ in range(2):
             px, py = tx + vx * T, ty + vy * T
@@ -817,7 +825,32 @@ class Regatta(Game):
         b = self.boats[i]
         marks = self.course["marks"]
         pts = [(b.x, b.y)] + [tuple(m) for m in marks[b.mark:]] + [(0.0, self.course["finish"][0][1])]
-        return sum(math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]) for k in range(len(pts) - 1))
+        into, total = self.wind_dir, 0.0
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            d = math.hypot(bx - ax, by - ay)
+            off = abs(wrap(math.atan2(by - ay, bx - ax) - into))
+            if off < math.radians(NOGO):      # no boat sails straight upwind: the way there is a zigzag
+                d *= math.cos(off) / math.cos(math.radians(NOGO))
+            total += d
+        return total
+
+    def wind_thieves(self, now):
+        """🌬 Passing a rival who sails in your wind shadow earns the badge."""
+        to = self.wind_to()
+        live = [i for i in range(len(self.boats)) if self.active(i) and not self.boats[i].done_at]
+        left = {i: self.left_to_sail(i) for i in live}
+        was, shaded = getattr(self, "behind", {}), self.__dict__.setdefault("shaded", {})
+        for i in live:
+            for j in live:
+                if i == j:
+                    continue
+                a, b = self.boats[i], self.boats[j]
+                d = math.hypot(b.x - a.x, b.y - a.y)
+                if 2 < d < SHADOW_LEN and abs(wrap(math.atan2(b.y - a.y, b.x - a.x) - to)) < SHADOW_ANG:
+                    shaded[i, j] = now
+                if was.get((i, j)) and left[i] < left[j] and now - shaded.get((i, j), -99) < 3 and self.pl(i):
+                    self.award(self.pl(i), "shadow")
+        self.behind = {(i, j): left[i] > left[j] for i in live for j in live if i != j}
 
     def end_race(self, now):
         live = [i for i in range(len(self.boats)) if self.active(i)]
@@ -903,7 +936,7 @@ class Regatta(Game):
         if b.done_at or self.stage != "race":
             b.steer = 0.0
             return
-        if self.guns and b.ammo > 0 and now >= b.fire_at:
+        if self.guns and b.ammo > 0 and now >= b.fire_at and now >= b.stun:
             t = self.aim(i, now)
             reach, beam, keen = BOT_GUN.get(level, BOT_GUN["normal"])
             off = abs(abs(wrap(math.atan2(self.ty(t[1]) - b.y, self.tx(t[1]) - b.x) - b.h)) - math.pi / 2) if t else 9
@@ -964,9 +997,19 @@ class Regatta(Game):
             # (#1195) stalled in irons (a wind shift, a slow tack): bear away firmly on the side it's on, don't wobble
             if b.irons or b.v < 1.2:
                 want = wrap(into + side * close * 1.35)
-        elif abs(wrap(want - (into + math.pi))) < math.radians(18):
+        elif abs(wrap(want - (into + math.pi))) < math.radians(18) and math.hypot(tx - b.x, ty - b.y) > 18:
             # dead downwind is slow: sail a little off it
             want = wrap(into + math.pi + (b.side or 1) * math.radians(25))
+        if level != "easy":
+            # another hull just ahead: bear off to the clear side, unless that would stall the boat
+            hulls = [(o.x, o.y, 8.0) for j, o in enumerate(self.boats) if j != i and self.active(j) and not o.done_at] + ([(n.x, n.y, 11.0)] if n else [])
+            for hx, hy, near in hulls:
+                rel = wrap(math.atan2(hy - b.y, hx - b.x) - b.h)
+                if math.hypot(hx - b.x, hy - b.y) < near and abs(rel) < 0.7:
+                    clear = wrap(want - math.copysign(0.35, rel))
+                    if abs(wrap(clear - into)) >= close - 0.02:
+                        want = clear
+                    break
         want += random.gauss(0, noise)
         if b.auto is not None:
             return

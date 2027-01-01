@@ -417,10 +417,20 @@ class Stones(Game):
             self.sid += 1
             self.stones.append({"o": -2 if q.get("g") else -1, "x": q["x"], "y": q["y"], "hot": False, "id": self.sid})
 
+    def lose_stone(self):
+        """The next stone isn't thrown (its player left, or ran out of time). If it was the 🔥 hot one, a later stone is."""
+        was_hot = self.thrown == self.hot
+        self.thrown += 1
+        if was_hot:
+            later = [k for k in range(self.thrown, len(self.order)) if self.present(self.order[k])]
+            self.hot = self.rng.choice(later) if later else -1
+            if later:
+                self.room.add_log(f"🔥 The hot stone wasn't thrown: now it's stone {self.hot + 1}.", "info")
+
     def next_turn(self, wait, now=None):
         now = time.time() if now is None else now
         while self.thrown < len(self.order) and not self.present(self.order[self.thrown]):
-            self.thrown += 1
+            self.lose_stone()
         if self.thrown >= len(self.order):
             return self.end_end(wait, now)
         i = self.order[self.thrown]
@@ -817,7 +827,7 @@ class Stones(Game):
             return
         i = self.seats.index(r.turn)
         r.add_log(f"⏰ {self.name_of(i)} ran out of time: that stone is lost.", "power")
-        self.thrown += 1
+        self.lose_stone()
         self.next_turn(0.0)
 
     def on_leave(self, p):
@@ -830,7 +840,7 @@ class Stones(Game):
         if not left:
             return r.finish(None, "Everyone left.")
         if not self.between and not self.live and r.turn == p.id:
-            self.thrown += 1
+            self.lose_stone()
             self.next_turn(0.0)
 
     # -- view

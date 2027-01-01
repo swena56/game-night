@@ -352,8 +352,8 @@ def make_hole(rng, feature):
             gap = rng.uniform(-9, 9)
             amp, w, ph = rng.uniform(2.5, 4.5), rng.uniform(0.3, 0.5), rng.uniform(0, 6.28)
             bend = rng.uniform(-0.03, 0.03)
-            xx = -FENCE_X - 5
-            while xx < FENCE_X + 5:
+            xx = -FENCE_X - 5 - amp
+            while xx < FENCE_X + 5 + amp:       # it slides by amp: keep both ends outside the fence
                 if abs(xx - gap) > 2.2:
                     h["rocks"].append((round(xx, 2), round(yb + bend * xx * xx + rng.uniform(-0.4, 0.4), 2), round(amp, 2), round(ph, 3), round(w, 3), 0))
                 xx += rng.uniform(1.9, 2.8)
@@ -641,7 +641,7 @@ class Orbit(Game):
         if any(e[1] == "fence" for e in events) and result == "rest":
             self.room.add_log(f"🧲 The tractor fence reels {nm}'s probe back in.", "info", at=at)
         pen = 0
-        swung = any(abs(self.angle_to(start, q[1:3]) - math.radians(ang)) > 0.6 for q in path[len(path) // 3:]) and bool(self.hole["planets"])
+        swung = any(abs((self.angle_to(start, q[1:3]) - math.radians(ang) + math.pi) % (2 * math.pi) - math.pi) > 0.6 for q in path[len(path) // 3:]) and bool(self.hole["planets"])
         warped = any(e[1] == "warp" for e in events)
         if result == "cup":
             self.pos[i] = list(self.hole["cup"])
@@ -812,7 +812,7 @@ class Orbit(Game):
                 return -10.0
             if res in ("black", "out"):
                 return 60.0
-            stars = sum(1 for e in ev if e[1] == "star") if self.dust[i] < DUST_MAX else 0
+            stars = min(DUST_MAX - self.dust[i], sum(1 for e in ev if e[1] == "star"))   # only what it can carry
             return math.hypot(end[0] - cx, end[1] - cy) - 1.5 * stars
 
         # #1031: besides near-straight shots, normal and hard bots look all the way round (a planet slingshot can
@@ -830,6 +830,12 @@ class Orbit(Game):
                 ga = math.degrees(math.atan2(gap[0] - start[0], gap[1] - start[1]))
                 for _ in range(tries // 2):
                     aims.append((ga + rng.gauss(0, 4), min(1.0, max(0.1, 0.15 + math.hypot(cx - start[0], cy - start[1]) / 38 + rng.gauss(0, 0.1)))))
+        if self.hole["worms"] and level == "hard":   # 🌀 the way through a wormhole may start well off the line to the cup
+            for w in self.hole["worms"]:
+                wa = math.degrees(math.atan2(w[0] - start[0], w[1] - start[1]))
+                wd = math.hypot(w[0] - start[0], w[1] - start[1])
+                for _ in range(tries // 6):
+                    aims.append((wa + rng.gauss(0, 4), min(1.0, max(0.15, 0.2 + wd / 40 + rng.uniform(0, 0.35)))))
         for c in aims:
             v = judge(c)
             if v < best_v:
