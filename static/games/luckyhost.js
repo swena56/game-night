@@ -21,13 +21,13 @@ const LuckyHost = (() => {
   // ---------- what Lou says. {p} the contestant, {n} an amount, {c} the category, {o} the other one, {x} a letter
   const LINES = {
     welcome: ['Welcome to Lucky Letters! At the podiums tonight: {all}.', 'Good evening! Please welcome {all}!', 'It\'s show time! Our contestants: {all}.', 'Hello and welcome! {all}, take your places.'],
-    tossup: ['Hands on the buzzers. The category is {c}.', 'First to the buzzer takes the first spin: {c}.', 'We start with a Toss-Up. Think {c}.'],
+    tossup: ['Hands on the buzzers. The category is {c}.', 'Solve it and the first spin is yours: {c}.', 'We start with a Toss-Up. Think {c}.'],
     classic: ['The category is {c}. The wheel is yours, {p}.', '{c} it is. Over to you, {p}.', '{p} starts us off. We\'re looking for something in {c}.', 'A fresh board, and the category is {c}.'],
     jackpot: ['There\'s a pot on the table, and it only goes up. {c}!', 'The longer you play, the fatter the pot. The category: {c}.', 'Jackpot time! Whoever solves this one takes the lot.'],
     mystery: ['Mystery wedges are on the wheel. How are your nerves?', 'Some wedges have a secret tonight. The category is {c}.'],
     speed: ['One spin for the value, then it\'s all letters. Keep up!', 'Quick now! One letter each, and vowels are on the house.'],
     prize: ['Solve this and you go home with {prize}!', 'On the table tonight: {prize}.', 'Somebody is about to win {prize}. The category is {c}.'],
-    stakes: ['Big money, and three Bankrupts. Mind where you land!', 'High stakes! This wheel gives with one hand and takes with the other.'],
+    stakes: ['Big money, and two Bankrupts. Mind where you land!', 'High stakes! This wheel gives with one hand and takes with the other.'],
     race: ['No wheel this time. The board fills itself in, and the prize is falling!', 'The clock is running, and it costs money. First one in!'],
     bonus: ['One player, one wheel, one last puzzle. Good luck, {p}!', 'The stage is all yours, {p}. Spin for the big prize!', 'You\'ve won the show, {p}. Now for the cherry on top.'],
     vote: ['Your turn to choose: which category next?', 'What are we in the mood for? Cast your votes.'],
@@ -36,19 +36,19 @@ const LuckyHost = (() => {
     nobody: ['That one beat everybody. A tricky board!', 'Nobody saw that one coming.', 'The board wins that round.'],
     bust: ['Ouch! {n} gone, just like that.', 'The wheel giveth, and the wheel taketh away {n}.', 'Oh no, {p}! That stings.', 'And there goes {n}.'],
     bust0: ['Bankrupt! At least there was nothing to lose.', 'Bankrupt, but {p} had empty pockets anyway.', 'Lucky, in a way: the bank was empty.'],
+    busttrip: ['Bankrupt! And there goes the vacation.', 'Unpack the suitcase, {p}. The vacation card is gone.'],
     nearbust: ['Too close for comfort! Bankrupt was one peg away.', 'Did you see that, {p}? Right next door to Bankrupt.', 'Phew! That peg just saved {p}.'],
     nearjackpot: ['Oh! One peg from the Jackpot.', 'So close! The Jackpot was right next door, {p}.'],
     neartop: ['{n} was one peg away! Never mind, {p}.', 'Ooh, so near to the {n}!'],
-    skip: ['Skip! Hold that thought, {p}.', 'No turn for {p}. The wheel moves on.'],
+    skip: ['Skip! Hold that thought, {p}.', 'A Skip. Bad luck, {p}.'],
     jackpotwedge: ['The Jackpot wedge! One right letter wins {n}…', 'It\'s on the Jackpot! Deep breath, {p}.'],
     jackpotwin: ['THE JACKPOT! {p} takes {n}!', 'Would you believe it? {n} for {p}!', 'That\'s the big one! Well played, {p}.'],
     trip: ['{p} picks up a vacation card. Solve it and start packing!', 'Get the suitcase out, {p}. Now you only have to solve it.'],
-    ticket: ['A Free Spin ticket for {p}. Keep it somewhere safe.', 'That ticket will save a turn one day, {p}.'],
+    ticket: ['A Free Spin for {p}! A letter first, and then the wheel again.', 'Call a letter, {p}. Right or wrong, you spin again.'],
     saved: ['And that\'s what the ticket is for!', 'Saved! {p} stays at the wheel.'],
-    second: ['{p} gets another go. Last place has to count for something!', 'One more chance for {p}.'],
     many: ['{x}, {k} of them! What a call.', '{x} comes up {k} times! The board loves {p}.', 'Look at that: {k} {x}\'s!'],
     hot: ['Three in a row! {p} is on fire.', '{p} can\'t miss tonight.'],
-    miss: ['No {x}, I\'m afraid.', 'There\'s no {x} up there.', 'Not a single {x}. Next!', 'A good idea, but no {x}.'],
+    miss: ['No {x}, I\'m afraid.', 'There\'s no {x} up there.', 'Not a single {x}, {p}.', 'A good idea, but no {x}.'],
     again: ['{x} has been called already, {p}. Eyes on the board!'],
     mysterywin: ['The mystery pays {n}! {p} can breathe again.', 'Nerves of steel! {n} for {p}.'],
     mysterylose: ['And the mystery bites. Oh dear.', 'That\'s why they call it a mystery.'],
@@ -67,10 +67,11 @@ const LuckyHost = (() => {
     wager: ['One last puzzle, and you decide what it\'s worth.', 'How well do you know {c}? Put your money where your mouth is.'],
     answers: ['The pens are down. Here\'s who had it.', 'Let\'s see what you wrote…'],
     results: ['{p} wins the show! And we\'re not finished yet…', 'Tonight\'s winner is {p}! One puzzle left to play for.'],
-    bonusprize: ['{n} on the line. Two consonants and a vowel, please.', 'You\'re playing for {n}, {p}. Choose your letters.'],
+    bonusprize: ['{n} on the line. Three consonants and a vowel, please.', 'You\'re playing for {n}, {p}. Three consonants and a vowel.'],
+    bonuswild: ['{n} on the line. Three consonants, a vowel, and one more letter for the Wild!', 'You\'re playing for {n}, {p}. That Wild gives you an extra letter.'],
     bonusletters: ['Thirty seconds. Talk to me!', 'Thirty seconds on the clock. Go!'],
     bonuswon: ['UNBELIEVABLE! {p} wins {n}!', '{p} did it! {n}! What a finish!'],
-    bonuslost: ['So near. But {p} is still tonight\'s winner.', 'That was a mean one. {p} still wins the show!'],
+    bonuslost: ['Not this time. But {p} is still tonight\'s winner.', 'That was a mean one. {p} still wins the show!'],
     over: ['That\'s our show! {p} wins. Good night, everybody!', 'What a night! Congratulations, {p}. See you next time!', '{p} takes the crown. Thanks for playing!'],
     overback: ['From last place to first! {p} wins it in the final puzzle!'],
     overtie: ['A tie! We\'ll have to do this again.', 'Nothing between them! What a finish.'],
@@ -116,15 +117,14 @@ const LuckyHost = (() => {
       case 'late': return go('late', { weight: 2 });
       case 'nobody': return go('nobody', { weight: 3 });
       case 'land': return e.w === 'jackpot' ? go('jackpotwedge', { n: num(L.jackpot), weight: 2 }) : undefined;
-      case 'bust': return go(e.n >= 300 ? 'bust' : 'bust0', { weight: 3 });
+      case 'bust': return go(e.trip ? 'busttrip' : e.n ? 'bust' : 'bust0', { weight: 3 });
       case 'skip': return go('skip');
       case 'ticket': return go('ticket');
       case 'saved': return go('saved', { weight: 2 });
-      case 'second': return go('second', { weight: 2 });
       case 'letter':
         if (e.jackpot) return go('jackpotwin', { n: num(e.gain), weight: 3 });
         if (e.trip) return go('trip', { weight: 2 });
-        return e.n >= 3 ? go('many', { k: ['', '', '', 'three', 'four', 'five', 'six', 'seven'][e.n] || e.n, weight: 2 }) : undefined;
+        return e.n >= 3 && !['wild', 'peek'].includes(e.how) ? go('many', { k: ['', '', '', 'three', 'four', 'five', 'six', 'seven'][e.n] || e.n, weight: 2 }) : undefined;
       case 'hot': return go('hot', { weight: 2 });
       case 'miss': return e.again ? go('again', { weight: 2 }) : seed % 3 === 0 ? go('miss') : undefined;
       case 'mystery': return go(`mystery${e.step}`, { weight: 2 });
@@ -137,7 +137,7 @@ const LuckyHost = (() => {
       case 'final': return go('final', { weight: 2 });
       case 'grand': return go('answers', { weight: 3 });
       case 'results': return go('results', { weight: 3, ms: 3600 });
-      case 'bonus': return go(`bonus${e.step}`, { weight: 3, ms: e.step === 'letters' ? 1800 : 0 });
+      case 'bonus': return go(e.step === 'prize' && L.bonus?.need?.[2] ? 'bonuswild' : `bonus${e.step}`, { weight: 3, ms: e.step === 'letters' ? 1800 : 0 });
       case 'over': { const ids = [e.p].flat().filter(Boolean); const [at, end] = c.signOff || [1200, 6200]; return later(at, () => go(ids.length === 1 ? (e.back ? 'overback' : 'over') : 'overtie', { p: list(ids.map(name)), weight: 3, ms: Math.max(1800, end - at - 200) })); }
     }
   }

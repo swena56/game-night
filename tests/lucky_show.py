@@ -79,9 +79,7 @@ r, g, (a, b) = game(2)
 g.answer = "CAT"
 g.total[b.id] = 500
 call(g, a, "Z")
-assert r.turn == a.id and g.total[a.id] == 0 and g.stage == "spin"
-call(g, a, "X")
-assert r.turn == b.id
+assert r.turn == b.id   # a wrong letter ends the turn, in last place too
 g.called = set("CA")
 call(g, b, "T", "mystery")
 assert g.stage == "mystery"

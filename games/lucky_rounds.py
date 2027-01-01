@@ -20,7 +20,7 @@ KINDS = {
     "mystery": ("Mystery Round", f"Call right on a Mystery wedge, then take {ROUND_SAFE} or open it: {ROUND_WIN:,}, or your round bank is gone."),
     "speed": ("Speed Round", "One spin sets the value for everyone. One letter a turn, and vowels are free."),
     "prize": ("Prize Puzzle", "There's a prize on the table. Solve the puzzle and it's yours, on top of the cash."),
-    "stakes": ("High Stakes Round", f"The biggest money on any wheel, at least {STAKES_MIN:,} for a solve."),
+    "stakes": ("High Stakes Round", f"Bigger cash all around the wheel, and at least {STAKES_MIN:,} for a solve."),
     "race": ("Race Round", "The board fills itself in and the prize shrinks every second. One guess each."),
     "grand": ("Grand Finale", "One private answer each. Every letter that turns over cuts the prize."),
     "wager": ("Final Wager", "Bet up to your winnings on one last puzzle, then one guess each."),

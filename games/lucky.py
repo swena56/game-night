@@ -512,7 +512,7 @@ class Lucky(Game):
         self.wedge = self.attempt = self.thought = self.buzzer = self.fact = None
         self.chance = False
         self.bought = set()          # #2161.5 who bought a vowel this round
-        self.risked = set()          # #2161.10 one risk spin (or second chance) each a round
+        self.risked = set()          # #2161.10 one risk spin each a round
         self.locked = set()          # wrong guesses on an open board
         self.run = 0
         self.locks = {}              # 🔒 answers locked in while waiting: pid -> {"guess", "bonus"}
@@ -1072,18 +1072,6 @@ class Lucky(Game):
             return self.begin(p)
         self.next_player()
 
-    def missed_letter(self, p):
-        live = self.room.contenders()
-        if (self.show and self.kind != "speed" and p.id not in self.risked and self.consonants_left()
-                and self.total[p.id] == min(self.total[q.id] for q in live)
-                and self.total[p.id] < max(self.total[q.id] for q in live)):
-            self.reset_turn()
-            self.risked.add(p.id)
-            self.ev("second", p=p.id)
-            self.room.add_log(f"Second chance! {p.name} spins again for free.", "power")
-            return self.begin(p)
-        self.lose_turn(p, "miss")
-
     def offer_risk(self, p):
         live = [i for i in self.seats if i in self.room.players and not self.room.players[i].eliminated]
         if len(live) < 2 or p.id in getattr(self, "risked", set()) or self.total[p.id] < RISK or not self.consonants_left():
@@ -1444,7 +1432,7 @@ class Lucky(Game):
             self.count(p.id, "misses")
             self.ev("miss", p=p.id, ch=ch)
             r.add_log(f"❌ No {ch} for {p.name}.")
-            return self.missed_letter(p)
+            return self.lose_turn(p, "miss")
         self.count(p.id, "right")
         if n >= 4:
             self.award(p, "multi")

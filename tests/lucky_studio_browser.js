@@ -1,10 +1,11 @@
 // Lucky Letters in real browsers, against the real server with a wheel that stops where the test says.
 //   node tests/lucky_studio_browser.js            every part, two at a time (SHOTS=/dir saves pictures)
-//   node tests/lucky_studio_browser.js play       one part: play, show, sizes, ending, robust or classic
+//   node tests/lucky_studio_browser.js play       one part: play, show, sizes, ending, boost, robust or classic
 // play     two people, one with the 3D studio and one without WebGL: Toss-Up, a flick, letters, a vowel, a locked answer
 // show     every other stage of a show, the sheet (rules, looks, sound, trophies) and the report at the end
-// sizes    nothing is cut off, hidden or too small to press on thirteen screens in eight stages
+// sizes    nothing is cut off, hidden or too small to press on fourteen screens in eight stages, and no key lies under another button
 // ending   what your hand feels on your own spin, near-misses that are true, the winner's moment, and the end card on every screen
+// boost    a Boost wedge: your own is played to the end, and somebody else's says whose it is
 // robust   a reload while the wheel turns, a lost GPU context, double presses, low graphics, reduced motion, a watcher
 // classic  the original format, with reduced motion
 const assert = require('node:assert/strict');
@@ -123,7 +124,7 @@ const flick = (p, back) => p.evaluate((d) => {
   send('pointerup', x + d * 70);
 }, back ? -1 : 1);
 
-const SCREENS = [[320, 568], [360, 640], [360, 740], [390, 844], [412, 915], [485, 900], [768, 1024], [667, 375], [844, 390], [1024, 768], [1366, 650], [1366, 768], [1920, 1080]];
+const SCREENS = [[320, 568], [360, 640], [360, 740], [390, 844], [412, 915], [485, 900], [768, 1024], [667, 375], [844, 390], [915, 412], [1024, 768], [1366, 650], [1366, 768], [1920, 1080]];
 
 const PARTS = {
   async play(x) {
@@ -259,6 +260,7 @@ const PARTS = {
             if (n.tagName === 'BUTTON' && !n.matches('.lk-pod, .lk-tag') && (r.height < tiny || r.width < tiny)) out.push(`${id} only ${Math.round(r.width)}×${Math.round(r.height)}`);
             if (n.matches('#lkCat, #lkStatus, .lk-btn, .lk-pb, #lkCardW') && n.scrollWidth > n.clientWidth + 1 && W >= 360) out.push(`${id} cut off`);
           }
+          for (const k of document.querySelectorAll('.lk-key:not(:disabled)')) { const r = k.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (e && !k.contains(e)) out.push(`key ${k.dataset.ch} under ${e.id || e.className || e.tagName}`); }
           const tile = document.querySelector('.lk-tile'); if (tile && tile.getBoundingClientRect().width < 15) out.push(`panels ${tile.getBoundingClientRect().width} wide`);
           return [...new Set(out)].slice(0, 6);
         });
@@ -313,6 +315,9 @@ const PARTS = {
       const cut = await L(p, () => {
         const box = document.querySelector('#overBanner'), dock = document.querySelector('#dock'), b = box.getBoundingClientRect(), end = Math.min(innerHeight, b.bottom, dock && getComputedStyle(dock).display !== 'none' ? dock.getBoundingClientRect().top : 1e4), out = [];
         for (const q of ['#rematchBtn', '#lobbyBtn', '#replayBtn']) { const e = document.querySelector(q), r = e.getBoundingClientRect(); if (e.hidden) continue; if (r.top < b.top || r.bottom > end + 1 || r.left < b.left || r.right > b.right || e.scrollWidth > e.clientWidth + 1) out.push([q, Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom), Math.round(end)]); }
+        const parts = [...box.children].filter((e) => e.offsetHeight && e.textContent.trim() && !e.matches('.over-actions')).map((e) => [e.id || e.className, e.getBoundingClientRect()]);   // (the buttons may lie over the report while it scrolls)
+        for (const [i, [a, p1]] of parts.entries()) for (const [c, p2] of parts.slice(i + 1)) if (Math.min(p1.right, p2.right) - Math.max(p1.left, p2.left) > 2 && Math.min(p1.bottom, p2.bottom) - Math.max(p1.top, p2.top) > 2) out.push([a, 'over', c]);
+        if (innerWidth > 860 && box.scrollHeight > box.clientHeight + 1) out.push(['the card itself scrolls', box.scrollHeight - box.clientHeight]);
         for (const e of box.querySelectorAll('.over-table b, .lk-summary, .lk-finish b, .lk-report *, .xp-card')) { const r = e.getBoundingClientRect(), s = e.closest('.over-scores').getBoundingClientRect(); if (r.width && r.right > s.right + 1) { out.push([e.className || e.tagName, Math.round(r.right), Math.round(s.right)]); break; } }
         return out;
       });
@@ -333,6 +338,18 @@ const PARTS = {
 
     const q = await x.page('Dee', { calm: true, flat: true }); await x.start(q, { rounds: 1, clock: 0, lineup: 'classic', bonus: false, final: 'none' }, ['normal']);
     await x.cmd(SPIN + 'g.total[p[0].id] = 9000; g.finish()'); await q.waitForFunction(() => S.phase === 'over'); await sleep(250); assert(await L(q, () => document.querySelector('#lkWin').hidden && !document.querySelector('#overBanner').hidden)); ok('with reduced motion the card is there at once');
+  },
+
+  async boost(x) {
+    const p = await x.page('Ann', { w: 412, h: 915 }); await x.start(p, { rounds: 3 }, ['easy', 'easy']);
+    const SET = 'g.new_round() if g.round == 0 else None\ng.kind, g.answer, g.called, g.pot = "jackpot", "THE EARLY BIRD CATCHES THE WORM", set("TRH"), 1000\ng.wedges = g.wheel("jackpot"); r.begin_turn(p[0].id); g.stage = "spin"; g.spin = g.wedge = None; g.tickets = {}; g.pick_won = {}; r.deadline = None\n';
+    const card = () => p.textContent('#lkCardT'), live = () => L(p, () => document.querySelectorAll('.lk-key:not(:disabled)').length);
+    await x.cmd(SET); await p.waitForFunction(() => S.turn === S.me.id && !document.querySelector('#lkSpin').hidden); x.want('boost'); await p.click('#lkSpin'); await stage(p, 'letter');
+    await p.waitForFunction(() => !document.querySelector('.lk-key[data-ch="S"]').disabled); assert.equal(await card(), '300 a letter, and 750 more in the pot'); const pot = await L(p, () => S.lucky.pot);
+    await p.click('.lk-key[data-ch="S"]'); await stage(p, 'spin'); assert(await L(p, (was) => S.lucky.pot === was + 750 && S.turn === S.me.id, pot)); ok('Boost: call a letter, the pot grows, spin again');
+    // somebody else's wedge doesn't look like yours
+    await x.cmd(SET + 'land("boost", bots[0]); hold()'); await p.waitForFunction(() => S.turn !== S.me.id && /Predict/.test(document.querySelector('#lkCardT').textContent)); assert(await live() > 10);
+    await x.cmd('g.pick_won = {p[0].id: 450}; r.touch() if hasattr(r, "touch") else None; hold()'); await p.waitForFunction(() => /Robo's spin. No predictions left/.test(document.querySelector('#lkCardT').textContent)); assert.equal(await live(), 0); ok('another player\'s Boost says whose it is');
   },
 
   async robust(x) {

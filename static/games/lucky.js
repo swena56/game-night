@@ -754,7 +754,7 @@ UI.lucky = (() => {
       : (st === 'letter' || st === 'vowel') && mine ? [A.wordOf(w || { value: 'vowel', label: '' }), deal(L, w), w]
       : predict ? [L.pick.mine || '?', L.pick.mine ? `Your pick: +${L.pick.points} if ${who} calls it right. Tap to change.` : `Predict ${who}'s next letter: +${L.pick.points}`, 'pick']
       : lockMine && st !== 'solved' ? ['lock', `Your answer is in: ${lockMine.guess}. +${num(lockMine.bonus)} if it's right.${L.locks.rush ? ' The others hurry up now.' : ''}`, 'lock']
-      : (st === 'letter' || st === 'mystery') && w ? [A.wordOf(w), deal(L, w), w] : st === 'rapid' && L.rate ? [num(L.rate), 'for each consonant. Vowels are free.', 'pick'] : null;
+      : (st === 'letter' || st === 'mystery') && w ? [A.wordOf(w), seat ? `${who}'s spin. ${L.pick && L.pick.won >= L.pick.cap ? 'No predictions left in this puzzle.' : 'Wait for your turn.'}` : deal(L, w), w] : st === 'rapid' && L.rate ? [num(L.rate), 'for each consonant. Vowels are free.', 'pick'] : null;
     show($('lkCard'), !!card);
     if (card) {
       const [head_, text, wedge] = card, box = $('lkCardW'), col = typeof wedge === 'object' && wedge ? A.colorOf(wedge, L.spin?.wedge ?? 0, LuckyMore.wheel()) : wedge === 'lock' ? '#5b37c9' : '#17466f';
@@ -770,7 +770,7 @@ UI.lucky = (() => {
   function deal(L, w) {
     const each = `${num(L.value)} for each one on the board`;
     return L.wedge === 'bought' ? 'Choose the vowel you bought.' : ({ jackpot: `${each}, plus the jackpot of ${num(L.jackpot)}!`, free: `${each}. Then spin again, right or wrong`, mystery: `Get it right, then take ${num(L.mystery[2])} or open it`, trip: `${each}, and a vacation card`,
-      boost: `${each}, and 750 more in the pot`, vowel: `${num(L.value)} for each one` })[w?.value] || each;
+      boost: `${num(L.value)} a letter, and 750 more in the pot`, vowel: `${num(L.value)} for each one` })[w?.value] || each;
   }
 
   // ---------- the contestants. Round money big and lit, the total below it, what they hold in words when you tap
@@ -869,7 +869,7 @@ UI.lucky = (() => {
 
   // ---------- what just happened. Each event plays once, in order, on top of a screen that is already up to date
   let seenEv = null, busyTill = 0;
-  const GAP = { letter: 700, solve: 500, bust: 500, round: 500, show: 300, buzz: 350, wrong: 500, mystery: 450, saved: 500, second: 400, miss: 350, hot: 500 };
+  const GAP = { letter: 700, solve: 500, bust: 500, round: 500, show: 300, buzz: 350, wrong: 500, mystery: 450, saved: 500, miss: 350, hot: 500 };
   function events(L) {
     const all = L.events || [], top = all.at(-1)?.id ?? 0;
     if (seenEv == null || top < seenEv) seenEv = all.length <= 2 && L.round <= 1 && S.phase === 'playing' ? 0 : seenEv == null ? top : 0;   // a page that opens mid-show doesn't replay it
@@ -894,11 +894,10 @@ UI.lucky = (() => {
       case 'late': LuckySound.cue('miss'); react(p, 'sad'); cue('TOO LATE', 'dim', 1000); break;
       case 'nobody': LuckySound.cue('nobody'); LuckySound.crowd('aww'); break;
       case 'spin': if (p !== me) LuckySound.cue('spin'); break;
-      case 'bust': LuckySound.crowd('aww'); react(p, 'shock', 2200); cue('BANKRUPT', 'bad', 1500, e.n ? `−${num(e.n)}${e.trip ? ' and the vacation card' : ''}` : 'Nothing in the bank to lose'); if (e.n) sparks(pod(p), 16, ['#ff4d6d', '#8a1530', '#3a0d1c'], 60); if (p === me) ctx.buzz?.(120); break;
+      case 'bust': LuckySound.crowd('aww'); react(p, 'shock', 2200); cue('BANKRUPT', 'bad', 1500, e.n ? `−${num(e.n)}${e.trip ? ' and the vacation card' : ''}` : e.trip ? 'The vacation card is gone' : 'Nothing in the bank to lose'); if (e.n) sparks(pod(p), 16, ['#ff4d6d', '#8a1530', '#3a0d1c'], 60); if (p === me) ctx.buzz?.(120); break;
       case 'skip': react(p, 'sad'); cue('SKIP', 'dim', 900, `${nameOf(p)} loses the turn`); break;
       case 'ticket': LuckySound.cue('ticket'); react(p, 'happy'); if (e.n) pay(p, `+${num(e.n)}`, wheel); cue('FREE SPIN', 'good', 1200, e.n ? `A second ticket: +${num(e.n)}. Call a letter` : 'Call a letter, then spin again'); break;
       case 'saved': LuckySound.cue('ticket'); react(p, 'happy'); cue('SAVED!', 'good', 1200, 'The Free Spin ticket keeps the turn'); break;
-      case 'second': LuckySound.cue('ticket'); cue('SECOND CHANCE', 'good', 1200, 'Last place gets one more go this round'); break;
       case 'risk': LuckySound.cue('coin'); break;
       case 'letter': letterCue(e, board, wheel, me); break;
       case 'miss': LuckySound.cue('miss'); react(p, 'sad'); cue(e.again ? `${e.ch} WAS CALLED` : `NO ${e.ch}`, 'dim', 850); break;
