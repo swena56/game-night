@@ -21,7 +21,9 @@ UI.pond = (() => {
   const line = () => me()?.line ?? { st: 'idle' };
   const myHoles = () => (V ? V.holes.map((h, k) => ({ ...h, k })).filter((h) => V.me && !h.frozen && h.o === V.anglers[V.me].seat) : []);
   const myDepth = () => me()?.depth || 'mid';
-  const playing = () => S?.phase === 'playing' && !S.paused && V?.me && T() >= 0 && (T() < V.end || V.anglers[V.me]?.line?.st === 'fight');   // a fish still on at the horn may be landed
+  const playing = () => S?.phase === 'playing' && !S.paused && V?.me && T() >= 0 &&
+    (T() < V.end || (line().st === 'fight' && (V.overtimeEnd == null || T() < V.overtimeEnd)));
+  const canAdjust = () => playing() && T() < V.end && !['bite', 'fight'].includes(line().st);
   const squall = (t) => (V?.squalls || []).some(([a, b]) => t >= a && t < b);
   const FISHCOL = { perch: [0x7a9a3a, 0x2a3a1a], trout: [0xc8c0c8, 0xd87a8a], pike: [0x5a7a4a, 0xc8d090], char: [0xffc83a, 0xff8a2a], muskie: [0x8a9a6a, 0x3a4a2a], mystery: [0x9a6aff, 0x4a2a8a] };
   // #2159.19 bobbers: cosmetic, unlocked on this device by species milestones
@@ -133,7 +135,7 @@ UI.pond = (() => {
 
   // #2159.4 lures
   function cycleLure() {
-    if (!V?.me || S?.phase !== 'playing' || ['bite', 'fight'].includes(line().st)) return;
+    if (!canAdjust()) return;
     const order = Object.keys(V.lures || { plain: 1 }), cur = me()?.lure || 'plain';
     ctx.quiet(ctx.act('lure', { lure: order[(order.indexOf(cur) + 1) % order.length] }));
   }
@@ -148,14 +150,14 @@ UI.pond = (() => {
   }
   function practiceTick(now) {
     const b = $('fpPractice'); if (!b) return;
-    const show = !!V?.me && S.phase === 'playing' && (T() < 0 || (!myHoles().length && !(me()?.n)));
+    const show = !!V?.me && S.phase === 'playing' && T() < V.end && (T() < 0 || (!myHoles().length && !(me()?.n)));
     b.hidden = !show; if (!show) { practice = null; return; }
     if (practice && now >= practice.at && !practice.lit) { practice.lit = true; b.textContent = '❗ STRIKE! Tap!'; b.classList.add('strike'); SND.bite(0); ctx.buzz?.([40, 30, 40]); }
     if (practice && now - practice.at > 2500) { practice = null; b.classList.remove('strike'); b.textContent = '⏱ Missed it. Again?'; }
   }
   const pinchLen = (m) => { const [a, b] = [...m.values()]; return a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 1; };
   function cycleDepth() {
-    if (!V?.me || S?.phase !== 'playing') return;
+    if (!canAdjust()) return;
     const order = ['shallow', 'mid', 'deep'], next = order[(order.indexOf(myDepth()) + 1) % 3];
     ctx.quiet(ctx.act('depth', { depth: next }));
   }
@@ -320,7 +322,7 @@ UI.pond = (() => {
   }
   // #2159.19 the bobber picker
   function bobbers() {
-    const box = $('fpBobbers'); if (!box || !V?.me) { if (box) box.parentElement.hidden = true; return; }
+    const box = $('fpBobbers'); if (!box || !V?.me || T() >= V.end) { if (box) box.parentElement.hidden = true; return; }
     box.parentElement.hidden = false;
     const cur = me()?.bobber || 'red', key = cur + Object.keys(BOBBERS).map(unlocked).join('');
     if (box.dataset.k === key) return; box.dataset.k = key; box.textContent = '';
@@ -344,7 +346,7 @@ UI.pond = (() => {
 
   function race() {
     const box = $('fpRace'); box.innerHTML = '';
-    const rows = V.seats.map((pid) => ({ pid, ...V.anglers[pid] })).sort((a, b) => b.points - a.points);
+    const rows = V.seats.filter((pid) => V.anglers[pid]).map((pid) => ({ pid, ...V.anglers[pid] })).sort((a, b) => b.points - a.points);
     const top = Math.max(1, ...rows.map((r) => r.points));
     for (const r of rows) {
       const row = ctx.el(!V.me ? 'button' : 'div', 'fp-row' + (r.pid === V.me ? ' on' : '') + (r.out ? ' out' : '') + (focusPid === r.pid ? ' focus' : ''));
@@ -382,6 +384,7 @@ UI.pond = (() => {
   function hint() {
     const ln = line(), t = T(), mine = myHoles(), drilling = mine.some((h) => h.at > t), left = V.geo.holes - mine.length;
     const txt = S.phase !== 'playing' ? '' : !V.me ? 'Watch the anglers.' : t < 0 ? 'Get ready: drill a hole → drop your line → wait for a nibble → reel when it strikes.'
+      : t >= V.end && ln.st !== 'fight' ? 'Lines up! Waiting for the last fish to come in.'
       : ln.st === 'fight' ? 'Hold to reel while it rests; let go when it lunges!'
         : ln.st === 'bite' ? 'STRIKE! Tap the button (or Space) now to hook it!'
           : drilling ? `Drilling takes ${V.geo.drill} s. Your line goes in by itself if it isn't in a hole yet.`
@@ -407,7 +410,8 @@ UI.pond = (() => {
     let txt = '🎣', cls = '', dis = !playing();
     const mine = myHoles(), dr = mine.find((h) => h.at > t), du = dr ? clamp(1 - (dr.at - t) / V.geo.drill, 0, 1) : 0;
     let step = 0;
-    if (ln.st === 'bite') { txt = '❗ STRIKE! Tap now'; cls = 'bite'; step = 3; go.style.setProperty('--u', clamp((ln.until - t) / V.geo.window, 0, 1).toFixed(3)); }
+    if (t >= V.end && ln.st !== 'fight') { txt = 'Lines up'; dis = true; }
+    else if (ln.st === 'bite') { txt = '❗ STRIKE! Tap now'; cls = 'bite'; step = 3; go.style.setProperty('--u', clamp((ln.until - t) / V.geo.window, 0, 1).toFixed(3)); }
     else if (ln.st === 'fight') { txt = holding ? '🌀 Reeling…' : '✊ Hold to reel'; cls = holding ? 'reel' : 'fight'; step = 3; }
     else if (ln.st === 'wait') { txt = performance.now() - nibAt < 700 ? '〰 Nibble… wait for it' : '〰 Waiting for a strike…'; dis = true; step = 2; }
     else if (ln.st === 'retie') { txt = dr ? `⛏ Drilling… ${Math.round(du * 100)}%` : '🪝 Baiting…'; dis = true; step = dr ? 0 : 2; }
@@ -418,20 +422,20 @@ UI.pond = (() => {
       else { txt = pings.length ? '⛏ Drill here' : '⛏ Tap the ice to drill'; dis = dis || !pings.length; cls = pings.length ? 'drill' : ''; }
     }
     if (go.textContent !== txt) go.textContent = txt;
-    go.disabled = dis && ln.st !== 'fight' && ln.st !== 'bite';
+    go.disabled = dis;
     go.className = `fp-go ${cls}`;
     // the loop, with where you are in it
-    const steps = $('fpSteps').children, on = V.me && S.phase === 'playing' ? step * 2 : -1;
+    const steps = $('fpSteps').children, on = playing() ? step * 2 : -1;
     for (let k = 0; k < steps.length; k += 2) { steps[k].classList.toggle('on', k === on); steps[k].classList.toggle('done', on >= 0 && k < on); }
     // a second way to drill while the line is in: at the best ping
     const db = $('fpDrill'), showDb = !!V.me && canDrill() && pings.length > 0 && (ln.st !== 'idle' || mine.length > 0);
     db.hidden = !showDb;
     if (showDb) { const n = V.geo.holes - mine.length, lt = n > 0 ? `⛏ New hole · ${n} left` : '⛏ Move: new hole'; if (db.textContent !== lt) db.textContent = lt; }
     const db2 = $('fpDepth'); db2.hidden = !V.me; const dl = DEPTH_LABEL[myDepth()]; if (db2.textContent !== dl) db2.textContent = dl;
-    db2.disabled = !(V.me && S.phase === 'playing') || ['bite', 'fight'].includes(ln.st);
+    db2.disabled = !canAdjust();
     const lb = $('fpLure'); lb.hidden = !V.me; const ll = V.lures?.[me()?.lure || 'plain'] || '🪝 Plain hook'; if (lb.textContent !== ll) lb.textContent = ll;
     lb.disabled = db2.disabled;
-    const up = $('fpUp'), tk = me()?.tokens || 0; up.hidden = !V.me || !tk || S.phase !== 'playing'; if (up.hidden) $('fpUpBox').hidden = true;
+    const up = $('fpUp'), tk = me()?.tokens || 0; up.hidden = !V.me || !tk || S.phase !== 'playing' || t >= V.end; if (up.hidden) $('fpUpBox').hidden = true;
     else { const ut = `🛠 Upgrade${tk > 1 ? ` ×${tk}` : ''}`; if (up.textContent !== ut) up.textContent = ut; const u = me().ups || {}; $('fpUpReel').disabled = u.reel >= (V.rules?.upMax ?? 2); $('fpUpLine').disabled = u.line >= (V.rules?.upMax ?? 2); }
     $('fpState').textContent = ln.st === 'wait' ? '〰 line in' : ln.st === 'bite' ? '❗ BITE' : ln.st === 'fight' ? `${V.fish[ln.kind].icon} on the line` : '';
     fightBox.hidden = ln.st !== 'fight';
@@ -680,7 +684,10 @@ UI.pond = (() => {
     if (S.phase === 'playing' && t < 0) { const s = String(Math.ceil(-t)); if (cnt.textContent !== s) { cnt.textContent = s; ctx.sfx?.('tick'); } cnt.hidden = false; }
     else if (!cnt.hidden && t < 0.8 && S.phase === 'playing') { if (cnt.textContent !== 'GO!') { cnt.textContent = 'GO!'; SND.horn(); } }
     else cnt.hidden = true;
-    const left = Math.max(0, V.end - Math.max(0, t)), ck = `⏱ ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+    const left = Math.max(0, V.end - Math.max(0, t));
+    const ck = V.overtimeEnd != null && S.phase === 'playing'
+      ? `Overtime ${Math.max(0, Math.ceil(V.overtimeEnd - t))}s`
+      : `⏱ ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
     if ($('fpClock').textContent !== ck) $('fpClock').textContent = ck;
     $('fpClock').classList.toggle('low', left < 15 && S.phase === 'playing');
     // the last five seconds tick, and the horn calls lines up
@@ -693,7 +700,7 @@ UI.pond = (() => {
     if (popT && now > popT) { popT = 0; $('fpPop').hidden = true; }
     // #1089: the strike window ran out on our clock: say so now, not when the server's next update arrives
     const lnNow = line();
-    if (lnNow.st === 'bite' && V.me && t > lnNow.until + 0.05) {
+    if (lnNow.st === 'bite' && V.me && t < V.end && t > lnNow.until + 0.05) {
       const k = `${lnNow.h}:${lnNow.at}`;
       if (missKey.k !== k) { missKey = { k, at: now }; SND.whiff(); ctx.buzz?.(30); pop('⏱ Too slow!', '#ffd0d0'); }
     }
@@ -1230,7 +1237,7 @@ UI.pond = (() => {
     };
   }
 
-  const turnText = (s) => (s.phase === 'playing' && s.pond ? '🎣 Everyone fishing' : null);
+  const turnText = (s) => (s.phase === 'playing' && s.pond ? (s.pond.overtimeEnd != null ? '🎣 Last fish on the line' : '🎣 Everyone fishing') : null);
   const myMove = (s) => s.phase === 'playing' && !!s.pond?.me && ['bite', 'fight'].includes(s.pond.anglers[s.pond.me]?.line?.st);
   // the pond shows its own clock: the room's deadline here is only the next bite or lunge
   const ownTimer = () => true;

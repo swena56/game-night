@@ -212,7 +212,7 @@
 .mw-basketball .mw-basket-toast {
   display: grid;
   place-items: center;
-  min-height: 1.75rem;
+  min-height: 44px;
   margin: 4px 0 0;
 }
 .mw-basket-toast .mw-pop {
@@ -274,3 +274,5 @@
 .mw-demo span { flex: 1; }
 .mw-show { display: block; margin: 4px auto 0; }
 .mw-show[hidden] { display: none; }
+/* The tutorial button gives its space to shot results without moving the court. */
+.mw-basketball .mw-show { margin: 0; min-height: 44px; }

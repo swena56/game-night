@@ -30,11 +30,18 @@ ps[0].g.line = {"st": "bite", "h": ln["h"], "kind": "perch", "school": 0, "weigh
 out["bite"] = g.view(ps[0])
 g.hook(ps[0], g.T())
 out["fight"] = g.view(ps[0])
+before = g.skew
+g.skew += g.t_end + 0.5 - g.T()
+ps[0].g.line["t0"] = g.t_end - 0.1
+g.advance(g.T())
+out["overtime"] = g.view(ps[0])
+out["waiting"] = g.view(ps[1])
+g.skew = before
 ps[0].g.line = {"st": "retie", "h": 3, "until": g.T() + 1}
 ps[0].g.last = {"what": "land", "kind": "perch", "id": 99}
 out["landed"] = g.view(ps[0])
 g.schools = fish
-g.skew += g.schools[-2]["t0"] - g.T() + 0.5      # the golden char is in
+g.skew += next(s["t0"] for s in fish if s["kind"] == "char") - g.T() + 0.5
 out["char"] = g.view(ps[0])
 spec = r.add_player("Cy")
 out["spec"] = g.view(spec)
@@ -66,6 +73,7 @@ async function session(three) {
   const errors = [];
   window.addEventListener('error', (e) => errors.push(e.message));
   window.THREE = ghost();
+  window.Kit = { fit() {} };
   window.GL3 = three
     ? { load: () => Promise.resolve(), revive: (st, o) => { try { return o.build(); } catch (err) { console.error('BUILD', err.stack.split('\n').slice(0, 3).join(' / ')); throw err; } }, renderer: () => ghost(), stage: () => ghost(), tickShake() {}, shake() {} }
     : { load: () => Promise.reject(new Error('no gl')) };
@@ -116,6 +124,16 @@ async function session(three) {
   assert.ok(rows.length >= 2, 'spectators get buttons for the anglers');
   rows[0].click(); frames(5);
   assert.ok(doc.querySelector('.fp-row.focus'), 'the followed angler is marked');
+  show(fx.views.overtime); frames(2);
+  assert.match($('fpClock').textContent, /Overtime 8s/);
+  assert.equal($('fpGo').disabled, false);
+  assert.match($('fpGo').textContent, /reel/i);
+  show(fx.views.waiting); frames(2);
+  assert.match($('fpGo').textContent, /Lines up/);
+  assert.ok($('fpGo').disabled && $('fpDepth').disabled && $('fpLure').disabled && $('fpDrill').hidden);
+  acts.length = 0;
+  for (const key of ['d', 'l', 'n', ' ']) window.dispatchEvent(new window.KeyboardEvent('keydown', { key }));
+  assert.deepEqual(acts, [], 'finished anglers cannot send new actions');
   ui.unmount();
   assert.deepEqual(errors, []);
 }

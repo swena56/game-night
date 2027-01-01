@@ -266,12 +266,13 @@ r.settings.update({"bait": True, "release": True})
 r.start()
 g = r.game
 t = 0.0
-while r.phase == "playing" and t < g.t_end + 1:
+while r.phase == "playing" and t < g.t_end + P.OVERTIME:
     t += 0.25
     jump(g, t)
     if g.bot_ready():
         g.bot_tick()
-    g.advance(g.T())
+    if r.phase == "playing":
+        g.advance(g.T())
 bots = [p for p in r.players.values() if p.bot]
 check("bots finish a bait-limited pond", r.phase != "playing")
 check("bots still catch fish with limited bait", sum(len(p.g.catches) for p in bots) > 4, [len(p.g.catches) for p in bots])

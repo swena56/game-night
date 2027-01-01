@@ -196,6 +196,7 @@ class Pond(Game):
         "Where to drill: tap the ice near the fish shadows, the bubbles or a pulsing ⛏ sonar ping (or press ⛏ Drill here). Up to 3 holes, 2 seconds each, any time you haven't a fish on. Tap one of your holes to move your line there.",
         "Your line is the thick yellow one, the ring round your hole is its reach and the sonar box shows your lure's depth and the fish near it. Nibbles are fish looking: wait. When it STRIKES (flag up, red button, buzz), tap within about a second to hook it (the button or Space).",
         "Then fight it: hold to reel while the fish is tired, let go when it lunges (the line goes taut and red), or the line snaps. Reel it all the way in to land it.",
+        f"If you already hooked a fish when the horn sounds, you have up to {OVERTIME:g} more seconds to land it. No new hooks after the horn.",
         "The catch log records each landed fish and escape with its species, weight, hole location and result.",
         "Everyone fishes the same frozen pond at once. 🐟 Perch 10, 🐠 trout 25, 🦈 pike 60, ✨ the golden char 150 (once a pond). ❄️ Squalls hide the shadows and the pings. Most points when time runs out wins.",
         "🪝 Lures (L): a jig for perch, a minnow for trout, a spoon for pike and the muskie. 🕳️ The deep hole holds bigger fish (×1.5) that fight harder; ♨️ the warm current makes the schools near it bite more.",
@@ -366,9 +367,10 @@ class Pond(Game):
 
     def schedule(self):
         """Point the room's deadline at the next thing that happens."""
-        late = self.T() >= self.t_end
-        ts = [self.t_end + OVERTIME if late else self.t_end]
-        if self.T() < 0:
+        now = self.T()
+        late = now >= self.t_end
+        ts = [self.t_end + OVERTIME if self.fighting_on(now) else self.t_end]
+        if now < 0:
             ts.append(0.0)
         for p in self.present():
             g = p.g
@@ -385,12 +387,13 @@ class Pond(Game):
                 ts.append(ln["until"])
             if p.bot and g.act_at is not None:
                 ts.append(g.act_at)
-        mk = self.muskie()
-        if mk and not mk.get("path"):
-            ts.append(mk["t0"])
-        if getattr(self, "s", {}).get("bait") and self.tin_at < self.t_end:
-            ts.append(self.tin_at)
-        self.room.deadline = self.real(max(min(ts), self.T() if self.T() >= 0 else -1e9))
+        if not late:
+            mk = self.muskie()
+            if mk and not mk.get("path"):
+                ts.append(mk["t0"])
+            if getattr(self, "s", {}).get("bait") and self.tin_at < self.t_end:
+                ts.append(self.tin_at)
+        self.room.deadline = self.real(max(min(ts), now))
 
     def on_timeout(self):
         r = self.room
@@ -451,16 +454,24 @@ class Pond(Game):
         return self.t_end <= now < self.t_end + OVERTIME and any(o.g.line["st"] == "fight" for o in self.present())
 
     def advance(self, now):
-        late = now >= self.t_end
-        if late and not self.fighting_on(now):
-            return self.finish_pond()
-        if not late:
-            self.tour(now)
-            self.tins_tick(now)
+        if now >= self.t_end:
+            # A late server tick must still count a landing before the cutoff.
+            cutoff = self.t_end + OVERTIME
+            for p in self.present():
+                if p.g.line["st"] == "fight":
+                    self.fight_tick(p, min(now, cutoff))
+                    if now >= cutoff and p.g.line["st"] == "fight":
+                        self.end_fight(p, "escape", cutoff)
+                if p.g.line["st"] != "fight":
+                    p.g.line = {"st": "idle"}
+                    p.g.act_at = None
+            if not self.fighting_on(now):
+                self.finish_pond()
+            return
+        self.tour(now)
+        self.tins_tick(now)
         for p in self.present():
             g, ln = p.g, p.g.line
-            if late and ln["st"] != "fight":
-                continue
             if ln["st"] == "wait" and now >= ln["bite_at"]:
                 h = self.holes[ln["h"]]
                 lam, parts = bite_rate(self.schools, h["x"], h["y"], ln["bite_at"], getattr(g, "depth", "mid"),
@@ -499,8 +510,6 @@ class Pond(Game):
                     continue
                 g.line = {"st": "wait", "h": ln["h"], "since": round(now, 3)}
                 g.line["bite_at"] = self.plan_bite(p, now)
-        if late and self.room.phase == "playing" and not self.fighting_on(now):
-            self.finish_pond()
 
     def back_in(self, p, now, rest):
         h = p.g.line.get("h")
@@ -581,7 +590,7 @@ class Pond(Game):
                 self.moment(f"🎨 {nm}: three different species! Mixed bag +{MIXED_BONUS}", "good", "good", to=p.id, at=when)
                 self.room.add_log(f"🎨 {nm} has a mixed bag (3 species): +{MIXED_BONUS}", "info")
             # #2159.5 an upgrade for every few fish
-            if len(g.catches) % UPGRADE_EVERY == 0 and sum(g.ups.values()) + g.tokens < 2 * UPGRADE_MAX:
+            if at < self.t_end and len(g.catches) % UPGRADE_EVERY == 0 and sum(g.ups.values()) + g.tokens < 2 * UPGRADE_MAX:
                 g.tokens += 1
                 if not p.bot:
                     self.moment("🛠 Upgrade ready: faster reel or a stronger line (the 🛠 button)", "cool", None, to=p.id, at=when)
@@ -890,7 +899,8 @@ class Pond(Game):
         now = self.T()
         if now < 0 or (now >= self.t_end and not self.fighting_on(now)):
             return False
-        return any(o.bot and o.g.act_at is not None and now >= o.g.act_at for o in self.present())
+        return any(o.bot and o.g.act_at is not None and now >= o.g.act_at
+                   and (now < self.t_end or o.g.line["st"] == "fight") for o in self.present())
 
     def bot_tick(self):
         now = self.T()
@@ -1083,10 +1093,11 @@ class Pond(Game):
                              "bait": getattr(g, "bait", None), "heavy": getattr(g, "heavy", None),
                              "kinds": getattr(g, "kinds", []), "bobber": getattr(g, "bobber", "red")}
         nudge = None
-        if p.id in self.seats and not p.eliminated:
+        if now < self.t_end and p.id in self.seats and not p.eliminated:
             nudge = self.nudge(p, now)
         return {"pond": {
             "seats": self.seats, "me": p.id if p.id in self.seats else None, "t": round(now, 3), "end": self.t_end,
+            "overtimeEnd": self.t_end + OVERTIME if self.fighting_on(now) else None,
             "R": R, "holes": self.holes, "schools": self.schools, "squalls": self.squalls, "anglers": anglers,
             "charBy": (self.room.players[self.char_by].name if self.char_by in self.room.players else None),
             "fish": {k: {"pts": v["pts"], "L": v["L"], "k": v["k"], "icon": v["icon"], "name": v["name"]} for k, v in FISH.items()},

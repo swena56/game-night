@@ -549,6 +549,9 @@ UI.midway = (() => {
       (gl || flat)?.resize();
     }
     const helper = $('mwHint'), toastSlot = $('mwBasketToast');
+    const show = $('mwShow');
+    if (basketball && show.parentElement !== toastSlot) toastSlot.append(show);
+    if (!basketball && show.parentElement === toastSlot) $('mwFinish').after(show);
     if (basketball && stage.previousElementSibling !== helper) stage.before(helper);
     if (!basketball && toastSlot.nextElementSibling !== helper) toastSlot.after(helper);
     const pop = $('mwPop'), toastParent = basketball ? toastSlot : stage;
@@ -615,7 +618,9 @@ UI.midway = (() => {
     prevJackBy = V.jackBy ?? null;
     const rd = $('mwReady'), need = V.readyNeed || [], ready = V.ready || [];
     const fin = $('mwFinish');
-    fin.hidden = !(V.stage === 'play' && V.kind === 'hoops' && !V.clock && V.me && need.includes(V.me));
+    fin.hidden = !(V.stage === 'play' && V.kind === 'hoops' && !V.clock && V.me && need.includes(V.me) && !ctx.readOnly);
+    fin.setAttribute('aria-pressed', String(ready.includes(V.me)));
+    fin.title = ready.includes(V.me) ? 'Undo your vote to finish' : need.length > 1 ? 'Vote to finish when everyone agrees' : 'Finish after the last ball returns';
     fin.textContent = need.length > 1 && ready.length ? `🏁 Finish ${ready.length}/${need.length}${ready.includes(V.me) ? ' ✓' : ''}` : '🏁 Finish';
     if (rd) {
       rd.hidden = !(V.stage === 'between' && V.me && need.includes(V.me));
@@ -849,6 +854,8 @@ UI.midway = (() => {
 
   function hint() {
     const t = S.phase !== 'playing' ? '' : V.stage === 'count' ? 'Get ready…'
+      : V.stage === 'settle' ? 'Waiting for the last throws to finish…'
+      : V.stage === 'play' && V.kind === 'hoops' && !V.clock && V.ready?.includes(V.me) ? 'Waiting for everyone to finish. Tap Finish again to undo your vote.'
       : V.stage === 'between' ? '' : !V.me ? 'Tap a name to watch their booth.'
         : !hasShots(V) ? 'Out of throws: tap a name to watch a rival.'
           : { skee: 'Drag sideways to aim. Pull back and hold to charge, then release to roll. Aim for 50, 40 or 30, or the corner 100s.',
