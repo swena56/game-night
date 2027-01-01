@@ -75,7 +75,7 @@ Every wheel has two Bankrupts. Guesses get 30 seconds everywhere: a letter (the 
   show's colours. A tap, Enter or Space goes straight to the card; Faster or the quick pace makes it about two seconds, and with
   reduced motion the card is there at once. New looks are a row to try on.
 - **Input:** touch, mouse and keyboard. Space spins or buzzes, letters call, Enter solves, Esc closes.
-- **Sizes:** `tests/lucky_studio_browser.js sizes` checks eight stages on 13 screens, from 320×568 to 1920×1080.
+- **Sizes:** `tests/lucky_studio_browser.js sizes` checks eight stages on 14 screens, from 320×568 to 1920×1080.
 
 ## Looks, sound and pace
 
@@ -100,7 +100,7 @@ Every wheel has two Bankrupts. Guesses get 30 seconds everywhere: a letter (the 
 | --- | --- |
 | `python3 tests/lucky_{show,studio,quality,rounds,bots,puzzles,ideas,more_fun,consonants,archive}.py` | Rules, scoring, privacy, bots, phrases. Bots takes about 30 seconds, the others a few. |
 | `python3 tests/lucky_balance.py` | 300 whole shows between equal bots: length, pay, luck of the start, comebacks. |
-| `node tests/lucky_studio_browser.js` | The real thing in Chromium, in six parts, two at a time: `play show sizes ending robust classic`. `SHOTS=/dir` saves pictures. |
+| `node tests/lucky_studio_browser.js` | The real thing in Chromium, in seven parts, two at a time: `play show sizes ending boost robust classic`. `SHOTS=/dir` saves pictures. |
 | `BASE=… node tests/ui.js lucky` | The app's own play-through on a simulated phone. |
 
 ## Not proven

@@ -8,6 +8,7 @@ import json
 import os
 import pickle
 import random
+import re
 import sys
 import time
 
@@ -206,7 +207,25 @@ r, g, ps = one_round("prize")
 p = land(g, "trip")
 g.act(p, {"type": "letter", "letter": right(g)})
 land(g, "bust")
-check("a Bust loses the card", not g.trips and g.events[-1]["k"] in ("bust", "second", "saved") and any(e.get("trip") for e in g.events))
+check("a Bust loses the card", not g.trips and g.events[-1]["k"] in ("bust", "saved") and any(e.get("trip") for e in g.events))
+
+# -- a wrong letter ends the turn, in last place too
+r, g, ps = one_round("classic", buy=False)
+p = on(g)
+g.total = {q.id: 0 if q is p else 3000 for q in ps}
+land(g, 700)
+g.act(p, {"type": "letter", "letter": wrong(g)})
+check("no second chance for the player in last place", g.events[-1]["k"] == "miss" and g.room.turn != p.id)
+
+# -- what the host says has to be true: the numbers in his lines and in the wheel guide are the rules' own
+host = open(os.path.join(ROOT, "static/games/luckyhost.js"), encoding="utf-8").read()
+more = open(os.path.join(ROOT, "static/games/luckymore.js"), encoding="utf-8").read()
+words = ["no", "one", "two", "three", "four"]
+busts = {k: w.count("bust") for k, w in R.WHEELS.items()}
+check("the host counts the Bankrupts on the High Stakes wheel", f"and {words[busts['stakes']]} Bankrupts" in host and "three Bankrupts" not in host, busts)
+check("…and the letters of the Bonus Round", f"{words[R.BONUS_PICKS[0]].capitalize()} consonants and a vowel, please." in host and "Two consonants" not in host)
+check("…and has no lines for what is gone", not re.search(r"^\s*(second|steal):", host, re.M))
+check("the guide says what a Boost pays", f"Call right for 300 a letter, and {R.POT_BOOST} more" in more)
 
 # -- 💰 the Jackpot Round
 r, g, ps = one_round("jackpot", buy=False)
@@ -505,7 +524,7 @@ for seed in range(24):
     pickle.loads(pickle.dumps(r))
 check("24 shows by computer players end, and no view gives the answer away", not leaks, leaks[:4])
 want = {"show", "round", "reveal", "buzz", "spin", "land", "letter", "miss", "vowel", "bust", "skip", "ticket", "saved", "wrong", "solve", "lock",
-        "attempt", "mystery", "grand", "results", "bonus", "over", "hot", "pick", "second", "final", "vote"}
+        "attempt", "mystery", "grand", "results", "bonus", "over", "hot", "pick", "final", "vote"}
 check("every kind of event turned up", want <= kinds, sorted(want - kinds))
 check("…and every stage", {"vote", "speed", "spin", "wheel", "letter", "vowel", "mystery", "rapid", "solved", "wager", "final", "grand", "results", "bonus_spin", "bonus_pick", "bonus"} <= stages, sorted(stages))
 
