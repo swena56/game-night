@@ -1,9 +1,10 @@
 // Lucky Letters in real browsers, against the real server with a wheel that stops where the test says.
 //   node tests/lucky_studio_browser.js            every part, two at a time (SHOTS=/dir saves pictures)
-//   node tests/lucky_studio_browser.js play       one part: play, show, sizes, robust or classic
+//   node tests/lucky_studio_browser.js play       one part: play, show, sizes, ending, robust or classic
 // play     two people, one with the 3D studio and one without WebGL: Toss-Up, a flick, letters, a vowel, a locked answer
 // show     every other stage of a show, the sheet (rules, looks, sound, trophies) and the report at the end
 // sizes    nothing is cut off, hidden or too small to press on thirteen screens in eight stages
+// ending   what your hand feels on your own spin, near-misses that are true, the winner's moment, and the end card on every screen
 // robust   a reload while the wheel turns, a lost GPU context, double presses, low graphics, reduced motion, a watcher
 // classic  the original format, with reduced motion
 const assert = require('node:assert/strict');
@@ -122,6 +123,8 @@ const flick = (p, back) => p.evaluate((d) => {
   send('pointerup', x + d * 70);
 }, back ? -1 : 1);
 
+const SCREENS = [[320, 568], [360, 640], [360, 740], [390, 844], [412, 915], [485, 900], [768, 1024], [667, 375], [844, 390], [1024, 768], [1366, 650], [1366, 768], [1920, 1080]];
+
 const PARTS = {
   async play(x) {
     const host = await x.page('Ann'), guest = await x.page('Bo', { flat: true, host: false }), pages = [host, guest];
@@ -238,7 +241,7 @@ const PARTS = {
   async sizes(x) {
     const p = await x.page('Ann', { flat: true }); await x.start(p, { rounds: 3, clock: 0, teams: true }, ['normal', 'hard', 'easy', 'normal', 'hard']);   // a full table, in teams
     await L(p, () => { LuckyHost.set('on', false); });
-    const SIZES = [[320, 568], [360, 640], [360, 740], [390, 844], [412, 915], [485, 900], [768, 1024], [667, 375], [844, 390], [1024, 768], [1366, 650], [1366, 768], [1920, 1080]];
+    const SIZES = SCREENS;
     for (const name of Object.keys(STAGES)) {
       await x.cmd('g.final_stage = None; g.final_answer = ""; g.bonus = None; g.buzzer = None\n' + STAGES[name]); await stage(p, name);
       for (const [width, height] of SIZES) {
@@ -261,6 +264,71 @@ const PARTS = {
       }
       ok(`${name}: ${SIZES.length} sizes`);
     }
+  },
+
+  async ending(x) {
+    const p = await x.page('Ann', { w: 390, h: 844 });
+    await p.evaluate(() => { window.buzzed = []; navigator.vibrate = (v) => { window.buzzed.push(v); return true; }; });
+    await x.start(p, { rounds: 2, clock: 0 }, ['normal', 'hard']); await p.waitForFunction(() => UI.lucky._test.gfx(), null, { timeout: 15000 });
+
+    // -- a near-miss is what the wheel really shows: the peg the pointer rests by belongs to the wedge that is named
+    const near = await L(p, () => {
+      const T = UI.lucky._test, W = S.lucky.wedges, N = W.length, sl = T.slice(), bad = [], seen = {}; let all = 0;
+      const top = Math.max(...W.map((w) => (typeof w.value === 'number' ? w.value : 0)));
+      for (let id = 1; id <= 300; id++) for (let i = 0; i < N; i++) {
+        const a = T.targetAngle({ id, wedge: i, turns: 2 }, 0), n = T.nearMiss(i, a); all++; if (!n) continue; seen[n.kind] = (seen[n.kind] || 0) + 1;
+        const beside = T.wedgeAt(a + sl * 0.35) !== i ? T.wedgeAt(a + sl * 0.35) : T.wedgeAt(a - sl * 0.35), v = W[beside].value;
+        if (T.wedgeAt(a) !== i || beside === i || (n.kind === 'top' ? v !== top : v !== n.kind)) bad.push([id, i, n.kind, v]);
+      }
+      return { bad: bad.slice(0, 5), seen, share: Object.values(seen).reduce((a, b) => a + b, 0) / all };
+    });
+    assert.deepEqual(near.bad, []); assert(near.seen.bust && near.seen.jackpot && near.share < 0.25, JSON.stringify(near)); ok(`a near-miss is always true (${Math.round(near.share * 100)}% of wedges: ${Object.keys(near.seen)})`);
+
+    // -- your own spin ticks in your hand and lands with a tap; nobody else's does
+    const landed = () => p.waitForFunction(() => !UI.lucky._test.spinning() && !document.querySelector('#lkResult').hidden);
+    await x.cmd(SPIN); await p.waitForFunction(() => S.turn === S.me.id && !document.querySelector('#lkSpin').hidden); x.want(700); await L(p, () => { buzzed.length = 0; }); await p.click('#lkSpin'); await stage(p, 'letter'); await landed(); await sleep(400);
+    const mine = await L(p, () => buzzed.slice()); assert(mine.length >= 2 && mine.length <= 9 && mine.at(-1) === 28 && mine.slice(0, -1).every((v) => v === 8), JSON.stringify(mine));
+    await L(p, () => { buzzed.length = 0; }); const ch = [...await x.answer()].find((c) => !'AEIOU '.includes(c) && !'TRHNS'.includes(c)) || 'T'; await x.cmd(`g.called.discard("${ch}")`); await tap(p, ch); await stage(p, 'spin'); await sleep(900);
+    assert((await L(p, () => buzzed.length)) >= 1, 'a letter of yours is felt');
+    await x.cmd('b = bots[0]; r.turn = b.id; g.stage = "spin"; hold()'); await sleep(700); await L(p, () => { buzzed.length = 0; }); await x.cmd('g.act(bots[0], {"type": "spin"})'); await stage(p, 'wheel'); await p.waitForFunction(() => S.lucky.stage !== 'wheel'); await sleep(900);
+    assert.deepEqual(await L(p, () => buzzed.slice()), [], 'somebody else\'s spin'); ok('your own spin is felt, nobody else\'s is');
+
+    // -- the winner's moment: the host says goodbye in full, then the card
+    await x.cmd(STAGES.grand); await sleep(200); await x.cmd('g.final_guess.update({b.id: ("WRONG", 9000) for b in bots}); g.final_guess[p[0].id] = (g.answer, 8000); g.check_grand(True); hold()'); await sleep(400);
+    await x.cmd('g.open_bonus(); land(10000); g.stage = "bonus"; hold()'); await sleep(700);
+    await L(p, () => { window.line = []; let was = ''; (function look() { const host = document.querySelector('.lk-host'), s = [document.querySelector('#lkWin').hidden ? '' : 'win', document.querySelector('#overBanner').hidden ? '' : 'card', /Congratulations|Good night|takes the crown/.test(host.textContent) && !host.hidden && !document.querySelector('#lkWin').hidden ? 'host' : ''].join(); if (s !== was) line.push([performance.now(), was = s]); requestAnimationFrame(look); })(); });
+    await p.evaluate((guess) => act('solve', { guess }), await x.answer()); await p.waitForFunction(() => !document.querySelector('#overBanner').hidden, null, { timeout: 15000 }); await sleep(300);
+    const line = await L(p, () => line), from = line.find(([, s]) => s.startsWith('win')), goodbye = line.find(([, s]) => s.endsWith('host')), card = line.find(([, s]) => s.includes('card'));
+    assert(from && goodbye && card && card[0] - from[0] > 3500 && card[0] - from[0] < 7000 && line.every(([, s]) => !/card.*host/.test(s)), JSON.stringify(line)); assert(await L(p, () => document.querySelector('#lkWin').hidden)); ok('the winner has the stage until the host has said goodbye, then the card');
+
+    // -- the card: Rematch in sight and nothing cut off, on every screen
+    await p.waitForSelector('#overBanner .lk-newlooks .lk-look');
+    const wrong = [];
+    for (const [width, height] of SCREENS) {
+      await p.setViewportSize({ width, height }); await sleep(350); await L(p, () => { document.querySelector('#overBanner').scrollTop = 0; });
+      const cut = await L(p, () => {
+        const box = document.querySelector('#overBanner'), dock = document.querySelector('#dock'), b = box.getBoundingClientRect(), end = Math.min(innerHeight, b.bottom, dock && getComputedStyle(dock).display !== 'none' ? dock.getBoundingClientRect().top : 1e4), out = [];
+        for (const q of ['#rematchBtn', '#lobbyBtn', '#replayBtn']) { const e = document.querySelector(q), r = e.getBoundingClientRect(); if (e.hidden) continue; if (r.top < b.top || r.bottom > end + 1 || r.left < b.left || r.right > b.right || e.scrollWidth > e.clientWidth + 1) out.push([q, Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom), Math.round(end)]); }
+        for (const e of box.querySelectorAll('.over-table b, .lk-summary, .lk-finish b, .lk-report *, .xp-card')) { const r = e.getBoundingClientRect(), s = e.closest('.over-scores').getBoundingClientRect(); if (r.width && r.right > s.right + 1) { out.push([e.className || e.tagName, Math.round(r.right), Math.round(s.right)]); break; } }
+        return out;
+      });
+      if ([320, 360, 667, 844, 1366].includes(width)) await shot(p, `card-${width}x${height}`); if (cut.length) wrong.push([`${width}×${height}`, ...cut]);
+    }
+    assert.deepEqual(wrong, [], 'the end card'); ok(`the end card: ${SCREENS.length} sizes`);
+    await p.setViewportSize({ width: 390, height: 844 }); await p.click('.lk-newlooks .lk-look'); await p.waitForFunction(() => document.querySelector('#overBanner').classList.contains('folded') && !document.querySelector('.lk-sheet').hidden); ok('a new look opens the Style tab');
+
+    // -- a tap, or a key, goes straight to the card; a rematch leaves nothing of it behind
+    const again = async (how) => {
+      await p.evaluate(() => act('rematch')); await p.waitForFunction(() => S.phase === 'playing'); assert(await L(p, () => document.querySelector('#lkWin').hidden)); await x.cmd(SPIN + 'g.total[p[0].id] = 9000; g.finish()');
+      await p.waitForFunction(() => !document.querySelector('#lkWin').hidden); await sleep(200);
+      // timed in the page, from the press itself: a busy machine is slow to press
+      await L(p, () => { window.skipPress = null; for (const k of ['click', 'keydown']) addEventListener(k, () => { skipPress ??= { card: !document.querySelector('#overBanner').hidden }; setTimeout(() => { skipPress.after ??= [!document.querySelector('#overBanner').hidden, document.querySelector('#lkWin').hidden]; }); }, { capture: true, once: true }); });
+      await how(); await p.waitForFunction(() => window.skipPress?.after); assert.deepEqual(await L(p, () => skipPress), { card: false, after: [true, true] });
+    };
+    await again(() => p.click('#lkWin')); await again(() => p.keyboard.press('Enter')); assert.equal(await L(p, () => S.phase), 'over', 'Enter must not press Rematch as well'); ok('a tap or Enter goes straight to the card');
+
+    const q = await x.page('Dee', { calm: true, flat: true }); await x.start(q, { rounds: 1, clock: 0, lineup: 'classic', bonus: false, final: 'none' }, ['normal']);
+    await x.cmd(SPIN + 'g.total[p[0].id] = 9000; g.finish()'); await q.waitForFunction(() => S.phase === 'over'); await sleep(250); assert(await L(q, () => document.querySelector('#lkWin').hidden && !document.querySelector('#overBanner').hidden)); ok('with reduced motion the card is there at once');
   },
 
   async robust(x) {

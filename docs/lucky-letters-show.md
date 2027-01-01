@@ -66,6 +66,13 @@ never in the way. The Classic format and "Classic rounds only" are the game as i
   vote, finales), he stands at the top, never in front of the number. The app's own messages show at the top too, off the buttons.
 - **Your own spin:** while it turns, the row says what rides on it. While you solve, the answer button counts the letters to go.
 - **Money:** the lit figure on a podium is this round's bank, which only the solver keeps. "Total" is safe.
+- **The spin:** the picture leans in over the last three wedges, on the 3D wheel and the flat one. On your own spin the phone ticks
+  for the last pegs and taps when it lands, and once for each letter you turn over (`ctx.buzz`, so the 📳 setting rules). When the
+  wheel really rests by the edge next to a Bankrupt, the Jackpot or the top cash, the audience says "ooh" and Lou says what it was
+  (`nearMiss()`). It only reads where the wheel stopped; nothing ever moves the stop.
+- **The ending:** the winner has the stage until Lou has said goodbye (`ending()` and `crown()`), then the app's end card comes, in the
+  show's colours. A tap, Enter or Space goes straight to the card; Faster or the quick pace makes it about two seconds, and with
+  reduced motion the card is there at once. New looks are a row to try on.
 - **Input:** touch, mouse and keyboard. Space spins or buzzes, letters call, Enter solves, Esc closes.
 - **Sizes:** `tests/lucky_studio_browser.js sizes` checks eight stages on 13 screens, from 320×568 to 1920×1080.
 
@@ -74,6 +81,8 @@ never in the way. The Classic format and "Classic rounds only" are the game as i
 - Looks open by playing (`NEED` in `luckymore.js`) and never touch the rules. The podium and ring are sent to the others.
 - Music, effects and audience have a volume each, in the sheet, next to the switches for the host and his voice.
 - Pace is a room setting (quick, show, cinematic). ⏩ Faster is each player's own: when everybody wants it, the bots hurry.
+- After its first right letter in a turn a bot thinks and spins quicker (`RUN_THINK`, `RUN_SPIN`). Once every person still in a puzzle has
+  locked in an answer, the bots hurry until it ends (`all_in()`). People's own clocks and spins are never cut short.
 - Graphics Low (or a slow device) drops the mirror floor, shadows and soft lights. Reduced motion shows results without the turning.
   Without WebGL the wheel is a flat drawing with the same rules.
 
@@ -90,7 +99,7 @@ never in the way. The Classic format and "Classic rounds only" are the game as i
 | --- | --- |
 | `python3 tests/lucky_{show,studio,quality,rounds,bots,puzzles,ideas,more_fun,consonants,archive}.py` | Rules, scoring, privacy, bots, phrases. Bots takes about 30 seconds, the others a few. |
 | `python3 tests/lucky_balance.py` | 300 whole shows between equal bots: length, pay, luck of the start, comebacks. |
-| `node tests/lucky_studio_browser.js` | The real thing in Chromium, in five parts, two at a time: `play show sizes robust classic`. `SHOTS=/dir` saves pictures. |
+| `node tests/lucky_studio_browser.js` | The real thing in Chromium, in six parts, two at a time: `play show sizes ending robust classic`. `SHOTS=/dir` saves pictures. |
 | `BASE=… node tests/ui.js lucky` | The app's own play-through on a simulated phone. |
 
 ## Not proven

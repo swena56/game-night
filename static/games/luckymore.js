@@ -60,7 +60,7 @@ const LuckyMore = (() => {
     const best = (k, n, text) => { if (n > (d.best[k] || 0)) { if (d.best[k]) fresh.push(['trophy', `New best ${text}: ${num(n)}`]); d.best[k] = n; } };
     best('show', won, 'show'); best('puzzle', st?.best_round || 0, 'puzzle'); best('call', st?.best_call || 0, 'single letter');
     d.run = win ? (d.run || 0) + 1 : 0; if (d.run > 1) best('run', d.run, 'winning run');
-    for (const kind in NEED) for (const id in NEED[kind]) if (open_(kind, id) && !had.has(`${kind}:${id}`)) fresh.push(['brush', `New look: ${nameOf(kind, id)} (${KIND[kind].replace('Your p', 'p').toLowerCase()})`]);
+    for (const kind in NEED) for (const id in NEED[kind]) if (open_(kind, id) && !had.has(`${kind}:${id}`)) fresh.push(['look', kind, id]);
     save();
   }
 
@@ -304,7 +304,13 @@ const LuckyMore = (() => {
       for (const p of R.played) { const row = el('div'); row.append(el('small', '', `${kind(p.kind)[0]} · ${p.category}`), el('b', '', p.answer), el('span', '', p.by?.length ? `${p.by.map(who).join(', ')} +${num(p.won)}` : 'Nobody')); d.append(row); }
       box.append(d);
     }
-    for (const [icon, text] of fresh) { const n = el('p', 'lk-new'); n.append(A.icon(icon), el('span', '', text)); box.append(n); }
+    const won = fresh.filter((f) => f[0] === 'look');
+    if (won.length) {   // what this show opened: a row to try on
+      const row = el('div', 'lk-newlooks');
+      for (const [, kind, id] of won) { const b = btn('', 'lk-look', () => { const fold = $('overFold'); if (fold?.ariaExpanded === 'true') fold.click(); if (tab !== 'look' || sheet?.hidden) open('look'); }, `${nameOf(kind, id)} (${KIND[kind].replace('Your p', 'p').toLowerCase()}): try it on`); b.append(sample(kind, id), el('b', '', nameOf(kind, id))); row.append(b); }
+      box.append(el('small', '', won.length > 1 ? 'NEW LOOKS FOR YOU' : 'A NEW LOOK FOR YOU'), row);
+    }
+    for (const [icon, text] of fresh.filter((f) => f[0] !== 'look')) { const n = el('p', 'lk-new'); n.append(A.icon(icon), el('span', '', text)); box.append(n); }
     return box;
   }
 

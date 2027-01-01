@@ -398,7 +398,7 @@ const Lucky3D = (() => {
       if (dust) { if (move) dust.rotation.z = Math.sin(now / 9000) * 0.06; if (move) dust.position.x = Math.sin(now / 7000) * 0.3; dust.material.opacity = 0.16 + 0.2 * live.room; }
 
       // the wheel: it leans in while it's about to stop, held at the pointer
-      const scale = (z.wheel.r / PX) * (1 + 0.17 * live.lean) * 1, topY = Y(z.wheel.y) + (z.wheel.r / PX) * HANG;
+      const scale = (z.wheel.r / PX) * (1 + (z.land ? 0.2 : 0.28) * live.lean) * 1, topY = Y(z.wheel.y) + (z.wheel.r / PX) * HANG;
       rig.scale.setScalar(scale); rig.position.set(X(z.wheel.x), topY - scale * HANG, 0);
       spinner.rotation.z = -s.angle; flap.rotation.z = s.flap;
       const fast = move ? smooth(4, 10, Math.abs(s.speed)) : 0;

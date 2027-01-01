@@ -23,7 +23,7 @@ UI.lucky = (() => {
 
   // ---------- the wheel: where it is, and how it gets where the server says
   let N = 16, SLICE = TAU / N, wedgeKey = '', rest = 0, anim = null, drag = null, coast = null, settle = null, seenSpin = 0, spinDir = 1, flick = 0;
-  let flap = { a: 0, v: 0 }, lastPeg = null, lastA = 0, speed = 0, landed = 0, lit = null, keepLit = false, tense = false;
+  let flap = { a: 0, v: 0 }, lastPeg = null, lastA = 0, speed = 0, landed = 0, lit = null, keepLit = false, tense = false, ticked = 0;
   let lastFrame = 0, lastDraw = 0, dirty = true, alive3d = false;
   const PUSH = 0.12, DRAG = 1.6, CATCH = 0.2;
   // the same stop on every screen: the wedge the server drew, and a spot inside it that comes from the spin's number
@@ -66,7 +66,10 @@ UI.lucky = (() => {
     if (hold > 0 ? flap.a < hold : hold < 0 && flap.a > hold) { flap.a = hold; flap.v = 0; }
     flap.a = Math.max(-0.5, Math.min(0.5, flap.a));
     const peg = Math.floor(x);
-    if (moving && lastPeg != null && peg !== lastPeg && motion()) LuckySound.peg(Math.abs(speed), tense ? 1 : 0);
+    if (moving && lastPeg != null && peg !== lastPeg && motion()) {
+      LuckySound.peg(Math.abs(speed), tense ? 1 : 0);
+      if (anim?.mine && Math.abs(anim.to - a) < 7 * SLICE && now() - ticked > 70) { ticked = now(); ctx.buzz?.(8); }   // the last pegs of your own spin, in your hand
+    }
     lastPeg = peg;
   }
 
@@ -173,7 +176,7 @@ UI.lucky = (() => {
     const was = anim, a = angleAt(t), moving = !!(anim || drag || coast), calm = !motion();
     if (was && !anim) lastA = a;
     speed = moving ? speed * 0.4 + 0.6 * ((a - lastA) / Math.max(dt, 0.004)) : 0; lastA = a;
-    const togo = anim && !anim.still ? Math.abs(anim.to - a) / SLICE : 99;
+    const togo = anim && !anim.still ? Math.abs(anim.to - a) / SLICE : 99, near = anim && !anim.still ? 1 - Math.min(1, Math.max(0, (togo - 0.1) / 3.4)) : t - landed < 1100 && motion() ? 1 : 0;
     if (anim && !tense && togo < 2.6 && !anim.quiet) { tense = true; LuckySound.cue('suspense'); }
     swing(a, dt, moving && !anim?.still);
     if (was && !anim) { dirty = true; tense = false; stopped(was, t); }
@@ -183,14 +186,14 @@ UI.lucky = (() => {
     const swinging = Math.abs(flap.a) > 0.003 || Math.abs(flap.v) > 0.03, busy = moving || swinging || dirty || alive3d || !!settle || t - landed < 1400;
     if (!gfx) {
       const c = $('lkSvgWheel'); if (!c || !(busy || dirty)) return;
-      c.style.transform = `rotate(${(a * 180) / Math.PI}deg)`; $('lkSvgPtr').style.transform = `rotate(${(-flap.a * 180) / Math.PI}deg)`; dirty = false;
+      c.style.transform = `rotate(${(a * 180) / Math.PI}deg)`; $('lkSvgPtr').style.transform = `rotate(${(-flap.a * 180) / Math.PI}deg)`; $('lkSvg').style.setProperty('--near', near.toFixed(2)); dirty = false;
       return;
     }
     // full speed only while something moves; otherwise the lights tick over at 12 frames a second, and on Low graphics or
     // with animations off nothing is drawn until something changes
     if (!busy && (gfx.low || calm || t - lastDraw < 82)) return;
     const step = Math.min(0.1, lastDraw ? (t - lastDraw) / 1000 : 0.016); lastDraw = t; dirty = false;
-    alive3d = gfx.frame(t, step, { angle: a, flap: flap.a, speed, near: anim && !anim.still ? 1 - Math.min(1, Math.max(0, (togo - 0.1) / 2.6)) : t - landed < 1100 ? 1 : 0,
+    alive3d = gfx.frame(t, step, { angle: a, flap: flap.a, speed, near,
       lit: moving ? null : lit, fresh: (t - landed) / 1000, motion: !calm, still: !busy });
   }
   // the wedge going by, the right way up, in the middle of the wheel
@@ -213,9 +216,21 @@ UI.lucky = (() => {
       if (v === 'jackpot') sparks($('lkMark'), 40, GOLD);
       set($('lkResult'), A.wordOf(spin.wedge)); $('lkResult').classList.remove('live');
       if (motion()) { $('lkResult').classList.remove('pop'); void $('lkResult').offsetWidth; $('lkResult').classList.add('pop'); }
+      if (spin.mine) ctx.buzz?.(28);
+      const near = nearMiss(spin.index, rest);
+      if (near) { LuckySound.crowd('ooh'); const id = seenSpin, by = nameOf(S.lucky.spin?.by); if (S.lucky.mode === 'show') later(900, () => { if (seenSpin === id && S.phase === 'playing') LuckyHost.near(near.kind, id, { p: by, n: num(near.value) }); }); }   // (the number first: on a phone he stands in front of it)
     }
     spin.done?.();
     if (held) { clearTimeout(held); held = 0; present(); }
+  }
+
+  // did it stop close to the edge, next to something big? Only what is really there: the jackpot, the top cash, a Bankrupt
+  function nearMiss(index, angle) {
+    const W = S.lucky.wedges, x = ((-angle / SLICE) % N + N) % N, f = x - Math.floor(x), side = f < 0.34 ? -1 : f > 0.66 ? 1 : 0, own = W[index]?.value, next = W[(index + side + N) % N]?.value;
+    if (!side || own === 'bust' || own === 'skip' || next === own) return null;
+    if (next === 'bust' || next === 'jackpot') return { kind: next, value: next === 'jackpot' ? S.lucky.jackpot : 0 };
+    const top = Math.max(...W.map((w) => (typeof w.value === 'number' ? w.value : 0)));
+    return next === top && !(own >= top / 2) && top >= 1000 ? { kind: 'top', value: top } : null;
   }
 
   // ---------- spinning: a tap, a held button or a flick of the wheel. The power only sets how long it turns.
@@ -277,7 +292,7 @@ UI.lucky = (() => {
     if (fresh) {
       let turns = L.spin.turns;   // after a flick: as many turns as keep its speed, in the time there is
       if (mine && flick) turns = Math.max(1, Math.round((flick * L.spin.left) / (DRAG + 1) / TAU - 0.5));
-      anim = { still: !motion(), from, to: targetAngle(L.spin, from, dir, turns), start: t - (dur - L.spin.left * 1000), dur, push: mine && flick ? 0 : PUSH, wedge: w, index: L.spin.wedge };
+      anim = { still: !motion(), from, to: targetAngle(L.spin, from, dir, turns), start: t - (dur - L.spin.left * 1000), dur, push: mine && flick ? 0 : PUSH, wedge: w, index: L.spin.wedge, mine };
       if (mine && flick) { anim.start = t; anim.dur = L.spin.left * 1000; }
     } else { rest = targetAngle(L.spin, from) % TAU; anim = null; lit = L.spin.wedge; }
     flick = 0; spinDir = 1; dirty = true; tense = false;
@@ -466,6 +481,7 @@ UI.lucky = (() => {
   }
   function onKey(e) {
     const L = S?.lucky;
+    if (L && winning() && ['Enter', ' ', 'Escape'].includes(e.key)) { e.preventDefault(); ctx.showOver?.(); curtain(); return; }
     if (!L || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select, dialog, .modal')) return;
     const btn = e.target.closest?.('button, a, summary'), ch = e.key.length === 1 ? e.key.toUpperCase() : '', letter = /^[A-Z]$/.test(ch);
     if (e.key === 'Escape' && !$('lkSheet').hidden) { LuckyMore.close(); e.preventDefault(); return; }
@@ -534,6 +550,7 @@ UI.lucky = (() => {
         <div id="lkSum" class="lk-over lk-sum" hidden></div><div id="lkVote" class="lk-over" hidden></div><div id="lkFinal" class="lk-over" hidden></div>
       </div>
       <canvas id="lkFx" class="lk-fx" aria-hidden="true"></canvas>
+      <div id="lkWin" class="lk-win" hidden></div>
       <div id="lkCue" class="lk-cue" aria-hidden="true"></div>
       <div id="lkTip" class="lk-tip" role="status" hidden></div>
       <div id="lkSheet" class="lk-sheet" role="dialog" aria-label="Lucky Letters" hidden></div>
@@ -594,6 +611,7 @@ UI.lucky = (() => {
     const L = S.lucky;
     wheelChanged(L); follow(L);
     const newPuzzle = keyOf(L) !== boardKey;
+    if (S.phase === 'playing' && winning()) curtain();
     if (newPuzzle) { drop(); if (sv && sv.key !== keyOf(L)) sv = null; picks = []; }
     clockFrom = now(); clockLeft = L.grand?.left ?? S.timeLeft ?? null;
     const ck = `${L.stage}:${S.turn}:${L.round}:${L.called.length}:${L.buzzer}`;
@@ -859,7 +877,7 @@ UI.lucky = (() => {
   const HOW = { jackpot: 'JACKPOT!', steal: 'STOLEN!', trip: 'A VACATION!', pot: 'THE POT GROWS!' };
   function play(e, L) {
     const me = S.me?.id, p = e.p, board = $('lkBoard'), wheel = $('lkMark'), quick = !!L.fast?.includes(me) || L.pace === 'quick';
-    LuckyHost.event(e, { L, S, me, quick, name: nameOf, bubble, player: ctx.player });
+    LuckyHost.event(e, { L, S, me, quick, name: nameOf, bubble, player: ctx.player, signOff: ending(L) });
     switch (e.k) {
       case 'show': LuckySound.cue('theme'); gfx?.cue('open'); if (!/[A-Z]/.test(L.board || '')) LuckyHost.title(quick); break;   // (a phone that took long to load goes straight to the board)
       case 'vote': LuckySound.cue('card'); break;
@@ -893,19 +911,49 @@ UI.lucky = (() => {
       case 'results': LuckySound.cue('win'); LuckySound.crowd('cheer'); gfx?.cue('solve'); react(p, 'happy', 4000); sparks(pod(p), 50, GOLD, 240); break;
       case 'bonus': if (e.step === 'prize') { cue(num(e.n), 'gold', 1500, 'That\'s what it\'s for'); LuckySound.cue('jackpot'); } else if (e.step === 'letters') LuckySound.cue('attempt');
         else { LuckySound.cue(e.step === 'won' ? 'win' : 'nobody'); LuckySound.crowd(e.step === 'won' ? 'cheer' : 'aww'); react(p, e.step === 'won' ? 'happy' : 'sad', 4000); if (e.step === 'won') { gfx?.cue('solve'); ctx.confetti?.(); pay(p, `+${num(e.n)}`, board); } } break;
-      case 'over': LuckySound.cue('win'); LuckySound.crowd('cheer'); for (const id of [e.p].flat()) react(id, 'happy', 6000); break;
+      case 'over': later(ending(L)[0], () => crown([e.p].flat().filter(Boolean), L)); break;
     }
   }
   // “two T's at 700”: said on the board, then paid to the podium once the tiles have turned
   function letterCue(e, board, wheel, me) {
     const wait = motion() ? Math.max(0, Math.min(1100, flipping - now() - 250)) : 0, big = Object.keys(HOW).find((k) => e[k]);
-    react(e.p, 'happy'); LuckySound.crowd(e.n >= 3 || big ? 'cheer' : 'clap', e.n); gfx?.cue('hit'); keyMark(e.ch, true);
+    react(e.p, 'happy'); LuckySound.crowd(e.n >= 3 || big || e.gain >= 2000 ? 'cheer' : 'clap', e.n); if (e.p === me) ctx.buzz?.(Array.from({ length: Math.min(6, e.n || 1) }, () => [14, 110]).flat().slice(0, -1)); gfx?.cue('hit'); keyMark(e.ch, true);
     if (e.gain || e.steal) {
       const sum = e.each && e.n > 1 ? `${num(e.each)} × ${e.n}` : ''; pay(e.p, `+${num(e.gain + (e.steal || 0))}`, board, 'gold', wait);
       cue(big ? HOW[big] : `+${num(e.gain)}`, big ? 'gold' : 'good', big ? 1500 : 1050, big === 'jackpot' ? `+${num(e.gain)}` : big === 'steal' ? `${num(e.steal)} from ${nameOf(e.of)}` : big === 'trip' ? 'Solve the puzzle to win it' : big === 'pot' ? `+${num(e.pot)}` : sum || (e.how === 'wild' ? 'A free letter' : ''));
     } else if (e.how === 'peek') cue(`${e.ch} × ${e.n}`, 'cool', 950, 'A free look'); else cue(`${e.n} × ${e.ch}`, 'good', 850);
+    if (e.n >= 3 || e.gain >= 2000) later(wait, () => {   // a call that pays: the board says so as well
+      const w = $('lkWall'); w.classList.remove('surge'); void w.offsetWidth; w.classList.add('surge'); setTimeout(() => w.classList.remove('surge'), 1100);
+      sparks(board, Math.min(60, 16 + Math.round((e.gain || 0) / 90)), GOLD, 200);
+    });
     if (big === 'steal') { react(e.of, 'shock', 1800); pay(e.of, `−${num(e.steal)}`, pod(e.of), 'red'); }
     if (big === 'jackpot') { LuckySound.cue('jackpot'); gfx?.cue('jackpot'); sparks(wheel, 60, GOLD, 240); ctx.confetti?.(); }
+  }
+  // ---------- the end of the show: first what the last puzzle brought, then the winner, then the app's card with the report.
+  // [when the winner comes, when the card does], in ms. A tap or a key goes straight to the card
+  function ending(L) {
+    if (!motion()) return [0, 0];
+    const first = L.bonus?.won != null ? 1900 : L.results ? 900 : 2400;   // (the finale's results have been up already; a last puzzle has only just turned over)
+    return L.fast?.includes(S?.me?.id) || L.pace === 'quick' ? [400, 2400] : [first, first + 4600];
+  }
+  const winning = () => $('lkWin') && !$('lkWin').hidden;
+  function curtain() { const box = $('lkWin'); if (box) { show(box, false); box.innerHTML = ''; } }   // gone: the card is up, or a new show starts
+  function crown(ids, L) {
+    const box = $('lkWin'), [at, end] = ending(L);
+    if (S.phase === 'playing') return;
+    if (!L.bonus?.won) LuckySound.cue('win');   // (after a Bonus Round that was won the fanfare has just played)
+    LuckySound.crowd('cheer', 3); for (const id of ids) react(id, 'happy', 6000);
+    if (!box || !motion() || !document.querySelector('#overBanner')?.hidden) return;
+    const won = ids.map((id) => L.total[id] || 0).reduce((a, b) => a + b, 0), mine = ids.includes(S.me?.id), el_ = ctx.el, faces_ = el_('div', 'lk-win-f'), sum = el_('strong', '', '0');
+    for (const id of ids) { const f = el_('span', 'lk-win-p'); f.style.setProperty('--pc', colorOf(id)); const i = el_('span', 'lk-face'); i.append(el_('span')); i.firstChild.innerHTML = face(ctx.player(id) || { name: nameOf(id) }, 'smile'); i.append(LuckyMore.ring(L.styles?.[id]?.ring || 'none')); f.append(i); faces_.append(f); }
+    const rest = L.seats.filter((id) => !ids.includes(id) && ctx.player(id)).sort((a, b) => (L.total[b] || 0) - (L.total[a] || 0)).slice(0, 3);
+    box.innerHTML = ''; box.append(el_('i', 'lk-win-rays'), faces_, el_('small', '', ids.length ? 'Tonight\'s winner' + (ids.length > 1 ? 's' : '') : 'What a finish'), el_('b', '', ids.length ? ids.map(nameOf).join(' & ') : 'It\'s a tie!'));
+    if (ids.length) box.append(sum);
+    if (rest.length) box.append(el_('p', '', rest.map((id) => `${nameOf(id)} ${num(L.total[id])}`).join('  ·  ')));
+    box.append(el_('em', '', 'Tap to go on'));
+    box.onclick = () => { ctx.showOver?.(); curtain(); };
+    show(box, true); count(sum, 0, won, Math.min(1500, (end - at) / 2), 300); later(end - at, () => { ctx.showOver?.(); curtain(); });
+    gfx?.cue('solve'); later(250, () => sparks(faces_, 60, [...GOLD, '#b07cff', '#ff5aa8', '#4fd8ff'], 260)); if (mine) ctx.confetti?.();
   }
   function keyMark(ch, good = false) { const b = $('lkKeys').querySelector(`[data-ch="${ch}"]`); if (!b) return; const c = good ? 'yes' : 'nope'; b.classList.remove('yes', 'nope'); void b.offsetWidth; b.classList.add(c); setTimeout(() => b.classList.remove(c), 900); }
   function solved(e, L, me) {
@@ -992,7 +1040,8 @@ UI.lucky = (() => {
   const turnText = (s) => s.phase !== 'playing' ? null
     : ({ grand: 'Grand Finale', wheel: 'Spinning…', solved: 'Solved!', vote: 'Vote!', speed: s.lucky.kind === 'tossup' ? 'Toss-Up!' : 'Race!', buzz: 'Anyone can solve!', wager: 'Final Wager', final: 'Final puzzle', results: 'The results', bonus_spin: 'Bonus Round', bonus_pick: 'Bonus Round', bonus: 'Bonus Round' })[s.lucky.stage] ?? null;
   const ownTimer = (s) => ['grand', 'solved', 'speed', 'results', 'bonus', 'wheel'].includes(s.lucky.stage);   // those pauses aren't anyone's turn clock
-  return { mount, render, unmount, turnText, ownTimer, ownSounds: true, overDelay: 2600, gameResults: (L) => LuckyMore.results(L, S),
+  return { mount, render, unmount, turnText, ownTimer, ownSounds: true, overDelay: (v) => (motion() ? ending(v.lucky)[1] + 4000 : 0),   // (crown() brings the card itself; this is for a screen that missed it)
+    gameResults: (L) => LuckyMore.results(L, S),
     resetReplay: () => { seenEv = null; anim = null; boardKey = ''; prevBank = prevTotal = null; },
-    _test: { gfx: () => gfx, flips: () => timers.length, angle: () => angleAt(now()), solving: () => sv, curve, targetAngle, slice: () => SLICE, wedgeAt: (a) => ((Math.floor(-a / SLICE) % N) + N) % N, spinning: () => !!anim } };
+    _test: { gfx: () => gfx, flips: () => timers.length, angle: () => angleAt(now()), solving: () => sv, curve, nearMiss, targetAngle, slice: () => SLICE, wedgeAt: (a) => ((Math.floor(-a / SLICE) % N) + N) % N, spinning: () => !!anim } };
 })();
