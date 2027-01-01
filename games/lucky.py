@@ -58,6 +58,7 @@ GRAND_TICK, GRAND_START, GRAND_DROP, GRAND_MIN = 3, 3000, 250, 750
 FINAL_GIVEN = "RSTLNE"
 RAPID_SECS, CHANCE_SECS = 10.0, 7.0      # ⚡ speed round: a letter, then a moment to solve
 BONUS_SPIN, BONUS_PICK, BONUS_SECS = 20.0, 25.0, 30.0
+RUN_THINK, RUN_SPIN = .65, .8   # a computer player's later moves in one turn: quicker to think, a shorter spin
 THINK_SECS = 30.0      # with a turn timer on, starting to fill in the answer gives you this long
 # ⏱ how a show is paced: (spins, the pause on a solved puzzle, the bots' thinking, a toss-up's letters)
 PACE = {"quick": (.75, 2.6, .55, 1.2), "show": (1, REVEAL_SECS, 1, TOSS_TICK), "cinema": (1.3, 6.5, 1.25, 1.9)}
@@ -193,6 +194,7 @@ class Lucky(Game):
     kind = "classic"
     big = daily = bonus_on = chance = comeback = False
     opener = finale = bonus = attempt = thought = buzzer = prize = lead = None
+    run = 0   # right letters a computer player has called in this turn
     pot = rate = idle = ev_seq = buzz_at = buzz_end = buzz_steps = 0
     tick, today = SPEED_TICK, ""
 
@@ -304,11 +306,21 @@ class Lucky(Game):
     def mind(self, p):
         return bots.Mind(p.name, p.bot or "normal")
 
-    def bot_wait(self, lo, hi=None):
-        """When the bot on turn moves next: its own quickness, the room's pace, and in no time if everyone's in a hurry."""
+    def all_in(self):
+        """🔒 every person still in this puzzle has locked in an answer (or wrote it): nobody is left to wait for."""
+        live = [p for p in self.room.contenders() if not p.bot]
+        return self.stage not in ("solved", "results") and any(p.id in self.locks for p in live) and all(p.id in self.locks or self.wrote_it(p) for p in live)
+
+    def bot_wait(self, lo, hi=None, drama=False):
+        """When the bot on turn moves next: its own quickness, the room's pace, and in no time if everyone's in a hurry.
+        After its first right letter it gets on with it, but for the moments that want a pause (drama)."""
         p = self.room.players.get(self.room.turn)
-        k = self.pace(2) * (.3 if self.hurry() else 1) * (self.mind(p).quick if p and p.bot else 1)
-        self.room.bot_at = time.time() + random.uniform(lo, hi or lo) * k
+        wait = random.uniform(lo, hi or lo) * self.pace(2) * (self.mind(p).quick if p and p.bot else 1)
+        if self.hurry() or self.all_in():
+            wait *= .3
+        elif self.run and not drama:
+            wait = max(wait * RUN_THINK, min(wait, .7))   # (the letters need a moment to turn over)
+        self.room.bot_at = time.time() + wait
 
     def turn_clock(self):
         t = self.room.settings["timer"]
@@ -503,6 +515,7 @@ class Lucky(Game):
         self.bought = set()          # #2161.5 who bought a vowel this round
         self.risked = set()          # #2161.10 one risk spin (or second chance) each a round
         self.locked = set()          # wrong guesses in a buzz / an open board
+        self.run = 0
         self.locks = {}              # 🔒 answers locked in while waiting: pid -> {"guess", "bonus"}
         self.trips, self.ideas, self.bust_in, self.skips = {}, {}, set(), set()
 
@@ -1020,6 +1033,7 @@ class Lucky(Game):
             self.solve(p, self.answer)
 
     def begin(self, p):
+        self.run = 0
         self.room.begin_turn(p.id)
         self.open_turn()
 
@@ -1263,7 +1277,8 @@ class Lucky(Game):
         pick = [i for i, w in enumerate(self.wedges) if not (no_vowels and w == "vowel")]
         idx = pick[self.wrng.randrange(len(pick))]
         secs = 2.2 + 1.3 * power if self.show else SPIN_MIN + SPIN_VARY * power
-        secs = round(secs * self.pace(0) * (.6 if p.bot and self.hurry() else 1), 2)
+        quick = 1 if not p.bot else .6 if self.hurry() or self.all_in() else RUN_SPIN if self.run else 1
+        secs = round(secs * self.pace(0) * quick, 2)
         self.spin = {"id": self.spin_seq, "wedge": idx, "turns": 2 + round(3 * power) + self.rng.randint(0, 1),
                      "secs": secs, "end": time.time() + secs, "by": p.id}
         self.stage, self.attempt = "wheel", None
@@ -1594,6 +1609,10 @@ class Lucky(Game):
         if norm(g) in self.wrong:
             raise GameError("That's already been tried this round: try something else.")
         self.lock(p, g)
+        r, now = self.room, time.time()
+        q = r.players.get(r.turn)
+        if self.all_in() and q and q.bot and self.stage != "wheel" and r.bot_at > now:
+            r.bot_at = now + (r.bot_at - now) * .3   # the last one in: no need to sit out this wait either
 
     def lock(self, p, guess):
         self.locks[p.id] = {"guess": guess, "bonus": self.lock_bonus()}
@@ -1972,7 +1991,7 @@ class Lucky(Game):
             "wedges": [{"value": w, "label": WEDGE_LABEL.get(w, str(w))} for w in map(self.worth, self.wedges)],
             "stake": self.stake(), "stakes": self.stakes if len(self.stakes) > 1 else None,
             # 🔒 who has locked in; the guess itself only ever goes to its owner
-            "locks": {"in": sorted(self.locks), "mine": self.locks.get(p.id), "can": self.can_lock(p), "bonus": self.lock_bonus() if self.can_lock(p) else 0},
+            "locks": {"in": sorted(self.locks), "mine": self.locks.get(p.id), "can": self.can_lock(p), "bonus": self.lock_bonus() if self.can_lock(p) else 0, "rush": self.all_in()},
             "vote": {"opts": self.vote_opts, "votes": dict(self.votes)} if stage == "vote" else None,
             "speed": {"value": self.speed_value(), "drop": 0 if self.kind == "tossup" or self.buzzer else SPEED_DROP, "min": SPEED_MIN,
                       "locked": sorted(self.locked)} if stage == "speed" else None,
@@ -2075,12 +2094,13 @@ class Lucky(Game):
                 return self.bot_wait(.8, 1.2)
             return self.do_spin(p, random.uniform(.15, .95))
         if self.room.turn == p.id and self.stage in ("spin", "mystery", "rapid"):
+            self.run += self.stage == "spin"
             self.bot_wait(1.1, 1.6)  # let people read the reveal before the next move
 
     def say_answer(self, p):
         """“I'd like to solve!”: the lights go down, and the answer comes a moment later."""
         self.think(p, True)
-        self.bot_wait(1.3, 1.9)
+        self.bot_wait(1.3, 1.9, drama=True)
 
     def rapid_bot(self, p, who, seen, guess):
         """⚡ One letter, then the answer if it has one. Knowing the answer it calls its best letter first."""

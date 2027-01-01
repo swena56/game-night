@@ -36,6 +36,9 @@ const LuckyHost = (() => {
     nobody: ['That one beat everybody. A tricky board!', 'Nobody saw that one coming.', 'The board wins that round.'],
     bust: ['Ouch! {n} gone, just like that.', 'The wheel giveth, and the wheel taketh away {n}.', 'Oh no, {p}! That stings.', 'And there goes {n}.'],
     bust0: ['Bankrupt! At least there was nothing to lose.', 'Bankrupt, but {p} had empty pockets anyway.', 'Lucky, in a way: the bank was empty.'],
+    nearbust: ['Too close for comfort! Bankrupt was one peg away.', 'Did you see that, {p}? Right next door to Bankrupt.', 'Phew! That peg just saved {p}.'],
+    nearjackpot: ['Oh! One peg from the Jackpot.', 'So close! The Jackpot was right next door, {p}.'],
+    neartop: ['{n} was one peg away! Never mind, {p}.', 'Ooh, so near to the {n}!'],
     skip: ['Skip! Hold that thought, {p}.', 'No turn for {p}. The wheel moves on.'],
     jackpotwedge: ['The Jackpot wedge! One right letter wins {n}…', 'It\'s on the Jackpot! Deep breath, {p}.'],
     jackpotwin: ['THE JACKPOT! {p} takes {n}!', 'Would you believe it? {n} for {p}!', 'That\'s the big one! Well played, {p}.'],
@@ -137,7 +140,7 @@ const LuckyHost = (() => {
       case 'grand': return go('answers', { weight: 3 });
       case 'results': return go('results', { weight: 3, ms: 3600 });
       case 'bonus': return go(`bonus${e.step}`, { weight: 3, ms: e.step === 'letters' ? 1800 : 0 });
-      case 'over': { const ids = [e.p].flat().filter(Boolean); return later(1200, () => go(ids.length === 1 ? (e.back ? 'overback' : 'over') : 'overtie', { p: list(ids.map(name)), weight: 3, ms: 5000 })); }
+      case 'over': { const ids = [e.p].flat().filter(Boolean); const [at, end] = c.signOff || [1200, 6200]; return later(at, () => go(ids.length === 1 ? (e.back ? 'overback' : 'over') : 'overtie', { p: list(ids.map(name)), weight: 3, ms: Math.max(1800, end - at - 200) })); }
     }
   }
 
@@ -184,7 +187,7 @@ const LuckyHost = (() => {
   return {
     mount(r, b) { root = r; box = b; recent = []; lastAt = 0; titleTill = 0; box.innerHTML = `<i class="lk-lou">${LOU}</i><p><b>Lou Vowell</b><span></span></p>`; box.title = 'Tap to hush'; box.onclick = quiet; },
     unmount() { timers.forEach(clearTimeout); timers = []; intro = null; clearTimeout(hush); try { speechSynthesis.cancel(); } catch {} root = box = null; },
-    event, say, title, card, clearCard, opts, lines: LINES, talk: TALK, face: LOU, canSpeak: () => voices().length > 0,
+    event, say, near: (kind, seed, v) => say(line(`near${kind}`, seed, v), { weight: 2, ms: 2400 }), title, card, clearCard, opts, lines: LINES, talk: TALK, face: LOU, canSpeak: () => voices().length > 0,
     set(k, v) { opts[k] = !!v; save(); if (k === 'on' && !v) quiet(); if (k === 'voice' && !v) { try { speechSynthesis.cancel(); } catch {} } },
   };
 })();

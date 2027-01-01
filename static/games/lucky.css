@@ -40,7 +40,7 @@ body:not(.land) .lk-head, body[data-land="side"] .lk-head { display: grid; grid-
 .lk-stage.can-spin { touch-action: none; cursor: grab; } .lk-stage.can-spin:active { cursor: grabbing; }
 .lk-stage .gl3-retry { z-index: 6; }
 .lk-mark { position: absolute; left: var(--wx, 50%); top: calc(var(--wy, 50%) - var(--wr, 60px) * .55); width: 1px; height: 1px; }
-.lk-flat { position: absolute; left: var(--wx, 50%); top: var(--wy, 50%); width: calc(var(--wr, 60px) * 2); height: calc(var(--wr, 60px) * 2); transform: translate(-50%, -50%); border-radius: 50%;
+.lk-flat { position: absolute; left: var(--wx, 50%); top: var(--wy, 50%); width: calc(var(--wr, 60px) * 2); height: calc(var(--wr, 60px) * 2); transform: translate(-50%, -50%) scale(calc(1 + .18 * var(--near, 0))); transform-origin: 50% 0; transition: transform .3s ease-out; border-radius: 50%;
   box-shadow: 0 0 0 calc(var(--wr) * .04) #e2a63a, 0 0 0 calc(var(--wr) * .165) #241250, 0 0 0 calc(var(--wr) * .21) #c98a24, 0 0 40px calc(var(--wr) * .25) #ffcf6b33; }
 .lk-flat::after { content: ''; position: absolute; inset: calc(var(--wr) * -.12); border-radius: 50%; border: calc(var(--wr) * .055) dotted #ffeab0; opacity: .85; }
 .lk-flat canvas { width: 100%; height: 100%; border-radius: 50%; }
@@ -130,6 +130,7 @@ body:not(.land) .lk-head, body[data-land="side"] .lk-head { display: grid; grid-
 @keyframes lkFlip { 0% { background: #4d43da; transform: perspective(500px); } 14%, 46% { background: #ffe27a; box-shadow: 0 0 22px #ffd166, inset 0 0 0 2px #fff; transform: perspective(500px) scale(1.06); } 66% { background: #ffe27a; transform: perspective(500px) rotateY(90deg) scale(1.06); } 67% { background: #fffdf4; } 100% { transform: perspective(500px); } }
 @keyframes lkShow { 0% { opacity: 0; } 66% { opacity: 1; } }
 .lk-board.won .lk-tile:not(.flip) { animation: lkWave .8s ease-in-out both; } @keyframes lkWave { 40% { transform: translateY(-13%) scale(1.07); background: #ffe27a; box-shadow: 0 0 20px #ffd166; } }
+.lk-wall.surge { animation: lkSurge 1s ease-out; } @keyframes lkSurge { 15%, 45% { box-shadow: 0 0 0 4px #ffe9a8, 0 0 46px 10px #ffd166cc; } }   /* a call that pays */
 .no { animation: lkNo .4s; } @keyframes lkNo { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
 
 /* who does what now, and how long there is */
@@ -272,3 +273,26 @@ body[data-screen="game"][data-land="side"]:has(.lucky):has(#overBanner:not([hidd
 /* a short upright phone has no room over the podiums: the host gets one small line at the top, the wheel's words stay on one line, and the sum after a puzzle sits closer */
 @media (orientation: portrait) and (max-height: 700px) { .lucky .lk-stage .lk-host { top: 0; bottom: auto !important; align-items: center; } .lk-stage .lk-lou { width: 36px; height: 36px; margin-right: -12px; } .lk-stage .lk-host p { padding-block: 2px 3px; font-size: 13px; line-height: 1.1; } .lk-stage .lk-host p b { display: none; }
   .lk-marquee > * { max-width: none; white-space: nowrap; } .lk-marquee small { letter-spacing: .05em; } .lk-over { gap: 4px; padding: 5px 10px; justify-content: safe center; } .lk-over .lk-fact { font-size: 13px; } }
+
+/* the winner's moment, before the app's card: over everything but the host and the falling gold */
+.lk-win { position: absolute; inset: 0; z-index: 4; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 12px 16px; text-align: center; cursor: pointer; background: radial-gradient(ellipse at 50% 48%, #2c1278f2, #0a0424f2 70%); animation: lkFade .35s ease-out; } .lk-win[hidden] { display: none; }
+.lk-win > * { position: relative; } .lk-win-rays { position: absolute; left: 50%; top: 46%; width: 190vmax; height: 190vmax; margin: -95vmax; background: repeating-conic-gradient(#ffd16617 0 9deg, #0000 9deg 20deg); mask: radial-gradient(closest-side, #000, #0000 62%); animation: lkRays 40s linear infinite; } @keyframes lkRays { to { transform: rotate(1turn); } }
+.lk-win-f { display: flex; gap: 14px; margin-bottom: 16px; } .lk-win-p { --face: clamp(84px, calc(var(--room) * .17), 170px); position: relative; width: var(--face); height: var(--face); animation: lkWinIn .6s cubic-bezier(.2, 1.5, .4, 1) both; } @keyframes lkWinIn { 0% { transform: scale(.3) translateY(40%); opacity: 0; } } .lk-win-p .lk-face > span:first-child { border-width: 4px; box-shadow: 0 0 40px color-mix(in srgb, var(--pc) 70%, #ffd166); } .lk-win-p:not(:only-child) { --face: clamp(64px, calc(var(--room) * .12), 120px); }
+.lk-win small { font-size: clamp(14px, calc(var(--room) * .024), 22px); letter-spacing: .2em; text-transform: uppercase; color: var(--gold); font-weight: 700; } .lk-win > b { max-width: 100%; overflow-wrap: anywhere; font-size: clamp(34px, calc(var(--room) * .08), 84px); line-height: 1; color: #fff; text-shadow: 0 0 26px #b07cffaa; } .lk-win strong { font-size: clamp(30px, calc(var(--room) * .065), 66px); line-height: 1.1; color: var(--gold); font-variant-numeric: tabular-nums; }
+.lk-win p { margin: 6px 0 0; font-size: 16px; color: #d9cff7; white-space: pre-wrap; } .lk-win em { margin-top: 10px; font-style: normal; font-size: 14px; color: var(--dim); animation: lkFade .4s 1.4s ease-out both; }
+@media (max-height: 540px) { .lk-win-f { margin-bottom: 8px; } .lk-win em { margin-top: 2px; } }
+
+/* the app's end card, dressed for this show (and only for this one) */
+body:has(.lucky) #overBanner { --op: 16px; --panel: #1a0f45; --muted: #c6bbec; --text: #f6f1ff; --line: #ffffff26; --gold: #ffd166; color: #f6f1ff; background: radial-gradient(ellipse 90% 50% at 50% 0, #41209c, #0000), #150a3c; border: 2px solid #c98a24; animation-name: overIn; animation-duration: .4s; animation-iteration-count: 1; }
+body:has(.lucky) #overBanner :is(.over-table, .pod small, .over-note) { font-family: 'Barlow Show', 'Arial Narrow', system-ui, sans-serif; } body:has(.lucky) #overBanner .over-table { font-size: 17px; color: #f6f1ff; gap: 0; } body:has(.lucky) #overBanner .over-table li { border-radius: 0; border-top: 1px solid #ffffff21; } body:has(.lucky) #overBanner .over-table li:first-child { border-top: 0; } body:has(.lucky) #overBanner .over-table b { font-family: inherit; color: var(--gold); } body:has(.lucky) #overBanner .over-table li.me { background: #ffd1661f; } body:has(.lucky) #overBanner .pod small { font-size: 16px; color: var(--gold); }
+body:has(.lucky) #overBanner .lk-summary { background: #0d0628b3; }
+/* upright, the card is longer than the screen: what to do next stays in sight */
+@media (max-width: 860px) and (orientation: portrait), (max-width: 860px) and (min-height: 541px) { body:has(.lucky) #overBanner:not(.folded) .over-actions { position: sticky; bottom: calc(var(--op) * -1); z-index: 2; flex: none; margin: 0 calc(var(--op) * -1); padding: 14px var(--op); background: linear-gradient(#150a3c00, #150a3c 14px); } body:has(.lucky) #overBanner .over-actions { gap: 6px; } body:has(.lucky) #overBanner .over-actions button { flex: 1 0 auto; min-width: 0; padding-inline: 9px; font-size: 15px; white-space: nowrap; } body:has(.lucky) #overBanner .over-actions #rematchBtn { flex: 2 0 auto; font-size: 17px; } }
+@media (orientation: landscape) and (max-height: 540px) { body:has(.lucky) #overBanner:not(.folded) .over-scores { flex: 1.9 1 220px; } body:has(.lucky) #overBanner:not(.folded) .over-actions { flex: 1 1 130px; } }   /* the report needs more of the width than three buttons do */
+@media (max-width: 380px) { body:has(.lucky) #overBanner .over-actions button { padding-inline: 4px; font-size: 13px; } body:has(.lucky) #overBanner .over-actions #rematchBtn { font-size: 15px; } }   /* one row of three */
+body:has(.lucky) #overBanner .over-scores { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 861px) and (min-height: 541px) { body:has(.lucky) #overBanner:not(.folded):not([hidden]) { grid-template-rows: auto auto 1fr; } }
+body.land:has(.lk-sheet:not([hidden])) #overBanner.folded { left: 22%; width: 40vw; min-width: 0; }   /* the sheet's tabs are on the right */
+@media (max-width: 640px) { body:has(.lucky) #overBanner { --op: 12px; } }
+@media (max-width: 860px) and (min-height: 541px) { body:has(.lucky) #overBanner:not(.folded) { max-height: calc(100dvh - var(--bar-h, 52px) - 84px); } }   /* (the dock is over the last of it) */
+.lk-newlooks { --gold: #ffd166; --dim: #c6bbec; --lk-pod: 62px; display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 2px; } .lk-newlooks .lk-look { flex: 0 0 92px; min-width: 0; font-family: inherit; }
