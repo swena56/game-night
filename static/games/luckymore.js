@@ -249,8 +249,8 @@ const LuckyMore = (() => {
     for (const [title, items] of groups) {
       if (!items.length) continue; if (groups[1][1].length) out.append(el('div', 'lk-arc-h', title));
       for (const e of [...items].reverse()) {
-        const row = el('div', 'lk-arc'), who = el('span', 'lk-arc-by', `${plain(e.by)} +${num(e.won)}${e.grand ? ' total' : ''}${e.mind ? ' 🔮' : ''}`); if (e.color) who.style.color = e.color;
-        row.append(el('small', '', `${e.bonus ? 'Bonus Round · ' : e.grand ? 'Grand Finale · ' : e.round ? `Puzzle ${e.round} of ${e.rounds} · ` : 'Toss-Up · '}${e.category}`), el('b', '', e.answer), who); out.append(row);
+        const row = el('div', 'lk-arc'), who = el('span', 'lk-arc-by', `${plain(e.by)} +${num(e.won)}${e.grand || e.wager ? ' total' : ''}${e.mind ? ' 🔮' : ''}`); if (e.color) who.style.color = e.color;
+        row.append(el('small', '', `${e.bonus ? 'Bonus Round · ' : e.grand ? 'Grand Finale · ' : e.wager ? 'Final Wager · ' : e.round ? `Puzzle ${e.round} of ${e.rounds} · ` : 'Toss-Up · '}${e.category}`), el('b', '', e.answer), who); out.append(row);
       }
     }
   }
@@ -278,14 +278,17 @@ const LuckyMore = (() => {
   function results(L, s) {
     const box = el('section', 'lk-summary'), R = L.report || {}, who = (id) => plain(s?.players?.find((p) => p.id === id)?.name ?? 'Guest'), col = (id) => s?.players?.find((p) => p.id === id)?.color || '#8f7bff', T = R.stats || {}, ids = (L.seats || []).filter((id) => T[id]);
     if (L.results?.length) {
-      box.append(el('small', '', 'GRAND FINALE'), el('strong', '', R.played?.find((p) => p.kind === 'grand')?.answer || L.board));
+      const finale = R.played?.find((p) => p.kind === 'grand' || p.kind === 'wager');
+      box.append(el('small', '', finale?.kind === 'wager' ? 'FINAL WAGER' : 'GRAND FINALE'), el('strong', '', finale?.answer || L.board));
       for (const rank of L.standings || []) {
         const row = L.results.find((x) => x.id === rank.id); if (!row) continue;
-        const line = el('div', `lk-finish${row.won > 0 ? ' ok' : ''}`), move = rank.was - rank.rank;
-        line.append(el('b', '', plain(row.name)), el('span', '', row.won ? '✓ Correct' : row.guess || 'No answer'), el('b', '', `${row.won ? (row.won > 0 ? '+' : '−') + num(Math.abs(row.won)) : '0'}${move ? ' ' + (move > 0 ? '▲' : '▼') + Math.abs(move) : ''}`)); box.append(line);
+        const correct = row.correct ?? finale?.by?.includes(row.id) ?? row.won > 0;
+        const line = el('div', `lk-finish${correct ? ' ok' : ''}`), move = rank.was - rank.rank;
+        line.append(el('b', '', plain(row.name)), el('span', '', correct ? '✓ Correct' : row.guess || 'No answer'), el('b', '', `${row.won ? (row.won > 0 ? '+' : '−') + num(Math.abs(row.won)) : '0'}${move ? ' ' + (move > 0 ? '▲' : '▼') + Math.abs(move) : ''}`)); box.append(line);
       }
     }
     const B = L.bonus, phrase = R.played?.find((p) => p.kind === 'bonus')?.answer || L.board; if (B?.won != null && B.p) box.append(el('small', '', 'BONUS ROUND'), el('p', 'lk-lead', B.won ? `${who(B.p)} won ${num(B.prize)} with “${phrase}”.` : `“${phrase}” got away from ${who(B.p)}, with ${num(B.prize)} on the line.`));
+    if (B?.right?.length) box.append(el('p', 'lk-lead', `Solved from the sidelines · ${B.right.map(who).join(', ')}`));
     if (ids.length) {
       const t = el('table', 'lk-report'), head = el('tr'); for (const x of ['', 'Letters', 'Best call', 'Best puzzle', 'Solved', 'Bankrupts']) head.append(el('th', '', x)); t.append(head);
       for (const id of ids) { const x = T[id], tr = el('tr', id === s?.me?.id ? 'me' : ''), n = el('th', '', who(id)); n.style.setProperty('--pc', col(id)); tr.append(n); for (const v of [x.calls ? `${x.right || 0}/${x.calls}` : 0, num(x.best_call), num(x.best_round), x.solves || 0, x.busts || 0]) tr.append(el('td', v && v !== '0' ? '' : 'none', v && v !== '0' ? String(v) : '–')); t.append(tr); }
@@ -293,7 +296,7 @@ const LuckyMore = (() => {
       // a word for everybody who earned one
       const top = (f, min) => { const l = ids.map((id) => [id, f(T[id])]).filter(([, v]) => v >= min).sort((a, b) => b[1] - a[1]); return l.length && (l.length < 2 || l[0][1] > l[1][1]) ? l[0] : null; }, notes = [];
       const say = (x, text) => { if (x) notes.push(`${text(x[1])}: ${who(x[0])}`); };
-      if (R.back) notes.push(`Comeback of the night: ${who(s?.winner)}, from last place`);
+      if (R.back) notes.push(`From last place to first · ${(R.winners || [s?.winner]).map(who).join(' & ')}`);
       say(top((x) => (x.calls >= 4 ? x.right / x.calls : 0), 0.7), (v) => `Sharpest ear, ${Math.round(v * 100)}% right`); say(top((x) => x.toss || 0, 1), (v) => `Fastest on the buzzer, ${v}`); say(top((x) => x.minds || 0, 1), () => 'Mind reader'); say(top((x) => x.locks || 0, 1), (v) => `Had it locked in, ${v}`);
       say(top((x) => x.busts || 0, 2), (v) => `Unluckiest at the wheel, ${v} Bankrupts`);
       const H = L.highlights || {}, sum = (o) => Object.entries(o || {}).filter(([, v]) => v).sort((a, b) => b[1] - a[1])[0]; say(sum(H.picks), (v) => `Best predictions, +${num(v)}`); say(sum(H.hot), (v) => `Hottest hand, +${num(v)}`);

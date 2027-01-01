@@ -75,20 +75,29 @@ function renderOver() {
   $('#overBanner').classList.toggle('won', w?.id === me.id || !!team?.includes(me.id));
   const scored = last?.players.filter((x) => x.score != null) ?? [];
   const mineRow = last?.players.find((x) => x.id === me.id);
-  renderPodium(w, scored, last?.low, draw);
+  const teamScores = S.gameId === 'lucky' && S.lucky?.report?.teams;
+  const partners = teamScores ? S.lucky.report.winners : null;
+  renderPodium(w, scored, last?.low, draw, partners);
   // the scores as a small table, best first; the extra lines (stars earned, streaks, records) under it (#93)
   const box = $('#overScores'); box.innerHTML = '';
   if (scored.length > 1) {
     const tbl = el('ol', 'over-table');
-    [...scored].sort((a, b) => (last.low ? a.score - b.score : b.score - a.score)).forEach((x) => {
-      const li = el('li', x.id === me.id ? 'me' : '');
-      li.append(el('span', 'ot-name', x.name), el('b', '', fmtNum(x.score)));
+    const rows = teamScores || [...scored].sort((a, b) => last.low ? a.score - b.score : b.score - a.score);
+    rows.forEach((x) => {
+      const mine = teamScores ? x.ids.includes(me.id) : x.id === me.id;
+      const li = el('li', mine ? 'me' : '');
+      const names = el('span', 'ot-name', teamScores ? 'Team ' + 'ABC'[x.team] : x.name);
+      if (teamScores) {
+        const members = x.ids.map((id) => scored.find((p) => p.id === id)).filter(Boolean);
+        names.append(el('small', 'lk-members', members.map((p) => p.name + ' ' + fmtNum(p.score)).join('  ·  ')));
+      }
+      li.append(names, el('b', '', fmtNum(x.score)));
       tbl.append(li);
     });
     box.append(tbl);
   }
   if (bloom) box.append(UI.bloom.gardenResults());
-  if (S.gameId === "lucky" && S.lucky?.highlights) box.append(UI.lucky.gameResults(S.lucky));
+  if (S.gameId === "lucky" && S.lucky?.report) box.append(UI.lucky.gameResults(S.lucky));
   const daily = S.putt?.daily;
   if (daily) box.append(el('div', 'over-note', `Daily ${daily.date} UTC · ${daily.assisted ? 'Preview-assisted' : 'Competitive'}`));
   if (mineRow && typeof mineRow.score === 'number') {
@@ -199,10 +208,12 @@ function renderOver() {
 }
 // the podium: the winner in the middle, up a step, with the runners-up either side (by score when the game
 // keeps one, else just the winner)
-function renderPodium(w, scored, low, draw) {
+function renderPodium(w, scored, low, draw, partners) {
   const box = $('#overPodium'); box.innerHTML = '';
   if (draw) { box.hidden = true; return; }
-  const places = scored.length > 1 ? [...scored].sort((a, b) => {
+  // In a team show the highest individual score can belong to a losing player.
+  if (partners?.length) scored = scored.filter((x) => partners.includes(x.id));
+  const places = scored.length > 1 || partners?.length ? [...scored].sort((a, b) => {
     const scoreOrder = low ? a.score - b.score : b.score - a.score;
     return scoreOrder || Number(b.id === w?.id) - Number(a.id === w?.id);
   }).slice(0, 3).map((x) => ({ p: player(x.id) || { name: x.name }, score: fmtNum(x.score) }))
@@ -211,10 +222,10 @@ function renderPodium(w, scored, low, draw) {
   box.hidden = false;
   const order = places.length === 3 ? [1, 0, 2] : places.length === 2 ? [0, 1] : [0];
   for (const k of order) {
-    const { p, score } = places[k], col = el('div', 'pod pod-' + (k + 1));
+    const { p, score } = places[k], first = !k || partners?.length, col = el('div', 'pod pod-' + (first ? 1 : k + 1));
     col.style.setProperty('--pc', p.color || '#888');
     const face = el('div', 'pod-face'); face.append(lookAvatar(p));
-    if (k === 0) face.append(el('span', 'pod-crown', '👑'));
+    if (first) face.append(el('span', 'pod-crown', '👑'));
     col.append(face, el('b', '', p.name), el('small', '', score || ['Winner', '2nd', '3rd'][k]));
     box.append(col);
   }

@@ -1,12 +1,13 @@
 // Lucky Letters in real browsers, against the real server with a wheel that stops where the test says.
 //   node tests/lucky_studio_browser.js            every part, two at a time (SHOTS=/dir saves pictures)
-//   node tests/lucky_studio_browser.js play       one part: play, show, sizes, ending, boost, robust or classic
+//   node tests/lucky_studio_browser.js play       one part: play, show, sizes, ending, boost, robust, wager or classic
 // play     two people, one with the 3D studio and one without WebGL: Toss-Up, a flick, letters, a vowel, a locked answer
 // show     every other stage of a show, the sheet (rules, looks, sound, trophies) and the report at the end
 // sizes    nothing is cut off, hidden or too small to press on fourteen screens in eight stages, and no key lies under another button
 // ending   what your hand feels on your own spin, near-misses that are true, the winner's moment, and the end card on every screen
 // boost    a Boost wedge: your own is played to the end, and somebody else's says whose it is
 // robust   a reload while the wheel turns, a lost GPU context, double presses, low graphics, reduced motion, a watcher
+// wager    two private wagers, a winning pair, a play-along solve and the finished report
 // classic  the original format, with reduced motion
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -371,6 +372,64 @@ const PARTS = {
     await stage(q, 'letter'); assert.equal(await wedgeNow(q), 700); await tap(q, 'L'); await q.waitForFunction(() => S.lucky.called.includes('L')); assert.equal(await q.locator('.lk-tile.flip').count(), 0); ok('low graphics and reduced motion');
   },
 
+  async wager(x) {
+    const host = await x.page('Ann', { calm: true, flat: true }), guest = await x.page('Bo', { calm: true, flat: true, host: false });
+    await guest.fill('#code', await L(host, () => S.code)); await guest.click('#joinBtn'); await host.waitForFunction(() => S?.players.length === 2);
+    await x.start(host, { rounds: 1, lineup: 'classic', teams: true, final: true, bonus: true }, ['normal', 'easy']);
+    await x.cmd(SPIN + `g.category, g.answer, g.called = "📝 Room puzzle", "CATS", set("CTS")
+r.lucky_custom = [{"by": p[0].id, "phrase": g.answer, "used": True}]`);
+    await host.waitForFunction(() => S.lucky.author && !document.querySelector('#lkRiskNo').hidden);
+    assert(await host.isHidden('#lkSolveBtn'));
+    await host.click('#lkRiskNo'); await guest.waitForFunction(() => S.turn === S.me.id);
+    ok('a puzzle writer can pass with enough money to buy the last vowel');
+    await x.cmd(`g.total = dict(zip(g.seats, [2030, 1000, 500, 600]))
+g.start_wager()
+g.final_answer = "HIDE AND SEEK"
+g.wagers = {q.id: 0 for q in bots}
+hold()`);
+    const slider = '#lkFinal input', lock = '#lkFinal .lk-btn.gold';
+    await host.fill(slider, '2030');
+    await guest.fill(slider, '300'); await guest.click(lock);
+    await host.waitForFunction(() => S.lucky.final.wagered.length === 3);
+    assert.equal(await host.inputValue(slider), '2030');
+    await host.click(lock); await stage(host, 'final'); await stage(guest, 'final');
+    await x.cmd('g.final_guess = {bots[0].id: g.answer, bots[1].id: "HIDE AND SEEP"}; hold()');
+    await fillIn(host, 'HIDE AND SEEK', true); await host.click('#lkSubmit');
+    await guest.waitForFunction(() => S.lucky.final.guessed.length === 3);
+    assert(!(await L(guest, () => JSON.stringify(S))).includes('HIDE AND SEEK'));
+    await fillIn(guest, 'HIDE AND SEEP', true); await guest.click('#lkSubmit'); await stage(host, 'results');
+    await x.cmd('hold()');
+    assert.equal(await host.textContent('#lkMqT'), 'WINNING TEAM');
+    assert.equal(await host.textContent('#lkPot'), 'Ann & Robo');
+    assert.equal(await host.textContent('#lkProgress'), '4,560');
+    assert.equal(await host.locator('#lkSum .lk-sum-r.ok').count(), 2);
+    ok('a wager stays put while someone else locks in, and the winning pair gets the stage');
+    await x.cmd(`g.open_bonus()
+g.answer = "MOUNTAIN VIEW"
+land(10000)
+g.choose(p[0], "DCMA")
+hold()`);
+    await stage(guest, 'bonus'); await guest.click('#lkSolveBtn');
+    await fillIn(guest, 'MOUNTAIN VIEW', true); await guest.click('#lkSubmit');
+    await host.waitForFunction(() => S.lucky.bonus.along.length === 1);
+    await fillIn(host, 'MOUNTAIN VIEW', true); await host.click('#lkSubmit');
+    await host.waitForSelector('.lk-summary');
+    const summary = await host.textContent('.lk-summary');
+    assert.match(summary, /FINAL WAGERHIDE AND SEEK/);
+    assert.match(summary, /BONUS ROUND.*MOUNTAIN VIEW/);
+    assert.match(summary, /Solved from the sidelines · Bo/);
+    assert.match(await host.locator('.lk-finish').filter({ hasText: /^Bo/ }).textContent(), /HIDE AND SEEP−300/);
+    assert.equal(await host.locator('.lk-finish.ok').count(), 2);
+    assert.equal(await host.textContent('#lkMqT'), 'WINNING TEAM');
+    assert.equal(await host.textContent('#lkProgress'), '14,560');
+    assert.equal(await host.locator('#overPodium .pod-crown').count(), 2);
+    assert.deepEqual(await host.locator('#overScores .over-table b').allTextContents(), ['14,560', '1,300']);
+    await L(host, () => toast('You earned the Grand prize badge!'));
+    await sleep(350);
+    assert(await L(host, () => document.querySelector('#toast').getBoundingClientRect().bottom <= document.querySelector('#overText').getBoundingClientRect().top));
+    await shot(host, 'team-wager'); ok('separate wager and bonus answers, a loss and a play-along solve');
+  },
+
   async classic(x) {
     const host = await x.page('Ann', { calm: true, flat: true }), guest = await x.page('Bo', { calm: true, flat: true, host: false });
     await guest.fill('#code', await L(host, () => S.code)); await guest.click('#joinBtn'); await host.waitForFunction(() => S?.players.length === 2);
@@ -379,7 +438,8 @@ const PARTS = {
     await cur.click('#lkSpin'); await stage(cur, 'wheel'); assert.equal(await L(cur, () => S.lucky.spin.secs), 4); const before = await L(cur, () => UI.lucky._test.angle()); await sleep(500); assert.equal(await L(cur, () => UI.lucky._test.angle()), before);
     await stage(cur, 'letter'); await tap(cur, [...await x.answer()].find((c) => !'AEIOU '.includes(c))); await stage(cur, 'spin');
     for (let n = 1; n <= 2; n++) { await host.waitForFunction((n) => S.lucky.round === n && S.lucky.stage === 'spin', n, { timeout: 15000 }); await (await turnOf()).evaluate((guess) => act('solve', { guess }), await x.answer()); }
-    await guest.waitForFunction(() => S.phase === 'over'); assert.equal(await L(guest, () => S.lucky.grand), null); ok('Classic and reduced motion');
+    await guest.waitForFunction(() => S.phase === 'over'); assert.equal(await L(guest, () => S.lucky.grand), null);
+    await guest.waitForSelector('.lk-played'); assert.equal(await guest.locator('.lk-played > div').count(), 2); ok('Classic, reduced motion and both puzzles in the report');
   },
 };
 

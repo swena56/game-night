@@ -15,6 +15,7 @@ UI.lucky = (() => {
   const now = () => performance.now(), motion = () => motionOK();
   const plain = (name) => String(name || '').replace(/^🤖\s*/, '');
   const nameOf = (id) => plain(ctx?.player?.(id)?.name ?? 'Someone'), colorOf = (id) => ctx?.player?.(id)?.color || '#8f7bff';
+  const winners = (L) => S.winner ? [S.winner] : L.report?.winners || [];
 
   let S = null, ctx = null, gfx = null, raf = 0, watch = null, keyHandler = null, zone = null, placing = 0;
   let timers = [];                                       // everything that's still to happen on this screen: dropped on a new puzzle
@@ -447,7 +448,7 @@ UI.lucky = (() => {
   const calling = (L) => ctx.myTurn && S.phase === 'playing' && (L.stage === 'letter' || L.stage === 'vowel' || (L.stage === 'rapid' && !L.chance));
   const picking = (L) => S.phase === 'playing' && L.stage === 'bonus_pick' && L.bonus?.p === S.me?.id;
   const allowed = (L, ch) => (L.stage === 'rapid' ? true : VOW.includes(ch) === (L.stage === 'vowel'));
-  const canType = (ch) => (S.lucky.stage === 'final' ? !maskOf(S.lucky).includes(ch) : !S.lucky.called.includes(ch));   // a called letter can't be under a blank
+  const canType = (ch) => !S.lucky.called.includes(ch);   // a called letter can't be under a blank
   function press(ch) {
     const L = S.lucky, gone = L.called.includes(ch);
     if (sv?.open) return canType(ch) ? type(ch) : nudge(`${ch} has been called: it can't be in the blanks.`);
@@ -705,13 +706,16 @@ UI.lucky = (() => {
       name = L.buzzer === me ? 'You buzzed in' : kind === 'lock' ? 'Lock it in' : kind === 'along' ? 'Play along' : 'Solve it';
       say = kind === 'lock' ? 'Fill in the blanks. Being wrong costs nothing.' : kind === 'grand' || kind === 'final' ? 'You get one guess.' : kind === 'along' ? 'What would you have said?' : 'Fill in the blanks.';
     } else if (st === 'vote') say = 'Vote for the next category.';
-    else if (st === 'speed') { name = L.buzzer ? nameOf(L.buzzer) : ''; say = L.buzzer ? 'buzzed in…' : locked ? 'You had your guess. The others are still in it.' : seat ? 'Know it? Buzz in!' : 'Who gets there first?'; }
+    else if (L.author && st === 'speed') say = 'You wrote this puzzle. Let the others buzz in.';
+    else if (L.author && mine && (st === 'spin' || (st === 'rapid' && L.chance))) {
+      say = st === 'spin' && L.consLeft ? 'You wrote this puzzle. Spin and call letters.' : 'You wrote this puzzle. Pass to the next player.';
+    } else if (st === 'speed') { name = L.buzzer ? nameOf(L.buzzer) : ''; say = L.buzzer ? 'buzzed in…' : locked ? 'You had your guess. The others are still in it.' : seat ? 'Know it? Buzz in!' : 'Who gets there first?'; }
     else if (st === 'wheel') { name = mine ? 'Your spin' : who; say = mine ? 'Round and round it goes…' : 'spins…'; }
     else if (st === 'solved') { name = last?.pid ? nameOf(last.pid) : ''; say = last?.pid ? 'solved it!' : 'Nobody got it.'; }
-    else if (st === 'results') say = L.bonus ? `${nameOf(champ)} wins the show, and goes on to the Bonus Round.` : 'The answers are in.';
-    else if (st === 'wager') say = 'Place your wager.';
+    else if (st === 'results') say = L.bonus?.team ? `${nameOf(champ)} plays the Bonus Round for the winning team.` : L.bonus ? `${nameOf(champ)} wins the show, and goes on to the Bonus Round.` : 'The answers are in.';
+    else if (st === 'wager') say = !seat ? 'The players are placing their wagers.' : L.final.mine != null ? 'Your wager is in.' : 'Place your wager.';
     else if (st === 'grand') say = L.grand.mine ? `Your answer is in: ${L.grand.mine[0]}` : 'Final answers…';
-    else if (st === 'final') say = kind ? 'One guess at the final puzzle.' : 'Your guess is in.';
+    else if (st === 'final') say = L.final.guessed.includes(me) ? 'Your guess is in.' : 'One guess at the final puzzle.';
     else if (champ && st.startsWith('bonus')) {
       name = champ === me ? 'Bonus Round' : nameOf(champ);
       say = champ === me ? { bonus_spin: 'Spin for your prize.', bonus_pick: L.bonus.need[2] ? `${L.bonus.need[0]} consonants, a vowel, +1 for Wild` : `Choose ${L.bonus.need[0]} consonants and a vowel.`, bonus: 'As many guesses as you like!' }[st]
@@ -732,7 +736,7 @@ UI.lucky = (() => {
     set(buy.querySelector('small'), vowels ? `costs ${num(L.buy)}` : 'none left'); buy.title = !vowels ? 'Every vowel has been called.' : bank < (L.buy ?? 0) ? `A vowel costs ${num(L.buy)} from this round's money.` : `Buy a vowel for ${num(L.buy)} from this round's money`;
     const solveB = $('lkSolveBtn'); show(solveB, !typing && !!kind && kind !== 'lock'); set($('lkWorth'), kind === 'solve' && mine && L.worth ? `wins ${num(L.worth)}` : ''); solveB.classList.toggle('gold', !!kind && !spinNow);
     set(solveB.querySelector('span'), kind === 'along' ? 'Play along' : 'Solve');
-    const risk = on && mine && st === 'risk', pass = risk || (on && mine && !typing && ((st === 'rapid' && L.chance) || (st === 'spin' && L.consLeft === false && (!vowels || bank < (L.buy || Infinity)))));
+    const risk = on && mine && st === 'risk', pass = risk || (on && mine && !typing && ((st === 'rapid' && L.chance) || (st === 'spin' && L.consLeft === false && (L.author || !vowels || bank < (L.buy || Infinity)))));
     show($('lkRiskGo'), risk); set($('lkRiskGo').lastElementChild, `Pay ${num(L.risk)}, spin again`); show($('lkRiskNo'), pass);
     const [win, lose, safe] = L.mystery || [], open = on && mine && st === 'mystery';
     show($('lkTake'), open); show($('lkFlip'), open); set($('lkTake').querySelector('span:not(.lk-icon)'), `Take ${num(safe)}`); set($('lkFlip').lastElementChild, `+${num(win)}, or ${lose == null ? 'lose your bank' : `−${num(lose)}`}`);
@@ -837,7 +841,7 @@ UI.lucky = (() => {
       // a new puzzle empties the banks: a plain reset, not a countdown that looks like a Bust
       if (b0 == null || `${L.round}${L.kind}` !== prevBank.round) count(pb, bank, bank); else if (b0 !== bank) { count(pb, b0, bank, 650, wait); flash(d, bank < b0 ? 'loss' : 'gain', wait); }
       if (t0 == null) { pt.innerHTML = ''; pt.append('Total ', ctx.el('span', '', num(total))); } else if (t0 !== total) { count(pt.lastElementChild, t0, total, 950, wait); flash(d, total > t0 ? 'gain' : 'loss', wait); }
-      d.classList.toggle('empty', !bank); if (over) d.classList.toggle('winner', [S.winner].flat().includes(id));
+      d.classList.toggle('empty', !bank); d.classList.toggle('winner', over && winners(L).includes(id));
     }
     prevBank = { ...L.bank, round: `${L.round}${L.kind}` }; prevTotal = { ...L.total }; moneyAt = {};
   }
@@ -977,7 +981,7 @@ UI.lucky = (() => {
     if (!gfx) return;
     const st = L.stage, over = S.phase !== 'playing', actor = L.buzzer || (sv?.open && ctx.myTurn ? S.me?.id : L.attempt) || null, champ = L.bonus?.p;
     const name = over ? 'win' : st === 'solved' ? (L.last?.pid ? 'win' : 'dark') : st === 'results' ? 'win' : actor ? 'solve' : st === 'speed' ? 'toss' : st === 'wheel' ? 'wheel' : ['grand', 'final', 'wager', 'bonus'].includes(st) ? 'final' : ['letter', 'vowel', 'mystery', 'rapid', 'bonus_pick'].includes(st) ? 'letter' : st === 'vote' ? 'open' : 'turn';
-    const id = over ? [S.winner].flat()[0] : st === 'solved' ? L.last?.pid : actor || champ || S.turn;
+    const id = over ? winners(L)[0] : st === 'solved' ? L.last?.pid : actor || champ || S.turn;
     gfx.mood(name, { who: id, color: id ? colorOf(id) : null }); dirty = true;
   }
 
@@ -985,13 +989,16 @@ UI.lucky = (() => {
   function marquee(L) {
     const st = L.stage, over = S.phase !== 'playing', box = $('lkMarquee');
     let t = '', big = '', small = '', secs = false;
-    if (over) { t = 'THE WINNER'; big = [S.winner].flat().filter(Boolean).map(nameOf).join(' & ') || 'A TIE'; small = S.winner ? num(L.total[[S.winner].flat()[0]]) : ''; }
-    else if (st === 'speed') { t = L.kind === 'tossup' ? 'TOSS-UP' : 'RACE'; big = L.buzzer ? nameOf(L.buzzer) : num(L.speed.value); small = L.buzzer ? 'has the answer?' : L.kind === 'tossup' ? 'and the first spin' : 'and falling'; }
+    if (over || (st === 'results' && L.bonus)) {
+      const ids = over ? winners(L) : L.bonus.team || [L.bonus.p];
+      t = ids.length > 1 ? 'WINNING TEAM' : ids.length ? 'THE WINNER' : 'THE RESULT';
+      big = ids.map(nameOf).join(' & ') || 'A TIE';
+      small = ids.length ? num(ids.reduce((sum, id) => sum + L.total[id], 0)) : '';
+    } else if (st === 'speed') { t = L.kind === 'tossup' ? 'TOSS-UP' : 'RACE'; big = L.buzzer ? nameOf(L.buzzer) : num(L.speed.value); small = L.buzzer ? 'has the answer?' : L.kind === 'tossup' ? 'and the first spin' : 'and falling'; }
     else if (st === 'grand') { t = 'GRAND FINALE'; big = num(L.grand.mine?.[1] ?? L.grand.value); small = L.grand.mine ? 'if you\'re right' : 'less with every letter'; }
     else if (st === 'wager') { t = 'FINAL WAGER'; big = L.final.category; small = `${L.final.wagered.length} of ${L.seats.length} ready`; }
     else if (st === 'final') { t = 'FINAL WAGER'; secs = true; small = L.final.mine != null ? `your wager: ${num(L.final.mine)}` : 'seconds'; }
     else if (st === 'bonus' || st === 'bonus_pick') { t = 'BONUS ROUND'; big = num(L.bonus.prize); small = st === 'bonus' ? 'for the right answer' : 'choose your letters'; }
-    else if (st === 'results' && L.bonus) { t = 'THE WINNER'; big = nameOf(L.bonus.p); small = num(L.total[L.bonus.p]); }
     else if (st === 'results' || st === 'vote') { t = st === 'vote' ? 'YOUR CHOICE' : 'THE RESULTS'; big = st === 'vote' ? 'Vote!' : 'Finale'; }
     show(box, !!t); $('lkStage').classList.toggle('screen', !!t); if (!t) return;
     show($('lkResult'), false); set($('lkMqT'), t); if (secs) $('lkPot').dataset.secs = 1; else { delete $('lkPot').dataset.secs; set($('lkPot'), big); } set($('lkProgress'), small); box.classList.toggle('long', big.length > 8); box.classList.toggle('xlong', big.length > 14);
@@ -1006,8 +1013,8 @@ UI.lucky = (() => {
     if (key !== sumKey) {
       sumKey = key; box.innerHTML = ''; const last = L.last;
       if (L.stage === 'results' && L.results) {
-        box.append(ctx.el('b', 'lk-sum-t', 'The finale')); const list = ctx.el('div', 'lk-sum-l');
-        for (const r of L.results) { const row = ctx.el('div', 'lk-sum-r' + (r.won > 0 ? ' ok' : '')); row.append(ctx.el('b', '', plain(r.name)), ctx.el('span', '', r.guess || 'No answer'), ctx.el('i', '', r.won ? `${r.won > 0 ? '+' : '−'}${num(Math.abs(r.won))}` : '0')); list.append(row); }
+        box.append(ctx.el('b', 'lk-sum-t', L.part.name)); const list = ctx.el('div', 'lk-sum-l');
+        for (const r of L.results) { const row = ctx.el('div', 'lk-sum-r' + ((r.correct ?? r.won > 0) ? ' ok' : '')); row.append(ctx.el('b', '', plain(r.name)), ctx.el('span', '', r.guess || 'No answer'), ctx.el('i', '', r.won ? `${r.won > 0 ? '+' : '−'}${num(Math.abs(r.won))}` : '0')); list.append(row); }
         box.append(list);
       } else if (last?.pid) {
         const h = ctx.el('b', 'lk-sum-t', `${nameOf(last.pid)} `), n = ctx.el('span', 'lk-sum-n', num(last.won)); h.append('+', n); box.append(h); const list = ctx.el('div', 'lk-sum-p');
@@ -1033,10 +1040,10 @@ UI.lucky = (() => {
   function wagers(L) {
     const box = $('lkFinal'), F = L.final; show(box, F?.stage === 'wager' && S.phase === 'playing');
     if (box.hidden) { finKey = ''; return; }
-    const me = S.me?.id, key = `${F.wagered.length}:${F.mine}`; if (key === finKey) return; finKey = key; box.innerHTML = '';
+    const me = S.me?.id, key = `${L.gameNo}:${F.category}:${L.seats.includes(me)}:${F.mine}`; if (key === finKey) return; finKey = key; box.innerHTML = '';
     const max = Math.max(0, L.total[me] || 0); box.append(ctx.el('b', 'lk-sum-t', `How much on “${F.category}”?`));
     if (F.wagered.includes(me) || !L.seats.includes(me)) { box.append(ctx.el('p', 'lk-fact', F.wagered.includes(me) ? `You wager ${num(F.mine)}. Waiting for the others…` : 'The players are placing their wagers…')); return; }
-    const inp = ctx.el('input'), out = ctx.el('b', 'lk-wager', ''), go = ctx.el('button', 'lk-btn gold'); inp.type = 'range'; inp.min = 0; inp.max = max; inp.step = 50; inp.value = Math.round(max / 2 / 50) * 50; inp.ariaLabel = 'Your wager';
+    const inp = ctx.el('input'), out = ctx.el('b', 'lk-wager', ''), go = ctx.el('button', 'lk-btn gold'); inp.type = 'range'; inp.min = 0; inp.max = max; inp.step = max % 50 ? 1 : 50; inp.value = Math.round(max / 2 / 50) * 50; inp.ariaLabel = 'Your wager';
     inp.oninput = () => { out.textContent = num(inp.value); }; inp.oninput(); go.append(ctx.el('span', '', 'Lock in the wager')); go.onclick = () => send('wager', { amount: +inp.value }); const row = ctx.el('div', 'lk-votes'); row.append(inp, out); box.append(row, go);
   }
 

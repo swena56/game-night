@@ -10,7 +10,7 @@ that was there. This page says how it's put together, what each part does, and w
 | Rules | `games/lucky.py` | Decides everything at once: turns, wedges, scores, rounds. Sends the view and a list of public events. |
 | Facts | `games/lucky_rounds.py` | The kinds of round, their wheels, the running order, prizes and trips. |
 | Computer players | `games/lucky_bots.py` | What they think, from what everyone can see. The answer never reaches this file. |
-| Phrases | `games/lucky_puzzles.py` | 1,064 phrases in 34 categories, packs, category hints, facts. |
+| Phrases | `games/lucky_puzzles.py` | 1,116 phrases in 34 categories, packs, category hints, facts. |
 | Screen | `static/games/lucky.js`, `lucky.css` | Header, board, podiums, keypad, and what each event looks like. |
 | Stage | `static/games/lucky3d.js` | The set, lights and wheel in three.js. Draws only while something moves. |
 | Drawings | `static/games/luckyart.js` | Logo, wedge symbols, wheel faces and stage colours, all drawn in code. Also the flat wheel. |
@@ -42,6 +42,7 @@ Every wheel has two Bankrupts. Guesses get 30 seconds everywhere: a letter (the 
 | 💰 Jackpot | A pot that grows with every spin; the solver takes it | 6,100 |
 | 🔥 High Stakes | Cash up to 3,500, at least 2,000 for a solve | 6,900 |
 | 🏆 Grand Finale | One private guess each, 10,000 falling by 1,000 a letter | |
+| 🏁 Final Wager | Optional in either format. Lock in a bet from zero to your total, then guess once with R S T L N E showing. | Win or lose the bet |
 | 🌟 Bonus Round | Spin for 2,500 to 10,000, R S T L N E plus 3 consonants and a vowel (and any one more after a 🎁 Wild), 30 seconds | |
 
 (The middle solve in 150 shows of three normal computer players. A show takes them 3.7 minutes; they win 57% of Bonus Rounds;
@@ -67,6 +68,9 @@ Every wheel has two Bankrupts. Guesses get 30 seconds everywhere: a letter (the 
   vote, finales), he stands at the top, never in front of the number. The app's own messages show at the top too, off the buttons.
 - **Your own spin:** while it turns, the row says what rides on it. While you solve, the answer button counts the letters to go.
 - **Money:** the lit figure on a podium is this round's bank, which only the solver keeps. "Total" is safe.
+- **Final Wager** replaces the Grand Finale. Only the category is visible while you bet. Other players can see when you lock in, but your bet and answer stay private until the reveal. A correct guess for zero still counts as a solve.
+- **Teams** pool their scores. The highest scorer on the winning team plays the Bonus Round. The end card crowns both partners and shows each player's contribution to the team total.
+- **The report** in both formats lists the puzzles played. The finale and Bonus Round have separate answers, and anyone who solved along with the champion gets a mention.
 - **The spin:** the picture leans in over the last three wedges, on the 3D wheel and the flat one. On your own spin the phone ticks
   for the last pegs and taps when it lands, and once for each letter you turn over (`ctx.buzz`, so the 📳 setting rules). When the
   wheel really rests by the edge next to a Bankrupt, the Jackpot or the top cash, the audience says "ooh" and Lou says what it was
@@ -91,7 +95,7 @@ Every wheel has two Bankrupts. Guesses get 30 seconds everywhere: a letter (the 
 
 - A whole pack: lobby → 📦 Puzzle pack → "Our own pack". One phrase a line; a line ending in a colon names a category; 5 to 80 puzzles.
 - "Copy pack code" wraps the list up, so a friend can host it without reading the answers. Whoever typed a pack in can spin and call
-  letters, but can't solve.
+  letters, but can't solve those phrases. When the writer plays, the finale and Bonus Round use fresh library puzzles so everyone can answer.
 - One phrase during a show: 📝 in the side panel. It turns up in a later puzzle.
 
 ## Tests
@@ -100,7 +104,7 @@ Every wheel has two Bankrupts. Guesses get 30 seconds everywhere: a letter (the 
 | --- | --- |
 | `python3 tests/lucky_{show,studio,quality,rounds,bots,puzzles,ideas,more_fun,consonants,archive}.py` | Rules, scoring, privacy, bots, phrases. Bots takes about 30 seconds, the others a few. |
 | `python3 tests/lucky_balance.py` | 300 whole shows between equal bots: length, pay, luck of the start, comebacks. |
-| `node tests/lucky_studio_browser.js` | The real thing in Chromium, in seven parts, two at a time: `play show sizes ending boost robust classic`. `SHOTS=/dir` saves pictures. |
+| `node tests/lucky_studio_browser.js` | Chromium runs eight parts, two at a time. Run one by appending `play`, `show`, `sizes`, `ending`, `boost`, `robust`, `wager` or `classic`. `SHOTS=/dir` saves pictures. |
 | `BASE=… node tests/ui.js lucky` | The app's own play-through on a simulated phone. |
 
 ## Not proven

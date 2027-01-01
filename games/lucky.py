@@ -236,7 +236,8 @@ class Lucky(Game):
         self.pick_total, self.pick_won, self.hot_total, self.tickets, self.stats, self.ideas = {}, {}, {}, {}, {}, {}
         self.wagers, self.final_guess, self.locks, self.trips = {}, {}, {}, {}
         self.skips, self.fast, self.trailing, self.wilds = set(), set(getattr(r, "lucky_fast", ())), set(), set()
-        self.played, self.lead = [], None
+        self.played, self.lead, self.winner_ids = [], None, []
+        self.team_results = self.finale_standings = None
         self.spin_log, self.spin_seq, self.idle, self.jackpot = [], 0, 0, 1000
         self.streak = {"by": None, "n": 0}
         self.attempt = self.buzzer = None
@@ -350,16 +351,19 @@ class Lucky(Game):
             choices = [q for q in choices if q[1] != daily]
         return choices
 
-    def stock(self, n, gone=()):
+    def stock(self, n, gone=(), given=""):
         """What to draw a match's puzzles from (gone: already played in it). Puzzles played in this room tonight are kept
         back on a rematch (so the 📚 archive never holds a puzzle that's on the board), until the pool runs low."""
-        pool, lv = [q for q in self.pool() if q[1] not in gone], self.s.get("level", "mixed")
+        def usable(ph):
+            return ph not in gone and (not given or any(c.isalpha() and c not in given for c in ph))
+
+        pool, lv = [q for q in self.pool() if usable(q[1])], self.s.get("level", "mixed")
         if lv in ("easy", "hard"):
             tiered = [q for q in pool if (difficulty(q[1]) <= 2 if lv == "easy" else difficulty(q[1]) >= 2)]
             pool = tiered if len(tiered) >= n else pool
         if len(pool) < n:   # a short pack of your own: the rest of the show comes from the library
-            have = {q[1] for q in pool} | set(gone)
-            pool = pool + [(c, ph) for c, phs in PUZZLES.items() for ph in phs if ph not in have]
+            have = {q[1] for q in pool} | {self.daily_puzzle()[1][1]}
+            pool += [(c, ph) for c, phs in PUZZLES.items() for ph in phs if ph not in have and usable(ph)]
         if self.daily:
             return pool
         fresh = [q for q in pool if q[1] not in getattr(self.room, "lucky_seen", set())]
@@ -665,7 +669,13 @@ class Lucky(Game):
 
     def finale_puzzle(self, kind="grand"):
         used = [*self.queue, *([self.opener] if self.opener else []), (self.category, self.answer)]
-        q = self.draw(self.stock(1, {ph for _, ph in used}), used, kind, 1)
+        gone = {ph for _, ph in used} | {row["answer"] for row in self.played}
+        # Everyone must be able to answer, including the player who typed a pack.
+        pack = getattr(self.room, "lucky_pack", None)
+        if self.s.get("pack") == "custom" and pack and pack["by"] in self.seats:
+            gone.update(ph for _, ph in pack["puzzles"])
+        stock = self.stock(1, gone, FINAL_GIVEN if kind in ("wager", "bonus") else "")
+        q = self.draw(stock, used, kind, 1)
         self.met([q])
         return q
 
@@ -730,27 +740,22 @@ class Lucky(Game):
             guess, prize = self.final_guess.get(q.id, ("", 0))
             won = prize if guess == self.answer else 0
             self.total[q.id] += won
-            self.grand_results.append({"id": q.id, "name": q.name, "guess": guess, "won": won})
-        winners = [row for row in self.grand_results if row["won"]]
-        if winners:
-            self.archive_add({"grand": True, "by": ", ".join(row["name"] for row in winners), "won": sum(row["won"] for row in winners), "mind": False})
-        self.played.append({"n": self.round, "kind": "grand", "category": self.category, "answer": self.answer,
-                            "by": [row["id"] for row in winners], "won": sum(row["won"] for row in winners)})
-        self.final_stage = self.stage = "results"
-        self.called |= self.letters()
+            self.grand_results.append({"id": q.id, "name": q.name, "guess": guess, "won": won, "correct": bool(won)})
         self.room.add_log(f"Grand Finale — {self.answer}! " + ", ".join(
             f"{row['name']} +{row['won']:,}" for row in self.grand_results), "big")
-        self.ev("grand", rows=[[row["id"], row["won"]] for row in self.grand_results])
-        self.end_show()
+        self.reveal_finale()
 
     def start_wager(self):
         r = self.room
         self.mark_round()
         self.final_cat, self.final_answer = self.finale_puzzle("wager")
         self.kind, self.prize = "wager", None
+        self.clear_board()
+        self.category, self.answer = self.final_cat, ""
+        self.spin = self.last_answer = None
         self.final_stage = self.stage = "wager"
         r.turn = None
-        self.wagers, self.final_guess, self.tickets, self.locks = {}, {}, {}, {}
+        self.wagers, self.final_guess, self.tickets = {}, {}, {}
         for i in self.seats:
             q = r.players.get(i)
             if q and q.bot and not q.eliminated:
@@ -795,18 +800,29 @@ class Lucky(Game):
             w = self.wagers.get(i, 0)
             self.total[i] += w if ok else -w
             res.append(f"{r.players[i].name} {'✅ +' if ok else '❌ −'}{w:,}")
-            self.grand_results.append({"id": i, "name": r.players[i].name, "guess": self.final_guess.get(i, ""), "won": w if ok else -w})
-        self.played.append({"n": self.round, "kind": "wager", "category": self.category, "answer": self.final_answer,
-                            "by": [row["id"] for row in self.grand_results if norm(row["guess"]) == norm(self.final_answer)], "won": 0})
-        self.called |= self.letters()
+            self.grand_results.append({"id": i, "name": r.players[i].name, "guess": self.final_guess.get(i, ""), "won": w if ok else -w, "correct": ok})
         r.add_log(f"🏁 The final puzzle was “{self.final_answer}”: " + ", ".join(res) + ".", "big")
+        self.reveal_finale()
+
+    def reveal_finale(self):
+        """Publish the private answers together. A correct zero wager is still a solve."""
+        self.finale_standings = self.standings(eligible={row["id"] for row in self.grand_results})
+        winners = [row for row in self.grand_results if row["correct"]]
+        paid = sum(row["won"] for row in winners)
+        if winners:
+            self.archive_add({self.kind: True, "by": ", ".join(row["name"] for row in winners), "won": paid, "mind": False})
+        self.played.append({"n": self.round, "kind": self.kind, "category": self.category, "answer": self.answer,
+                            "by": [row["id"] for row in winners], "won": paid})
+        self.final_stage = self.stage = "results"
+        self.called |= self.letters()
         self.ev("grand", rows=[[row["id"], row["won"]] for row in self.grand_results])
-        self.final_stage = "done"
         self.end_show()
 
     def wager(self, p, amount):
         if self.stage != "wager":
             raise GameError("No wager right now.")
+        if p.id in self.wagers:
+            raise GameError("Your wager is already locked in.")
         if not isinstance(amount, int) or isinstance(amount, bool) or not 0 <= amount <= max(0, self.total[p.id]):
             raise GameError(f"Wager 0 to {max(0, self.total[p.id]):,}.")
         self.wagers[p.id] = amount
@@ -848,7 +864,13 @@ class Lucky(Game):
         self.stage = "results"
         self.room.turn = None
         self.room.deadline = time.time() + self.reveal_secs() + .8
-        self.room.add_log(f"🏆 {champ.name} wins the show with {self.total[champ.id]:,}, and plays the Bonus Round!", "big")
+        if self.teams:
+            team = [q for q in self.room.contenders() if self.team_of(q.id) == self.team_of(champ.id)]
+            self.bonus["team"] = [q.id for q in team]
+            names, score = " & ".join(q.name for q in team), sum(self.total[q.id] for q in team)
+            self.room.add_log(f"🏆 Team {names} wins with {score:,}! {champ.name} plays the Bonus Round.", "big")
+        else:
+            self.room.add_log(f"🏆 {champ.name} wins the show with {self.total[champ.id]:,}, and plays the Bonus Round!", "big")
         self.ev("results", p=champ.id)
 
     def open_bonus(self):
@@ -1014,8 +1036,7 @@ class Lucky(Game):
     def complete_board(self, p):
         if self.stage in ("spin", "rapid") and not self.hidden():
             if self.wrote_it(p):
-                self.next_player(risk=False)
-                p = self.room.players[self.room.turn]
+                return self.next_player(risk=False)  # checks the full board for the next player
             self.solve(p, self.answer)
 
     def begin(self, p):
@@ -1786,6 +1807,8 @@ class Lucky(Game):
             for q in live:
                 tot.setdefault(self.team_of(q.id), []).append(q)
             score = {t: sum(self.total[q.id] for q in qs) for t, qs in tot.items()}
+            self.team_results = [{"team": t, "ids": [q.id for q in tot[t]], "score": score[t]}
+                                 for t in sorted(score, key=score.get, reverse=True)]
             top = max(score.values())
             win = [t for t, v in score.items() if v == top]
             if len(win) == 1:
@@ -1807,6 +1830,7 @@ class Lucky(Game):
         """The last word: who won, and the badges that need the whole show."""
         back = bool(ids) and all(i in self.trailing for i in ids)
         self.comeback = back
+        self.winner_ids = ids
         self.ev("over", p=ids, back=back)
         for i in ids:
             row = self.stats.get(i, {})
@@ -1968,9 +1992,9 @@ class Lucky(Game):
             "prize": [self.prize, *PRIZES[self.prize]] if self.prize else None,
             "tickets": sorted(self.tickets), "wilds": sorted(self.wilds) if self.bonus_on else [], "trips": {i: [t, TRIPS[t][1], TRIPS[t][0], *TRIPS[t][2:]] for i, t in self.trips.items() if t in TRIPS},
             "bank": self.bank, "total": self.total, "seats": self.seats, "last": self.last_answer,
-            "standings": (self.standings(eligible={row["id"] for row in self.grand_results})
+            "standings": (getattr(self, "finale_standings", None) or self.standings(eligible={row["id"] for row in self.grand_results})
                           if self.grand_results else self.standings() if stage == "solved" else None),
-            "bonus": ({"p": b["p"], "prize": b["prize"], "picks": b["picks"], "won": b["won"], "tries": b["tries"], "need": self.bonus_need(),
+            "bonus": ({"p": b["p"], "team": b.get("team"), "prize": b["prize"], "picks": b["picks"], "won": b["won"], "tries": b["tries"], "need": self.bonus_need(),
                        "along": sorted(b["along"]), "mine": b["along"].get(p.id), "right": b["right"] if over else []} if b else None),
             "skip": {"can": self.can_skip(), "in": sorted(self.skips)} if not over else None,
             "fast": sorted(self.fast), "pace": self.s.get("pace", "show"),
@@ -1987,7 +2011,8 @@ class Lucky(Game):
             "worth": (sum(n for _, n in self.win_parts(r.turn)[0]) if not over and r.turn in self.bank and self.kind != "bonus"
                       and stage in ("spin", "rapid", "letter", "vowel", "mystery") else None),   # what solving would pay whoever's turn it is
             "nums": {"mind": MIND_READER, "hot": HOT_BONUS, "pure": PURE_BONUS, "each": 250, "streak": STREAK_STEP},
-            "report": {"stats": self.stats, "played": self.played, "back": self.comeback} if over else None,
+            "report": {"stats": self.stats, "played": self.played, "back": self.comeback, "winners": getattr(self, "winner_ids", []),
+                       "teams": getattr(self, "team_results", None)} if over else None,
         }}
 
     # -- the computer players (what they think is in lucky_bots.py; this only hands them what everyone can see)

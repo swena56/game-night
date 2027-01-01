@@ -150,6 +150,74 @@ assert len(g.hidden()) == 1 and g.grand_value() == 2500
 g.act(b, {"type": "grand", "guess": "CAT"})
 assert r.winner == b.id and g.total[a.id] == 0
 
+# Filling the author's board hands the solve to the next contestant exactly once,
+# even when that solve also ends the match and clears the turn.
+for rounds in (1, 2):
+    r, g, (author, other) = game(2, rounds=rounds, final="none")
+    g.category, g.answer, g.called = "📝 Room puzzle", "CATS", set("CAT")
+    r.lucky_custom = [{"phrase": g.answer, "by": author.id}]
+    call(g, author, "S")
+    assert len(g.archive()) == len(g.played) == 1
+    assert g.total == {author.id: 0, other.id: L.SOLVE_MIN + L.PURE_BONUS}
+    assert (r.phase == "over") == (rounds == 1)
+
+# The author must be able to take part in every finale. A coded pack can
+# still supply those puzzles, provided the given letters leave a blank.
+r, g, (a, b) = game(2, rounds=1, pack="custom")
+r.lucky_pack = L.read_pack("Nest\nRest\nTest\nSent\nRent", a)
+for kind in ("grand", "wager", "bonus"):
+    g.category, g.answer = g.finale_puzzle(kind)
+    assert not g.wrote_it(a)
+r.lucky_pack["by"] = None
+for kind in ("wager", "bonus"):
+    _, phrase = g.finale_puzzle(kind)
+    assert any(ch.isalpha() and ch not in L.FINAL_GIVEN for ch in phrase)
+
+# A private wager stays put. Losing money, solving for zero and timing out
+# are different outcomes, even after the winner has played a bonus puzzle.
+r, g, (a, b, c, d) = game(4, rounds=1, final=True, bonus=True)
+g.total = {p.id: 1000 for p in (a, b, c, d)}
+g.start_wager()
+assert g.view(a)["lucky"]["category"] == g.final_cat and not g.view(a)["lucky"]["board"]
+g.wager(a, 700)
+refused(g, a, type="wager", amount=500)
+assert g.view(b)["lucky"]["final"]["mine"] is None
+g.wager(b, 0)
+g.wager(c, 400)
+g.wager(d, 200)
+answer = g.answer
+g.final_solve(a, answer)
+g.final_solve(b, answer)
+g.final_solve(c, "WRONG")
+assert answer not in repr(g.view(d)) and not g.archive()
+g.on_timeout()
+assert g.stage == "results" and g.bonus["p"] == a.id
+rows = {row["id"]: (row["correct"], row["won"]) for row in g.grand_results}
+assert rows == {a.id: (True, 700), b.id: (True, 0), c.id: (False, -400), d.id: (False, -200)}
+assert g.total == {a.id: 1700, b.id: 1000, c.id: 600, d.id: 800}
+assert g.archive()[-1]["wager"] and g.archive()[-1]["won"] == 700
+before_bonus = g.view(a)["lucky"]["standings"]
+g.open_bonus()
+g.bonus["prize"] = 10000
+g.bonus_end(True)
+report = g.view(a)["lucky"]["report"]
+assert g.total[a.id] == 11700 and g.view(a)["lucky"]["standings"] == before_bonus
+assert report["played"][-2]["answer"] == answer and report["played"][-2]["won"] == 700
+assert set(report["played"][-2]["by"]) == {a.id, b.id}
+
+# The winning pair includes the computer partner, even though only humans
+# receive room points. The highest individual score belongs to another team.
+r, g, seats = game(4, rounds=1, final="none", teams=True, bonus=True)
+g.total = dict(zip(g.seats, (1100, 1900, 1200, 100)))
+r.players[g.seats[0]].bot = "normal"
+g.end_show()
+assert g.bonus["p"] == g.seats[2] and g.bonus["team"] == g.seats[::2]
+g.open_bonus()
+g.bonus_end(False)
+report = g.view(seats[0])["lucky"]["report"]
+assert report["winners"] == g.seats[::2]
+assert [row["score"] for row in report["teams"]] == [2300, 2000]
+
 r, g, seats = game(mode="classic")
 g.do_spin(seats[0], 1)
 assert g.spin["secs"] == 4.8

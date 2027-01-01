@@ -73,6 +73,8 @@ const LuckyHost = (() => {
     bonuswon: ['UNBELIEVABLE! {p} wins {n}!', '{p} did it! {n}! What a finish!'],
     bonuslost: ['Not this time. But {p} is still tonight\'s winner.', 'That was a mean one. {p} still wins the show!'],
     over: ['That\'s our show! {p} wins. Good night, everybody!', 'What a night! Congratulations, {p}. See you next time!', '{p} takes the crown. Thanks for playing!'],
+    teamwin: ['Congratulations, {p}! You win as a team. Good night, everybody!'],
+    teambonus: ['{p} plays the Bonus Round for the winning team!'],
     overback: ['From last place to first! {p} wins it in the final puzzle!'],
     overtie: ['A tie! We\'ll have to do this again.', 'Nothing between them! What a finish.'],
   };
@@ -136,9 +138,9 @@ const LuckyHost = (() => {
       }
       case 'final': return go('final', { weight: 2 });
       case 'grand': return go('answers', { weight: 3 });
-      case 'results': return go('results', { weight: 3, ms: 3600 });
+      case 'results': return go(L.bonus?.team ? 'teambonus' : 'results', { weight: 3, ms: 3600 });
       case 'bonus': return go(e.step === 'prize' && L.bonus?.need?.[2] ? 'bonuswild' : `bonus${e.step}`, { weight: 3, ms: e.step === 'letters' ? 1800 : 0 });
-      case 'over': { const ids = [e.p].flat().filter(Boolean); const [at, end] = c.signOff || [1200, 6200]; return later(at, () => go(ids.length === 1 ? (e.back ? 'overback' : 'over') : 'overtie', { p: list(ids.map(name)), weight: 3, ms: Math.max(1800, end - at - 200) })); }
+      case 'over': { const ids = [e.p].flat().filter(Boolean); const [at, end] = c.signOff || [1200, 6200]; return later(at, () => go(ids.length > 1 ? 'teamwin' : ids.length ? (e.back ? 'overback' : 'over') : 'overtie', { p: list(ids.map(name)), weight: 3, ms: Math.max(1800, end - at - 200) })); }
     }
   }
 
@@ -178,7 +180,7 @@ const LuckyHost = (() => {
     cardTimer = later(wait, () => {
       root?.querySelectorAll('.lk-rcard').forEach((n) => n.remove());
       const n = show(`${LuckyArt.svgOf(GLYPH[r.kind] || 'cash')}<div><small></small><b></b><span></span></div>`, 'lk-rcard', ms); if (!n) return;
-      n.querySelector('small').textContent = r.kind === 'tossup' ? 'First things first' : r.kind === 'bonus' ? 'For the winner' : r.kind === 'grand' || r.kind === 'wager' ? 'The last puzzle' : `Puzzle ${r.n} of ${r.of}`; n.querySelector('b').textContent = r.mode === 'classic' ? 'Spin and solve' : r.name; n.querySelector('span').textContent = r.mode === 'classic' ? `The category is ${r.category}.` : r.rule;
+      n.querySelector('small').textContent = r.kind === 'tossup' ? 'First things first' : r.kind === 'bonus' ? 'For the winner' : r.kind === 'grand' || r.kind === 'wager' ? 'The last puzzle' : `Puzzle ${r.n} of ${r.of}`; n.querySelector('b').textContent = r.mode === 'classic' && r.kind === 'classic' ? 'Spin and solve' : r.name; n.querySelector('span').textContent = r.mode === 'classic' ? `The category is ${r.category}.` : r.rule;
     });
   }
 
