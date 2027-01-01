@@ -204,6 +204,11 @@ const PARTS = {
     await x.cmd(SPIN); await see('lkBuy', 'lkSolveBtn'); await L(p, () => document.activeElement?.blur()); await p.keyboard.press('s'); await p.waitForFunction(() => UI.lucky._test.solving()?.open); await p.keyboard.press('Escape');
     await p.waitForFunction(() => !UI.lucky._test.solving()?.open); await p.keyboard.press('b'); await stage(p, 'vowel'); ok('S solves and B buys a vowel');
     await L(p, () => { const d = JSON.parse(JSON.stringify(gameInfo('lucky').trips)); if (d.maui[1] !== 'Maui Beach Resort' || d.maui[2] !== 1600) throw new Error('trips'); });
+    // while your own wheel turns the row says what's at stake; a Bankrupt is said once; the answer button counts what's missing
+    await x.cmd(SPIN); await see('lkSpin'); x.want('bust'); await L(p, () => { window.__twice = 0; window.__word = 0; const look = () => { const w = document.querySelector('.lk-word.bad'), r = document.querySelector('#lkResult'); if (w) { window.__word++; if (!r.hidden && getComputedStyle(r).visibility !== 'hidden') window.__twice++; } window.__look = requestAnimationFrame(look); }; look(); });
+    await p.click('#lkSpin'); await stage(p, 'wheel'); await p.waitForFunction(() => /rides on this spin/.test(document.querySelector('#lkCardT').textContent) && document.querySelector('#lkCard').offsetParent); assert.equal(await p.textContent('#lkCardW'), '1,850');
+    await p.waitForFunction(() => window.__word > 5); await sleep(500); assert.equal(await L(p, () => { cancelAnimationFrame(window.__look); return window.__twice; }), 0); x.want(500); ok('what rides on a spin, and BANKRUPT said once');
+    await x.cmd(SPIN); await see('lkSolveBtn'); await p.click('#lkSolveBtn'); const todo = (await mask(p)).split('_').length - 1; assert.equal(await p.textContent('#lkSubmit'), `${todo} letters to go`); await tap(p, 'E'); assert.equal(await p.textContent('#lkSubmit'), `${todo - 1} letters to go`); await p.keyboard.press('Escape'); ok('the answer button counts what is missing');
     // the wedges that ask for a choice
     await x.cmd(STAGES.mystery); await see('lkTake', 'lkFlip'); const bank = await L(p, () => S.lucky.bank[S.me.id]); await p.click('#lkTake'); await stage(p, 'spin'); assert.equal(await L(p, () => S.lucky.bank[S.me.id]), bank + 750); ok('a mystery: take the sure thing');
     await x.cmd(SPIN + 'g.tickets = {}; g.total = {i: 5000 for i in g.total}; g.total[p[0].id] = 300; land("bust")'); await p.waitForFunction(() => S.turn !== S.me.id || S.lucky.stage === 'risk');
@@ -212,7 +217,15 @@ const PARTS = {
     await x.cmd('g.buzzer = g.attempt = None\n' + STAGES.vote); await p.click('.lk-vbtn >> nth=0'); await p.waitForFunction(() => S.lucky.votes?.length || S.lucky.vote?.votes[S.me.id] || S.lucky.stage !== 'vote'); ok('the category vote');
     // the wager, then the finale, the Bonus Round and the report
     await x.cmd(STAGES.wager); await p.waitForSelector('#lkFinal input[type=range]'); await p.click('#lkFinal .lk-btn.gold'); await p.waitForFunction(() => S.lucky.final?.mine != null); ok('the final wager');
-    await x.cmd('g.final_stage = None; g.final_answer = ""; g.wagers = {}\n' + STAGES.grand); await p.waitForFunction(() => UI.lucky._test.solving()?.open); await fillIn(p, await x.answer(), true); await p.keyboard.press('Enter'); await p.waitForFunction(() => S.lucky.grand?.mine);
+    await x.cmd('g.final_stage = None; g.final_answer = ""; g.wagers = {}\n' + STAGES.grand); await p.waitForFunction(() => UI.lucky._test.solving()?.open);
+    // on a phone the host never stands in front of the prize, upright or sideways, and an app message never covers the buttons
+    for (const [width, height] of [[390, 844], [360, 640], [320, 568], [844, 390], [1366, 768]]) {
+      await p.setViewportSize({ width, height }); await sleep(500); await L(p, () => { LuckyHost.clearCard(); LuckyHost.say('Everybody plays this one. The category is Everyday Sayings.', { weight: 3, ms: 5000 }); toast('You earned a badge with a rather long name!'); document.querySelectorAll('.lk-bubble')[2].classList.add('in'); }); await sleep(450);
+      const hit = await L(p, () => { const box = (q) => document.querySelector(q).getBoundingClientRect(), over = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1; return [innerWidth > 320 && over(box('.lk-host p'), box('#lkPot')), over(box('#toast'), box('#lkDesk')), box('.lk-host').top < box('#lkStage').top - 2]; });
+      assert.deepEqual(hit, [false, false, false], `host and messages at ${width}×${height}`);
+    }
+    await L(p, () => document.querySelectorAll('.lk-bubble')[2].classList.remove('in')); ok('the host and the app\'s messages keep clear of the prize and the buttons');
+    await fillIn(p, await x.answer(), true); await p.keyboard.press('Enter'); await p.waitForFunction(() => S.lucky.grand?.mine);
     await x.cmd('g.final_guess.update({b.id: ("WRONG", 9000) for b in bots}); g.check_grand(True); hold()'); await stage(p, 'results'); assert.equal(await p.locator('#lkSum .lk-sum-r').count(), 3); await shot(p, 'show-results'); ok('the Grand Finale shows every answer');
     await x.cmd('g.open_bonus(); hold()'); x.want(10000); await see('lkSpin'); await p.click('#lkSpin'); await stage(p, 'bonus_pick'); await x.cmd('hold()'); const word = await x.answer();
     const free = [...'DCMGPHBFWK'].filter((c) => !'RSTLNE'.includes(c)); await tap(p, free[0]); await tap(p, free[1]); await tap(p, 'A'); await p.click('#lkChoose'); await stage(p, 'bonus'); await shot(p, 'show-bonus');

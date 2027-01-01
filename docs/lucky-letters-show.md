@@ -62,6 +62,9 @@ never in the way. The Classic format and "Classic rounds only" are the game as i
   that work. A press that isn't allowed says why, in the same place.
 - **Letters:** white can be called, gold is a vowel, green with a tick was right, dark was wrong. A new letter lights its panels one
   after another; the next move never waits for that.
+- **The host** stands over the contestants and makes room when one of them speaks. On a phone, while the wheel is a screen (Toss-Up,
+  vote, finales), he stands at the top, never in front of the number. The app's own messages show at the top too, off the buttons.
+- **Your own spin:** while it turns, the row says what rides on it. While you solve, the answer button counts the letters to go.
 - **Money:** the lit figure on a podium is this round's bank, which only the solver keeps. "Total" is safe.
 - **Input:** touch, mouse and keyboard. Space spins or buzzes, letters call, Enter solves, Esc closes.
 - **Sizes:** `tests/lucky_studio_browser.js sizes` checks eight stages on 13 screens, from 320×568 to 1920×1080.

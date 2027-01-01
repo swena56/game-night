@@ -281,14 +281,14 @@ const LuckyMore = (() => {
       box.append(el('small', '', 'GRAND FINALE'), el('strong', '', R.played?.find((p) => p.kind === 'grand')?.answer || L.board));
       for (const rank of L.standings || []) {
         const row = L.results.find((x) => x.id === rank.id); if (!row) continue;
-        const line = el('div', 'lk-finish'), move = rank.was - rank.rank;
-        line.append(el('b', '', plain(row.name)), el('span', '', row.won ? '✓ Correct' : row.guess || 'No answer'), el('b', '', `+${num(row.won)}${move ? ' ' + (move > 0 ? '▲' : '▼') + Math.abs(move) : ''}`)); box.append(line);
+        const line = el('div', `lk-finish${row.won > 0 ? ' ok' : ''}`), move = rank.was - rank.rank;
+        line.append(el('b', '', plain(row.name)), el('span', '', row.won ? '✓ Correct' : row.guess || 'No answer'), el('b', '', `${row.won ? (row.won > 0 ? '+' : '−') + num(Math.abs(row.won)) : '0'}${move ? ' ' + (move > 0 ? '▲' : '▼') + Math.abs(move) : ''}`)); box.append(line);
       }
     }
     const B = L.bonus, phrase = R.played?.find((p) => p.kind === 'bonus')?.answer || L.board; if (B?.won != null && B.p) box.append(el('small', '', 'BONUS ROUND'), el('p', 'lk-lead', B.won ? `${who(B.p)} won ${num(B.prize)} with “${phrase}”.` : `“${phrase}” got away from ${who(B.p)}, with ${num(B.prize)} on the line.`));
     if (ids.length) {
       const t = el('table', 'lk-report'), head = el('tr'); for (const x of ['', 'Letters', 'Best call', 'Best puzzle', 'Solved', 'Bankrupts']) head.append(el('th', '', x)); t.append(head);
-      for (const id of ids) { const x = T[id], tr = el('tr', id === s?.me?.id ? 'me' : ''), n = el('th', '', who(id)); n.style.setProperty('--pc', col(id)); tr.append(n); for (const v of [`${x.right || 0}/${x.calls || 0}`, num(x.best_call), num(x.best_round), x.solves || 0, x.busts || 0]) tr.append(el('td', '', String(v))); t.append(tr); }
+      for (const id of ids) { const x = T[id], tr = el('tr', id === s?.me?.id ? 'me' : ''), n = el('th', '', who(id)); n.style.setProperty('--pc', col(id)); tr.append(n); for (const v of [x.calls ? `${x.right || 0}/${x.calls}` : 0, num(x.best_call), num(x.best_round), x.solves || 0, x.busts || 0]) tr.append(el('td', v && v !== '0' ? '' : 'none', v && v !== '0' ? String(v) : '–')); t.append(tr); }
       box.append(el('small', '', 'THE SHOW IN NUMBERS'), t);
       // a word for everybody who earned one
       const top = (f, min) => { const l = ids.map((id) => [id, f(T[id])]).filter(([, v]) => v >= min).sort((a, b) => b[1] - a[1]); return l.length && (l.length < 2 || l[0][1] > l[1][1]) ? l[0] : null; }, notes = [];
@@ -297,7 +297,7 @@ const LuckyMore = (() => {
       say(top((x) => (x.calls >= 4 ? x.right / x.calls : 0), 0.7), (v) => `Sharpest ear, ${Math.round(v * 100)}% right`); say(top((x) => x.toss || 0, 1), (v) => `Fastest on the buzzer, ${v}`); say(top((x) => x.minds || 0, 1), () => 'Mind reader'); say(top((x) => x.locks || 0, 1), (v) => `Had it locked in, ${v}`);
       say(top((x) => x.busts || 0, 2), (v) => `Unluckiest at the wheel, ${v} Bankrupts`);
       const H = L.highlights || {}, sum = (o) => Object.entries(o || {}).filter(([, v]) => v).sort((a, b) => b[1] - a[1])[0]; say(sum(H.picks), (v) => `Best predictions, +${num(v)}`); say(sum(H.hot), (v) => `Hottest hand, +${num(v)}`);
-      if (notes.length) { const ul = el('ul', 'lk-notes'); for (const n of notes.slice(0, 5)) ul.append(el('li', '', n)); box.append(ul); }
+      if (notes.length) { const ul = el('ul', 'lk-notes'); for (const n of notes.slice(0, 5)) { const li = el('li'); li.append(A.icon('trophy'), el('span', '', n)); ul.append(li); } box.append(ul); }
     }
     if (R.played?.length) {
       const d = el('details', 'lk-played'), sm = el('summary', '', `Tonight's ${plural(R.played.length, 'puzzle')}`); d.append(sm);

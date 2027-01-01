@@ -173,7 +173,7 @@ const LuckyHost = (() => {
   const GLYPH = { tossup: 'buzz', classic: 'cash', jackpot: 'pot', mystery: 'mystery', speed: 'fast', prize: 'gift', stakes: 'boost', race: 'fast', grand: 'crown', wager: 'cash', bonus: 'trophy' };
   function card(r, quick) {
     const wait = Math.max(0, titleTill - performance.now() - 100), ms = quick ? 1100 : r.kind === 'tossup' ? 1500 : 2300, say_ = intro; intro = null;
-    const mine = (cards += 1); if (say_) later(wait + ms + 150, () => { if (mine === cards) say_(); });   // unless the next round is here already
+    const mine = (cards += 1); if (say_) later(wait + ms + (calm() ? 60 : 320), () => { if (mine === cards) say_(); });   // unless the next round is here already
     cardTimer = later(wait, () => {
       root?.querySelectorAll('.lk-rcard').forEach((n) => n.remove());
       const n = show(`${LuckyArt.svgOf(GLYPH[r.kind] || 'cash')}<div><small></small><b></b><span></span></div>`, 'lk-rcard', ms); if (!n) return;
