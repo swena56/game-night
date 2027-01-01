@@ -173,7 +173,7 @@ UI.lucky = (() => {
     if (!S) return;
     tickClock(t);
     const dt = Math.min(0.05, lastFrame ? (t - lastFrame) / 1000 : 0.016); lastFrame = t;
-    if (charge != null) { const u = ((t - charge) / 900) % 2; $('lkSpin').style.setProperty('--pow', u < 1 ? u : 2 - u); }   // Spin held down
+    if (charge != null) $('lkSpin').style.setProperty('--pow', powerOf(t - charge));   // Spin held down
     const was = anim, a = angleAt(t), moving = !!(anim || drag || coast), calm = !motion();
     if (was && !anim) lastA = a;
     speed = moving ? speed * 0.4 + 0.6 * ((a - lastA) / Math.max(dt, 0.004)) : 0; lastA = a;
@@ -236,6 +236,7 @@ UI.lucky = (() => {
 
   // ---------- spinning: a tap, a held button or a flick of the wheel. The power only sets how long it turns.
   let asked = 0, charge = null;
+  const powerOf = (held) => { const u = (Math.max(0, held) / 900) % 2; return u < 1 ? u : 2 - u; };   // up and down again while it's held
   const spinStage = (L) => L.stage === 'spin' || L.stage === 'bonus_spin';
   const canSpin = () => !!S && S.phase === 'playing' && ctx.myTurn && spinStage(S.lucky) && (S.lucky.stage === 'bonus_spin' || S.lucky.consLeft !== false) && !anim && !sv?.open;
   function spin(power) {
@@ -248,8 +249,8 @@ UI.lucky = (() => {
     const b = $('lkSpin');
     let was = null;
     const stop = () => { charge = null; b.classList.remove('charging'); };
-    b.onpointerdown = (e) => { if (b.disabled || e.button) return; was = null; charge = now(); b.classList.add('charging'); };
-    b.onpointerup = () => { if (charge == null) return; const t = now() - charge; was = t < 220 ? 0.5 : +b.style.getPropertyValue('--pow') || 0; stop(); };
+    b.onpointerdown = (e) => { if (b.disabled || e.button) return; was = null; charge = e.timeStamp; b.classList.add('charging'); };
+    b.onpointerup = (e) => { if (charge == null) return; const t = e.timeStamp - charge; was = t < 220 ? 0.5 : powerOf(t); stop(); };   // (by the clock: the last frame drawn can be old on a slow phone)
     b.onpointercancel = b.onpointerleave = stop;
     b.oncontextmenu = (e) => e.preventDefault();   // a long press on a phone
     b.onclick = () => { spinDir = 1; flick = 0; spin(was ?? 0.5); was = null; };
@@ -478,30 +479,78 @@ UI.lucky = (() => {
     if (!allowed(L, ch)) return nudge(L.stage === 'vowel' ? 'Call a vowel: A, E, I, O or U.' : 'Call a consonant. Vowels are bought.');
     return send('letter', { letter: ch });
   }
-  // the Bonus Round's own letters: three consonants and a vowel (and one of either after a Wild), changed as often as you like
-  function choose(ch) {
-    const L = S.lucky, [nc, nv, more] = L.bonus.need, vowel = VOW.includes(ch), isV = (c) => VOW.includes(c);
-    if (L.called.includes(ch)) return nudge(`${ch} is up already.`);
-    if (picks.includes(ch)) picks = picks.filter((c) => c !== ch);
-    else {
-      const same = picks.filter((c) => isV(c) === vowel), others = picks.length - same.length, spare = more - Math.max(0, others - (vowel ? nc : nv));
-      if (same.length >= (vowel ? nv : nc) + spare) picks = picks.filter((c) => c !== same[0]);
-      picks.push(ch);
-    }
-    LuckySound.cue('type'); draw();
+  // the Bonus Round's own letters, each in a slot: three consonants, a vowel, and one of either after a Wild. A letter stays where
+  // it is until you take it out, by its slot, its key or Backspace. `picks` is in the order they were tapped
+  const slotCount = (L) => L.bonus.need.reduce((a, b) => a + b, 0);
+  const slotKind = (L, at) => { const [nc, nv] = L.bonus.need; return at < nc ? '' : at < nc + nv ? 'vowel' : 'wild'; };
+  const kindOf = (ch) => (VOW.includes(ch) ? 'vowel' : '');
+  const inSlot = (at) => picks.find((p) => p.at === at);
+  const picked = (L) => L.bonus && picks.length === slotCount(L);
+  const pickText = () => picks.map((p) => p.ch).join('');
+  /** where a letter would go: a free slot, or the place of the only other letter of its kind. -1: something has to come out first */
+  function slotFor(L, ch) {
+    for (let at = 0; at < slotCount(L); at++) if (!inSlot(at) && [kindOf(ch), 'wild'].includes(slotKind(L, at))) return at;
+    const same = picks.filter((p) => kindOf(p.ch) === kindOf(ch));
+    return same.length === 1 ? same[0].at : -1;
   }
-  const picked = (L) => L.bonus && picks.length === L.bonus.need.reduce((a, b) => a + b, 0);
+  function addPick(L, ch) {
+    const at = slotFor(L, ch);
+    if (at < 0) return false;
+    picks = [...picks.filter((p) => p.at !== at), { ch, at }];
+    return true;
+  }
+  function unpick(out) {
+    if (!out) return;
+    picks = picks.filter((p) => p !== out);
+    const L = S.lucky, wild = picks.find((p) => slotKind(L, p.at) === 'wild');   // (the Wild's slot takes anything, so it is the one to free)
+    if (wild && slotKind(L, out.at) === kindOf(wild.ch)) wild.at = out.at;
+    LuckySound.cue('type'); draw(); draft();
+  }
+  function choose(ch) {
+    const L = S.lucky, mine = picks.find((p) => p.ch === ch);
+    if (S.paused) return;
+    if (L.called.includes(ch)) return nudge(`${ch} is up already.`);
+    if (mine) return unpick(mine);
+    if (!addPick(L, ch)) return nudge(`No room for another ${VOW.includes(ch) ? 'vowel' : 'consonant'}: take one out.`);
+    LuckySound.cue('type'); draw(); draft();
+  }
+  // the server keeps them as you go: a reload brings them back, and they are what's played when the clock runs out
+  let drafting = false, redraft = false;
+  function draft() {
+    if (drafting) { redraft = true; return; }
+    drafting = true;
+    ctx.act('draft', { letters: pickText() }).catch(() => {}).finally(() => { drafting = false; if (redraft) { redraft = false; if (S && picking(S.lucky)) draft(); } });
+  }
+  function toPick(L) {
+    const [nc, nv, more] = L.bonus.need, got = (kind) => picks.filter((p) => slotKind(L, p.at) === kind).length, c = nc - got(''), v = nv - got('vowel');
+    if (picked(L)) return 'Ready? Press Reveal.';
+    if (!c && !v) return 'Choose any extra letter.';
+    const words = [c && (c === 1 ? 'a consonant' : `${c} consonants`), v && 'a vowel'].filter(Boolean);
+    return more && !got('wild') ? `${words.join(', ')}, +1 for Wild`.replace(/^a/, 'A') : `Choose ${words.join(' and ')}.`;   // (short enough for a small phone)
+  }
+  function paintPicks(L) {
+    const box = $('lkPicks'), n = slotCount(L);
+    if (box.children.length !== n) {   // (kept between draws, so a tap never lands on a slot that has just been replaced)
+      box.innerHTML = '';
+      for (let at = 0; at < n; at++) { const b = ctx.el('button'); b.onclick = () => { if (!S.paused) unpick(inSlot(at)); }; box.append(b); }
+    }
+    for (const [at, b] of [...box.children].entries()) {
+      const kind = slotKind(L, at), ch = inSlot(at)?.ch || '';
+      b.className = `lk-slot ${kind}${ch ? ' on' : ''}`; set(b, ch); b.disabled = !ch;
+      b.ariaLabel = ch ? `Take out ${ch}` : `Empty: ${kind === 'wild' ? 'any letter' : kind || 'consonant'}`;
+    }
+  }
   function paintKeys() {
-    const L = S.lucky, typing = !!sv?.open, call = calling(L), own = picking(L), mask = maskOf(L);
+    const L = S.lucky, typing = !!sv?.open, call = calling(L), own = picking(L), mask = maskOf(L), inPicks = (ch) => picks.some((p) => p.ch === ch);
     for (const b of $('lkKeys').querySelectorAll('.lk-key')) {
       const ch = b.dataset.ch, gone = typing || L.stage === 'final' ? !canType(ch) : L.called.includes(ch), hit = gone && mask.includes(ch), guess = !typing && L.pick?.can && !gone && !VOW.includes(ch);
-      const live = typing || own ? !gone : guess || (call && !gone && allowed(L, ch)), on = (guess && ch === L.pick.mine) || (own && picks.includes(ch));
+      const live = typing ? !gone : own ? !gone && (inPicks(ch) || slotFor(L, ch) >= 0) : guess || (call && !gone && allowed(L, ch)), on = (guess && ch === L.pick.mine) || (own && inPicks(ch));
       b.disabled = !live;
       for (const [c, v] of [['live', live], ['gone', gone], ['predict', !!guess], ['chosen', on]]) b.classList.toggle(c, !!v);
       if (guess || own) b.setAttribute('aria-pressed', String(!!on)); else b.removeAttribute('aria-pressed');
       b.ariaLabel = `${guess ? 'Predict ' : ''}${ch}${hit ? ', on the board' : gone ? ', called, not there' : ''}`;
     }
-    $('lkKeys').classList.toggle('typing', typing); show($('lkBack'), typing);
+    $('lkKeys').classList.toggle('typing', typing); show($('lkBack'), typing || own);
   }
   function onKey(e) {
     const L = S?.lucky;
@@ -528,7 +577,11 @@ UI.lucky = (() => {
     if (e.repeat || S.phase !== 'playing') return;
     // a press on a focused button belongs to that button
     if (e.code === 'Space' && !btn) { if (canBuzz(L)) buzz(); else if (canSpin()) { spinDir = 1; flick = 0; spin(0.5); } else return; e.preventDefault(); return; }
-    if (e.key === 'Enter' && !btn) { if (picking(L) && picked(L)) $('lkChoose').click(); else if (canBuzz(L)) buzz(); else if (solveKind(L)) openSolve(); else return; e.preventDefault(); return; }
+    if (picking(L)) {   // (a key or a slot that was just clicked still has the focus: Enter means Reveal there too)
+      if (e.key === 'Backspace') { unpick(picks.at(-1)); e.preventDefault(); return; }
+      if (e.key === 'Enter' && (!btn || btn.closest('#lkKeys, #lkPicks'))) { if (picked(L)) $('lkChoose').click(); else nudge(toPick(L)); e.preventDefault(); return; }
+    }
+    if (e.key === 'Enter' && !btn) { if (canBuzz(L)) buzz(); else if (solveKind(L)) openSolve(); else return; e.preventDefault(); return; }
     // S and B on your own turn, while no letter is being called
     if ((ch === 'S' || ch === 'B') && !btn && ctx.myTurn && L.stage === 'spin') { const b = $(ch === 'S' ? 'lkSolveBtn' : 'lkBuy'); if (!b.hidden && !b.disabled) b.click(); e.preventDefault(); return; }
     if (letter && (L.pick?.can || calling(L) || picking(L) || (ctx.myTurn && L.stage === 'spin'))) { e.preventDefault(); press(ch); }
@@ -590,7 +643,7 @@ UI.lucky = (() => {
     for (const [r, row] of ROWS.entries()) {
       const line = el('div', 'lk-row');
       for (const ch of row) { const b = el('button', 'lk-key' + (VOW.includes(ch) ? ' vowel' : ''), ch); b.dataset.ch = ch; b.disabled = true; b.onclick = () => press(ch); line.append(b); }
-      if (r === 2) { const b = el('button', 'lk-back', '⌫'); b.id = 'lkBack'; b.hidden = true; b.ariaLabel = 'Delete a letter'; b.onclick = erase; line.append(b); }
+      if (r === 2) { const b = el('button', 'lk-back', '⌫'); b.id = 'lkBack'; b.hidden = true; b.ariaLabel = 'Delete a letter'; b.onclick = () => (sv?.open ? erase() : S && picking(S.lucky) && !S.paused && unpick(picks.at(-1))); line.append(b); }
       $('lkKeys').append(line);
     }
     // a tap on a letter that can't be called right now still gets an answer
@@ -598,7 +651,7 @@ UI.lucky = (() => {
     const go = (id, fn) => { $(id).onclick = fn; };
     go('lkBuy', () => send('buy')); go('lkRiskGo', () => send('risk')); go('lkRiskNo', () => send('pass')); go('lkTake', () => send('take')); go('lkFlip', () => send('flip')); go('lkBuzz', buzz);
     go('lkSolveBtn', () => openSolve()); go('lkLock', () => openSolve()); go('lkCancel', closeSolve); go('lkSubmit', submit);
-    go('lkChoose', () => { const [c, v] = [picks.filter((x) => !VOW.includes(x)), picks.filter((x) => VOW.includes(x))]; send('choose', { letters: [...c, ...v].join('') }); });
+    go('lkChoose', () => send('choose', { letters: pickText() }));
     go('lkFast', () => send('fast', { on: !S.lucky.fast?.includes(S.me?.id) })); go('lkInfo', () => LuckyMore.open('guide')); go('lkMore', () => LuckyMore.open('look'));
     $('lkFast').title = 'Computer players and pauses go faster, once everyone at the table has this on'; $('lkMore').title = 'Wheel, stage, podium and sound'; $('lkInfo').title = 'What the wedges do and how tonight\'s rounds work';
     $('lkRoot').dataset.set = LuckyMore.look().stage;
@@ -643,7 +696,8 @@ UI.lucky = (() => {
     wheelChanged(L); follow(L);
     const newPuzzle = keyOf(L) !== boardKey;
     if (S.phase === 'playing' && winning()) curtain();
-    if (newPuzzle) { drop(); if (sv && sv.key !== keyOf(L)) sv = null; picks = []; }
+    if (newPuzzle) { drop(); if (sv && sv.key !== keyOf(L)) sv = null; }
+    if (!picking(L)) picks = []; else if (newPuzzle) for (const ch of L.bonus.draft || '') addPick(L, ch);
     clockFrom = now(); clockLeft = L.grand?.left ?? S.timeLeft ?? null;
     const ck = `${L.stage}:${S.turn}:${L.round}:${L.called.length}:${L.buzzer}`;
     if (ck !== clockStage || (clockLeft ?? 0) > clockMax) { clockStage = ck; clockMax = L.grand || L.stage === 'bonus' ? 30 : L.stage === 'letter' || L.stage === 'vowel' ? Math.max(L.clock || 0, clockLeft || 0) : clockLeft || 1; }
@@ -750,7 +804,7 @@ UI.lucky = (() => {
     else if (st === 'final') say = L.final.guessed.includes(me) ? 'Your guess is in.' : 'One guess at the final puzzle.';
     else if (champ && st.startsWith('bonus')) {
       name = champ === me ? 'Bonus Round' : nameOf(champ);
-      say = champ === me ? { bonus_spin: 'Spin for your prize.', bonus_pick: L.bonus.need[2] ? `${L.bonus.need[0]} consonants, a vowel, +1 for Wild` : `Choose ${L.bonus.need[0]} consonants and a vowel.`, bonus: 'As many guesses as you like!' }[st]
+      say = champ === me ? { bonus_spin: 'Spin for your prize.', bonus_pick: toPick(L), bonus: 'As many guesses as you like!' }[st]
         : { bonus_spin: 'spins for the prize…', bonus_pick: 'chooses the letters…', bonus: L.bonus.along.includes(me) ? 'is thinking. Your own answer is in.' : 'is thinking…' }[st];
     } else if (mine) {
       name = 'Your turn';
@@ -778,10 +832,7 @@ UI.lucky = (() => {
     set($('lkSubmit').lastElementChild, todo ? `${todo} letter${todo === 1 ? '' : 's'} to go` : kind === 'lock' ? `Lock it in: +${num(L.locks?.bonus)}` : 'That\'s my answer');
     // your own letters in the Bonus Round
     const own = picking(L); show($('lkPicks'), own); show($('lkChoose'), own); $('lkChoose').disabled = !picked(L);
-    if (own) {
-      const [nc, nv, more] = L.bonus.need, c = picks.filter((x) => !VOW.includes(x)), v = picks.filter((x) => VOW.includes(x)), box = $('lkPicks'), slot = (cls, ch) => box.append(ctx.el('i', cls + (ch ? ' on' : ''), ch || ''));
-      box.innerHTML = ''; for (let i = 0; i < nc; i++) slot('', c[i]); for (let i = 0; i < nv; i++) slot('vowel', v[i]); if (more) slot('wild', c[nc] || v[nv]);
-    }
+    if (own) paintPicks(L);
     // when there is nothing to press, the row says what the wheel gave or what you can do meanwhile
     const lockMine = L.locks?.mine, predict = !typing && L.pick?.can;
     const rides = on && mine && st === 'wheel', prizes = rides && champ ? L.wedges.map((x) => x.value).filter((v) => typeof v === 'number') : [];
@@ -951,7 +1002,7 @@ UI.lucky = (() => {
       case 'final': LuckySound.cue('card'); break;
       case 'grand': LuckySound.cue('solve'); LuckySound.crowd('cheer'); gfx?.cue('solve'); for (const [id, won] of e.rows) if (won > 0) { react(id, 'happy', 3000); pay(id, `+${num(won)}`, board, 'total'); } if (e.rows.some(([id, won]) => id === me && won > 0)) ctx.confetti?.(); break;
       case 'results': LuckySound.cue('win'); LuckySound.crowd('cheer'); gfx?.cue('solve'); react(p, 'happy', 4000); sparks(pod(p), 50, GOLD, 240); break;
-      case 'bonus': if (e.step === 'prize') { sparks(wheel, 50, GOLD, 240); LuckySound.cue('jackpot'); } else if (e.step === 'letters') LuckySound.cue('attempt');
+      case 'bonus': if (e.step === 'prize') { sparks(wheel, 50, GOLD, 240); LuckySound.cue('jackpot'); } else if (e.step === 'letters') { LuckySound.cue('attempt'); cue([...e.ch].join(' '), e.n ? 'good' : 'dim', 1500, e.n ? `${e.n} more letter${e.n === 1 ? '' : 's'} on the board` : 'None of them are there'); }
         else { LuckySound.cue(e.step === 'won' ? 'win' : 'nobody'); LuckySound.crowd(e.step === 'won' ? 'cheer' : 'aww'); react(p, e.step === 'won' ? 'happy' : 'sad', 4000); if (e.step === 'won') { gfx?.cue('solve'); ctx.confetti?.(); pay(p, `+${num(e.n)}`, board, 'total'); } } break;
       case 'over': later(ending(L)[0], () => crown([e.p].flat().filter(Boolean), L)); break;
     }

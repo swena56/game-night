@@ -1,6 +1,6 @@
 // Lucky Letters in real browsers, against the real server with a wheel that stops where the test says.
 //   node tests/lucky_studio_browser.js            every part, two at a time (SHOTS=/dir saves pictures)
-//   node tests/lucky_studio_browser.js play       one part: play, show, sizes, ending, boost, robust, wager, edit or classic
+//   node tests/lucky_studio_browser.js play       one part: play, show, sizes, ending, boost, robust, wager, edit, bonus or classic
 // play     two people, one with the 3D studio and one without WebGL: Toss-Up, a flick, letters, a vowel, a locked answer
 // show     every other stage of a show, the sheet (rules, looks, sound, trophies) and the report at the end
 // sizes    nothing is cut off, hidden or too small to press on fourteen screens in eight stages, and no key lies under another button
@@ -9,6 +9,7 @@
 // robust   a reload while the wheel turns, a lost GPU context, double presses, low graphics, reduced motion, a watcher
 // wager    two private wagers, a winning pair, a play-along solve and the finished report
 // edit     tapping a blank, editing, live reveals and reviewing your own lock
+// bonus    the Bonus Round's letters: full slots, taking one out, a Wild, the keyboard, a reload and a clock that runs out
 // classic  the original format, with reduced motion
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -429,6 +430,37 @@ hold()`;
     assert.match(await p.textContent('.lk-lock-awards .mine'), /Your lock\+\d+/);
     await sleep(1800); await shot(p, 'paid-lock');
     ok('your lock award is separate from the solver’s payout');
+  },
+
+  async bonus(x) {
+    const p = await x.page('Ann', { w: 390, h: 844, calm: true, flat: true }); await x.start(p, { rounds: 2, clock: 0, final: 'none' }, ['normal', 'easy']);
+    const slots = () => L(p, () => [...document.querySelectorAll('#lkPicks button')].map((b) => b.textContent || '_').join('')), say = () => p.textContent('#lkStatus');
+    const open = async (wild) => { await x.cmd(STAGES.bonus_pick.replace('"wild": True', `"wild": ${wild ? 'True' : 'False'}`) + '\ng.answer = "MOUNTAIN VIEW"'); await p.waitForFunction((n) => S.lucky.stage === 'bonus_pick' && !S.lucky.bonus.draft && document.querySelectorAll('#lkPicks button').length === n, wild ? 5 : 4); };
+    const kept = (t) => p.waitForFunction((t) => S.lucky.bonus.draft === t, t), nudged = () => p.textContent('#lkNudge');
+    const poke = (ch) => p.click(`.lk-key[data-ch="${ch}"]`, { force: true });   // (a key that is switched off still answers)
+
+    await open(false); assert.equal(await slots(), '____'); assert.equal(await say(), 'Choose 3 consonants and a vowel.');
+    for (const c of 'CDM') await tap(p, c);
+    assert.equal(await slots(), 'CDM_'); assert.equal(await say(), 'Choose a vowel.'); assert(await p.isDisabled('#lkChoose'));
+    await poke('G'); assert.equal(await slots(), 'CDM_', 'a fourth consonant takes nobody\'s place'); assert.match(await nudged(), /No room for another consonant/);
+    await tap(p, 'A'); await tap(p, 'O'); assert.equal(await slots(), 'CDMO', 'one vowel, so another simply replaces it'); assert.equal(await say(), 'Ready? Press Reveal.');
+    await p.click('#lkPicks button:nth-child(2)'); assert.equal(await slots(), 'C_MO', 'the others stay where they are'); await tap(p, 'G'); assert.equal(await slots(), 'CGMO');
+    await tap(p, 'C'); assert.equal(await slots(), '_GMO'); await tap(p, 'H'); assert.equal(await slots(), 'HGMO'); await shot(p, 'bonus-letters');
+    ok('full slots stay full, and a tap on a slot or its key takes that letter out');
+
+    await kept('MOGH'); await p.reload(); await p.waitForSelector('#lkPicks button.on'); assert.deepEqual([...await slots()].sort(), [...'GHMO']); assert(await p.isEnabled('#lkChoose'));
+    await p.click('#lkChoose'); await stage(p, 'bonus'); assert.equal(await L(p, () => S.lucky.board), 'MO_NT__N __E_'); ok('a reload keeps them');
+
+    await open(true); assert.equal(await say(), '3 consonants, a vowel, +1 for Wild');
+    await p.keyboard.type('cdgau'); assert.equal(await slots(), 'CDGAU'); await poke('H'); await poke('I'); assert.equal(await slots(), 'CDGAU');
+    await p.click('#lkPicks button:nth-child(4)'); assert.equal(await slots(), 'CDGU_', 'the Wild\'s slot is the one that opens'); await p.keyboard.press('h'); assert.equal(await slots(), 'CDGUH');
+    await p.keyboard.press('Backspace'); assert.equal(await slots(), 'CDGU_'); await p.click('#lkBack'); assert.equal(await slots(), 'CDG__');
+    await p.keyboard.press('Enter'); assert.match(await nudged(), /^A vowel, \+1 for Wild$/); assert.equal(await L(p, () => S.lucky.stage), 'bonus_pick');
+    await tap(p, 'I'); await tap(p, 'W'); await p.keyboard.press('Enter'); await stage(p, 'bonus'); assert.equal(await L(p, () => S.lucky.board), '___NT_IN _IEW'); ok('a Wild, and the keyboard: Backspace takes the last one out, Enter reveals');
+
+    await open(false); await tap(p, 'V'); await tap(p, 'U'); await kept('VU'); await x.cmd('r.deadline = time.time()'); await stage(p, 'bonus');
+    assert.deepEqual(await L(p, () => [...S.lucky.bonus.picks]), ['V', 'H', 'D', 'U']); ok('time up: your letters are played, and common ones fill the rest');
+    await x.cmd('hold()'); await p.waitForFunction(() => UI.lucky._test.solving()?.open); await fillIn(p, 'MOUNTAIN VIEW', true); await p.keyboard.press('Enter'); await p.waitForFunction(() => S.phase === 'over' && S.lucky.bonus.won);
   },
 
   async wager(x) {

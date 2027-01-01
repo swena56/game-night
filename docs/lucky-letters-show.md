@@ -70,6 +70,9 @@ Every wheel has two Bankrupts. Guesses get 30 seconds everywhere: a letter (the 
 - **Solving** starts wherever you tap a blank. The gold tile marks the cursor and the meter shows how many blanks you have filled.
   A reveal updates the blanks and clears any draft letters the board rules out. A change of turn closes the editor and keeps
   your draft private. Open Solve to review a previous lock. Editing it leaves the original lock intact.
+- **Bonus Round letters** each keep their slot. Tap a slot or its key to take one out, or Backspace for the last one. A full row takes no
+  more until one comes out; a single vowel is simply replaced. The server keeps the draft private, for a reload. When the clock runs
+  out it plays the letters you had, with common ones for the rest.
 - **Payouts** land on the figure that changed. Gold goes into the round bank and mint goes to the total.
   The round card lists correct locks separately from the solver's winnings.
 - **Money:** the lit figure on a podium is this round's bank, which only the solver keeps. "Total" is safe.

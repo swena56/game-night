@@ -909,6 +909,26 @@ class Lucky(Game):
         if not self.hidden():
             self.bonus_end(True)
 
+    def draft(self, p, letters):
+        """The letters tapped so far: kept for a reload, and played if the clock runs out before Reveal."""
+        if self.stage != "bonus_pick" or p.id != self.bonus["p"]:
+            raise GameError("There are no letters to choose right now.")
+        ls, (nc, nv, more) = str(letters or "").upper(), self.bonus_need()
+        vowels = sum(c in VOWELS for c in ls)
+        if (len(set(ls)) != len(ls) or not all(c in VOWELS + CONSONANTS and c not in self.called for c in ls)
+                or max(0, len(ls) - vowels - nc) + max(0, vowels - nv) > more):
+            raise GameError(f"Choose {self.need_words()} that aren't up yet.")
+        self.bonus["draft"] = ls
+
+    def filled_draft(self):
+        """Out of time: what the winner had chosen, and the letters that turn up most often for the rest."""
+        (nc, nv, more), mine = self.bonus_need(), self.bonus.get("draft", "")
+        cons, vowels = [c for c in mine if c in CONSONANTS], [c for c in mine if c in VOWELS]
+        spare = [c for c in FREQ if c not in self.called and c not in mine]
+        cons += [spare.pop(0) for _ in range(nc - len(cons))]
+        vowels += [c for c in "AOIU" if c not in self.called and c not in mine][:max(0, nv - len(vowels))]
+        return "".join(cons + spare[:nc + nv + more - len(cons) - len(vowels)] + vowels)
+
     def bonus_need(self):
         """(consonants, vowels, letters of either kind) the winner adds: the last is what a 🎁 Wild in the show was worth."""
         return (*BONUS_PICKS, int(bool(self.bonus.get("wild"))))
@@ -1192,6 +1212,8 @@ class Lucky(Game):
             return self.play_along(p, a.get("guess"))
         if t == "choose":
             return self.choose(p, a.get("letters"))
+        if t == "draft":
+            return self.draft(p, a.get("letters"))
         if t == "solve" and self.stage == "speed":
             if p.id in self.locked:
                 raise GameError("You've had your guess.")
@@ -1869,9 +1891,8 @@ class Lucky(Game):
         p = r.players.get(r.turn)
         if stage == "bonus_spin":
             return self.do_spin(p)
-        if stage == "bonus_pick":   # the letters that turn up most often, then
-            left, (nc, nv, more) = [[c for c in kind if c not in self.called] for kind in (FREQ, "AOIU")], self.bonus_need()
-            return self.choose(p, "".join(left[0][:nc + more] + left[1][:nv]))
+        if stage == "bonus_pick":
+            return self.choose(p, self.filled_draft())
         if stage == "bonus":
             return self.bonus_end(False)
         if stage == "rapid" and self.chance:
@@ -1995,6 +2016,7 @@ class Lucky(Game):
             "standings": (getattr(self, "finale_standings", None) or self.standings(eligible={row["id"] for row in self.grand_results})
                           if self.grand_results else self.standings() if stage == "solved" else None),
             "bonus": ({"p": b["p"], "team": b.get("team"), "prize": b["prize"], "picks": b["picks"], "won": b["won"], "tries": b["tries"], "need": self.bonus_need(),
+                       "draft": b.get("draft", "") if p.id == b["p"] else "",
                        "along": sorted(b["along"]), "mine": b["along"].get(p.id), "right": b["right"] if over else []} if b else None),
             "skip": {"can": self.can_skip(), "in": sorted(self.skips)} if not over else None,
             "fast": sorted(self.fast), "pace": self.s.get("pace", "show"),
